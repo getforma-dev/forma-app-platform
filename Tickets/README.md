@@ -36,7 +36,7 @@ GitHub hosts source and pull requests. It does not hold a second issue board. Th
 
 **Blocked does not automatically mean Victor must act.** Record the blocker, responsible team/person/service, attempted resolution and measurable unblock criterion. Ordinary dependency waiting stays Backlog. Only an actual unresolved product decision is labeled as needing Victor; an unavailable environment or upstream fix is an operational blocker.
 
-Moving a ticket means moving the file, updating its `Status` field and dated `Log`, repairing incoming local links, and regenerating the views. Preserve earlier failures and decisions. Never mark acceptance checks passed solely because a related ticket or framework release completed.
+Moving a ticket means moving the file, updating its `Status` field and dated `Log`, repairing incoming local links, and regenerating the views. Preserve earlier failures and decisions. Never mark acceptance checks passed solely because a related ticket or framework release completed. A superseded or carried clause is shown as `- [~]` with a dated note saying why; it counts toward the three-check minimum but is never evidence that the clause passed. When a clause is split and half of it moves to another ticket, move that half verbatim and quote the full original clause once in the source ticket's Log.
 
 ## Board commands
 

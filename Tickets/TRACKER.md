@@ -101,7 +101,7 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 093 | [APP-093: Composer: describe an app and assemble it from admitted modules](4-done/APP-093.md) | [PH08](phases/PH08.md) | S14 | AI | P0 | L | Done | APP-091, APP-092 |
 | 094 | [APP-094: Governed data on the canvas: views with receipts and the record form](4-done/APP-094.md) | [PH08](phases/PH08.md) | S14 | QRY | P0 | L | Done | APP-093 |
 | 095 | [APP-095: Share an app with a teammate under policy](4-done/APP-095.md) | [PH08](phases/PH08.md) | S14 | SHR | P0 | M | Done | APP-094 |
-| 096 | [APP-096: Deploy and rehearse the pitch on beta.getforma.dev](0-backlog/APP-096.md) | [PH08](phases/PH08.md) | S14 | VAL | P0 | L | Backlog | APP-092, APP-093, APP-094, APP-095 |
+| 096 | [APP-096: Deploy and rehearse the pitch on beta.getforma.dev](4-done/APP-096.md) | [PH08](phases/PH08.md) | S14 | VAL | P0 | L | Done | APP-092, APP-093, APP-094, APP-095 |
 | 097 | [APP-097: Post-November 2 revisit: land the pitch and close the deferred work](0-backlog/APP-097.md) | [PH08](phases/PH08.md) | S14 | FND | P0 | L | Backlog | APP-076, APP-078, APP-086, APP-089, APP-090, APP-014, APP-084, APP-096 |
 | 098 | [APP-098: Demo shortcuts register: every mock, hard-code and pitch limit behind GENUI_DEMO_MODE](2-in-progress/APP-098.md) | [PH08](phases/PH08.md) | S14 | FND | P0 | M | In progress | APP-091 |
 | 099 | [APP-099: Forma as an MCP server: any agent (Claude, OpenAI, others) works through the governed canvas](0-backlog/APP-099.md) | [PH08](phases/PH08.md) | S14 | AI | P0 | L | Backlog | APP-093, APP-095 |
@@ -149,8 +149,8 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 142 | [APP-144: Open an app as a page and use it there](4-done/APP-144.md) | [PH08](phases/PH08.md) | S14 | UX | P0 | M | Done | APP-142, APP-093 |
 | 143 | [APP-143: Ask about the app, the card, or the widget you clicked](4-done/APP-143.md) | [PH08](phases/PH08.md) | S14 | AI | P1 | M | Done | APP-094, APP-142 |
 | 144 | [APP-154: Private live app sharing, external guests and connected canvas placement](4-done/APP-154.md) | [PH08](phases/PH08.md) | S14 | SHR | P0 | L | Done | APP-074, APP-095, APP-144 |
-| 145 | [APP-139: Guided first-run trial: a new member, an empty canvas, one app, one record, one share](0-backlog/APP-139.md) | [PH08](phases/PH08.md) | S14 | UX | P0 | M | Backlog | APP-074, APP-093, APP-095, APP-145, APP-144, APP-154 |
-| 146 | [APP-140: Clean trial twin and panel accounts, with the sandbox kept off AWS](0-backlog/APP-140.md) | [PH08](phases/PH08.md) | S14 | FND | P0 | M | Backlog | APP-139 |
+| 145 | [APP-139: Guided first-run trial: a new member, an empty canvas, one app, one record, one share](4-done/APP-139.md) | [PH08](phases/PH08.md) | S14 | UX | P0 | M | Done | APP-074, APP-093, APP-095, APP-145, APP-144, APP-154 |
+| 146 | [APP-140: Clean trial twin and panel accounts, with the sandbox kept off AWS](4-done/APP-140.md) | [PH08](phases/PH08.md) | S14 | FND | P0 | M | Done | APP-139 |
 | 147 | [APP-146: Spike — what an app is](4-done/APP-146.md) | [PH08](phases/PH08.md) | S14 | UX | P0 | S | Done | APP-120 |
 | 148 | [APP-147: Spike — what a component of an app is](4-done/APP-147.md) | [PH08](phases/PH08.md) | S14 | UX | P0 | S | Done | APP-120 |
 | 149 | [APP-148: Spike — what a widget is](4-done/APP-148.md) | [PH08](phases/PH08.md) | S14 | UX | P0 | S | Done | APP-103, APP-120 |
@@ -185,26 +185,26 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 178 | [APP-178: Prove shared-app access fails closed on organization shutdown, expired invitations and overlapping grants](4-done/APP-178.md) | [PH09](phases/PH09.md) | S15 | SHR | P1 | S | Done | APP-154 |
 | 179 | [APP-179: Correct the Shortcuts sheet and guides after whole-app views, and test note privacy](4-done/APP-179.md) | [PH09](phases/PH09.md) | S15 | UX | P2 | S | Done | APP-112, APP-120 |
 | 180 | [APP-180: Separate the drafter from the reviewer of an independently reviewed publication](0-backlog/APP-180.md) | [PH07](phases/PH07.md) | S13 | FND | P2 | S | Backlog | APP-085 |
-| 181 | [APP-181: Record the real live test charter and the beta notice](0-backlog/APP-181.md) | [PH09](phases/PH09.md) | S15 | OPS | P0 | S | Backlog | APP-139 |
-| 182 | [APP-182: Require and record consent to the beta notice at invitation](0-backlog/APP-182.md) | [PH09](phases/PH09.md) | S15 | FND | P0 | M | Backlog | APP-181 |
-| 183 | [APP-183: Organization Admin: see the members and remove one](0-backlog/APP-183.md) | [PH09](phases/PH09.md) | S15 | SHR | P0 | M | Backlog | APP-181 |
-| 184 | [APP-184: An app-wide daily cap on model calls, with a plain message](0-backlog/APP-184.md) | [PH09](phases/PH09.md) | S15 | FND | P0 | S | Backlog | APP-181 |
-| 185 | [APP-185: Operator back office for admissions after the cutover](0-backlog/APP-185.md) | [PH09](phases/PH09.md) | S15 | OPS | P0 | M | Backlog | APP-181 |
-| 186 | [APP-186: Renew the beta and the budget for the test window](0-backlog/APP-186.md) | [PH09](phases/PH09.md) | S15 | OPS | P0 | S | Backlog | APP-181 |
-| 187 | [APP-187: Email alarms and a budget alert](0-backlog/APP-187.md) | [PH09](phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-181 |
+| 181 | [APP-181: Record the real live test charter and the beta notice](4-done/APP-181.md) | [PH09](phases/PH09.md) | S15 | OPS | P0 | S | Done | APP-139 |
+| 182 | [APP-182: Require and record consent to the beta notice at invitation](4-done/APP-182.md) | [PH09](phases/PH09.md) | S15 | FND | P0 | M | Done | APP-181 |
+| 183 | [APP-183: Organization Admin: see the members and remove one](4-done/APP-183.md) | [PH09](phases/PH09.md) | S15 | SHR | P0 | M | Done | APP-181 |
+| 184 | [APP-184: An app-wide daily cap on model calls, with a plain message](4-done/APP-184.md) | [PH09](phases/PH09.md) | S15 | FND | P0 | S | Done | APP-181 |
+| 185 | [APP-185: Operator back office for admissions after the cutover](4-done/APP-185.md) | [PH09](phases/PH09.md) | S15 | OPS | P0 | M | Done | APP-181 |
+| 186 | [APP-186: Renew the beta and the budget for the test window](4-done/APP-186.md) | [PH09](phases/PH09.md) | S15 | OPS | P0 | S | Done | APP-181 |
+| 187 | [APP-187: Email alarms and a budget alert](4-done/APP-187.md) | [PH09](phases/PH09.md) | S15 | OPS | P1 | S | Done | APP-181 |
 | 188 | [APP-188: Operations runbook, restore drill and end-of-test purge](0-backlog/APP-188.md) | [PH09](phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-185 |
-| 190 | [APP-190: Member names that each member sets](0-backlog/APP-190.md) | [PH09](phases/PH09.md) | S15 | SHR | P0 | S | Backlog | APP-181 |
-| 191 | [APP-191: Private entries and reviewer-only commands](0-backlog/APP-191.md) | [PH09](phases/PH09.md) | S15 | FND | P0 | L | Backlog | APP-181 |
-| 192 | [APP-192: Share with roles and with everyone in the organization](0-backlog/APP-192.md) | [PH09](phases/PH09.md) | S15 | SHR | P0 | M | Backlog | APP-181, APP-191 |
-| 193 | [APP-193: Spike: live interaction from general primitives](0-backlog/APP-193.md) | [PH09](phases/PH09.md) | S15 | FND | P2 | S | Backlog | APP-191 |
-| 194 | [APP-194: Schema release B: migrations 0023 and 0024](0-backlog/APP-194.md) | [PH09](phases/PH09.md) | S15 | OPS | P0 | S | Backlog | APP-175, APP-182, APP-183, APP-186, APP-190, APP-191, APP-192 |
-| 195 | [APP-195: Refresh herd: bounded waiting at the data pool and jittered live refreshes](0-backlog/APP-195.md) | [PH09](phases/PH09.md) | S15 | FND | P0 | M | Backlog | APP-181 |
+| 190 | [APP-190: Member names that each member sets](4-done/APP-190.md) | [PH09](phases/PH09.md) | S15 | SHR | P0 | S | Done | APP-181 |
+| 191 | [APP-191: Private entries and reviewer-only commands](4-done/APP-191.md) | [PH09](phases/PH09.md) | S15 | FND | P0 | L | Done | APP-181 |
+| 192 | [APP-192: Share with roles and with everyone in the organization](4-done/APP-192.md) | [PH09](phases/PH09.md) | S15 | SHR | P0 | M | Done | APP-181, APP-191 |
+| 193 | [APP-193: Spike: live interaction from general primitives](4-done/APP-193.md) | [PH09](phases/PH09.md) | S15 | FND | P2 | S | Done | APP-191 |
+| 194 | [APP-194: Schema release B: migrations 0023 and 0024](4-done/APP-194.md) | [PH09](phases/PH09.md) | S15 | OPS | P0 | S | Done | APP-175, APP-182, APP-183, APP-186, APP-190, APP-191, APP-192 |
+| 195 | [APP-195: Refresh herd: bounded waiting at the data pool and jittered live refreshes](4-done/APP-195.md) | [PH09](phases/PH09.md) | S15 | FND | P0 | M | Done | APP-181 |
 | 197 | [APP-196: Tier A review of the schema restore command and the scan-delta binding](4-done/APP-196.md) | [PH09](phases/PH09.md) | S15 | OPS | P1 | S | Done | APP-175 |
 | 198 | [APP-197: Catalog verification at most every 30 s per connection](0-backlog/APP-197.md) | [PH09](phases/PH09.md) | S15 | FND | P0 | M | Backlog | APP-195 |
-| 199 | [APP-198: A stale record snapshot is never shown as "no access"](0-backlog/APP-198.md) | [PH09](phases/PH09.md) | S15 | FND | P1 | S | Backlog | APP-191 |
+| 199 | [APP-198: A stale record snapshot is never shown as "no access"](4-done/APP-198.md) | [PH09](phases/PH09.md) | S15 | FND | P1 | S | Done | APP-191 |
 | 200 | [APP-189: Go-live: build day, rehearsal, codes and the class](0-backlog/APP-189.md) | [PH09](phases/PH09.md) | S15 | OPS | P0 | S | Backlog | APP-182, APP-183, APP-184, APP-185, APP-186, APP-187, APP-188, APP-190, APP-191, APP-192, APP-194, APP-195, APP-196, APP-197, APP-198 |
 | 201 | [APP-199: Fewer transactions per read, and a server-advised refresh spread](0-backlog/APP-199.md) | [PH09](phases/PH09.md) | S15 | FND | P2 | M | Backlog | APP-191, APP-197 |
-| 202 | [APP-200: Record snapshot capacity follows the query worker's admission](0-backlog/APP-200.md) | [PH09](phases/PH09.md) | S15 | FND | P1 | S | Backlog | APP-198 |
+| 202 | [APP-200: Record snapshot capacity follows the query worker's admission](4-done/APP-200.md) | [PH09](phases/PH09.md) | S15 | FND | P1 | S | Done | APP-198 |
 | 203 | [APP-201: A read-only, lock-aware operator command to read the schema version during a held schema release](0-backlog/APP-201.md) | [PH09](phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-196 |
 | 204 | [APP-202: Contract edition impl-2026-11-14.2: the participation grammar in both validators](3-in-review/APP-202.md) | [PH09](phases/PH09.md) | S15 | FND | P0 | M | In review | None |
 | 205 | [APP-203: One entry per person per key, and "open while" guards with server time](0-backlog/APP-203.md) | [PH09](phases/PH09.md) | S15 | FND | P0 | L | Backlog | APP-202 |
@@ -214,7 +214,7 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 209 | [APP-207: The composer generates the participation primitives from plain words](0-backlog/APP-207.md) | [PH09](phases/PH09.md) | S15 | AI | P0 | M | Backlog | APP-202 |
 | 210 | [APP-208: Multi-select fields (stretch): checkboxes with per-option counts](0-backlog/APP-208.md) | [PH09](phases/PH09.md) | S15 | FND | P2 | S | Backlog | APP-202, APP-203, APP-204, APP-205 |
 | 211 | [APP-209: Release C: the participation primitives as one normal promotion](0-backlog/APP-209.md) | [PH09](phases/PH09.md) | S15 | OPS | P0 | S | Backlog | APP-202, APP-203, APP-204, APP-205, APP-206, APP-207 |
-| 212 | [APP-210: Reviewed contract-only release: image contexts may change without a migration](0-backlog/APP-210.md) | [PH09](phases/PH09.md) | S15 | OPS | P0 | S | Backlog | APP-175, APP-194 |
+| 212 | [APP-210: Reviewed contract-only release: image contexts may change without a migration](4-done/APP-210.md) | [PH09](phases/PH09.md) | S15 | OPS | P0 | S | Done | APP-175, APP-194 |
 | 213 | [APP-211: No misleading score for a viewer who cannot read the key; grading by name in the record chooser](0-backlog/APP-211.md) | [PH09](phases/PH09.md) | S15 | FND | P0 | S | Backlog | APP-204, APP-205 |
 | 214 | [APP-213: A replacing entry keeps a reviewer's work; generated answer keys are private](0-backlog/APP-213.md) | [PH09](phases/PH09.md) | S15 | FND | P0 | S | Backlog | APP-203, APP-207 |
 | 215 | [APP-212: End-of-test purge deletes guest links at schema 24](0-backlog/APP-212.md) | [PH09](phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-188, APP-194 |
@@ -238,4 +238,6 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 233 | [APP-231: The free-plan AI switch at class end (allowances as data)](0-backlog/APP-231.md) | [PH09](phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-222, APP-227 |
 | 234 | [APP-232: The production-move decision by Jan 1 (park, renew or production)](0-backlog/APP-232.md) | [PH09](phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-216, APP-228 |
 | 235 | [APP-233: Readiness answers 503 for up to 15 s after every credential refresh](0-backlog/APP-233.md) | [PH09](phases/PH09.md) | S15 | OPS | P2 | S | Backlog | None |
+| 236 | [APP-234: Hosted recipient journey: verify, accept, live updates and a recording](0-backlog/APP-234.md) | [PH08](phases/PH08.md) | S14 | UX | P1 | M | Backlog | None |
+| 237 | [APP-235: Victor's beta browser QA checklist](0-backlog/APP-235.md) | [PH09](phases/PH09.md) | S15 | UX | P2 | S | Backlog | None |
 | 242 | [APP-240: Remove an erased member's guest identity (`genui_identity.accounts`)](0-backlog/APP-240.md) | [PH09](phases/PH09.md) | S15 | IAM | P2 | M | Backlog | APP-230 |
