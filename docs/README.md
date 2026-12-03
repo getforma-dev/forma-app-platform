@@ -80,6 +80,7 @@ Every Markdown file under `docs/` is in the table below. Read this index before 
 | [planning/DIRECTION.md](planning/DIRECTION.md) | Current | The November 1 product direction and its ticket order (APP-145 onward). The current next slices are named in the root README (APP-163 to APP-165). | |
 | [planning/EXISTING-WORK.md](planning/EXISTING-WORK.md) | Historical | Audit of nearby repositories on 2026-10-28. | |
 | [planning/FOUNDER-NOTES-AUDIT-2026-10-31.md](planning/FOUNDER-NOTES-AUDIT-2026-10-31.md) | Historical | Audit of the approved handoff moves on 2026-10-31. | |
+| [planning/HANDOFF-2026-12-03.md](planning/HANDOFF-2026-12-03.md) | Current | Where the 2026-12-02/03 overnight ticket program left the board, Victor's release-H steps, what is held until H deploys, the delegated decisions and what is left. | [BOARD-RESCOPE-2026-12-02.md](planning/BOARD-RESCOPE-2026-12-02.md) |
 | [planning/LATER.md](planning/LATER.md) | Current | Work that stays behind the current slices. | |
 | [planning/MVP-GAPS-2026-11-01.md](planning/MVP-GAPS-2026-11-01.md) | Historical | Gap-completion record from 2026-11-01, behind later releases. | |
 | [planning/MVP-NOV-2-PLAN.md](planning/MVP-NOV-2-PLAN.md) | Historical | Day-by-day plan for the November 2 cut. | [planning/DIRECTION.md](planning/DIRECTION.md) |
