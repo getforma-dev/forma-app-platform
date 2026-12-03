@@ -39,7 +39,7 @@ impl Readiness {
     #[cfg(test)]
     pub(crate) async fn qualify_once(&self, helper: &PathBuf, python: &str) -> bool {
         let success = self.check(helper, python).await;
-        *self.success.lock().unwrap() = success;
+        self.record(success);
         self.ready()
     }
 
@@ -58,11 +58,34 @@ impl Readiness {
         tokio::spawn(async move {
             loop {
                 let success = background.check(&helper, &python).await;
-                *background.success.lock().unwrap() = success;
+                background.record(success);
                 tokio::time::sleep(Duration::from_secs(15)).await;
             }
         });
         state
+    }
+    /// APP-219 item 2: stores a probe's outcome and logs only when it
+    /// changes (`readiness.changed`, with `ready`), never per probe: the
+    /// probe runs every 15 seconds. The process starts not ready, so a
+    /// first failing probe logs nothing and the first success logs once.
+    fn record(&self, success: Option<Success>) {
+        let ready = success.is_some();
+        let was = std::mem::replace(&mut *self.success.lock().unwrap(), success).is_some();
+        if ready != was {
+            if ready {
+                tracing::info!(
+                    event = "readiness.changed",
+                    ready,
+                    "the readiness probe passed"
+                );
+            } else {
+                tracing::warn!(
+                    event = "readiness.changed",
+                    ready,
+                    "the readiness probe failed"
+                );
+            }
+        }
     }
     async fn check(&self, helper: &PathBuf, python: &str) -> Option<Success> {
         let stores = self.stores.as_ref()?;
@@ -126,6 +149,55 @@ fn valid_probe(before: &Config, after: &Config, probe: &Probe, started: u64, cur
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// APP-219 item 2: the 15-second probe logs only on a change of its
+    /// outcome, never per run: repeated failures from the start, repeated
+    /// successes and repeated failures again log nothing; each flip logs one
+    /// `readiness.changed` line.
+    #[test]
+    fn the_readiness_probe_logs_only_when_its_outcome_changes() {
+        let lines = crate::config::logs::testing::Lines::default();
+        let readiness = Readiness {
+            path: PathBuf::from("/nonexistent/readiness-test"),
+            stores: None,
+            success: Mutex::new(None),
+        };
+        let success = || {
+            Some(Success {
+                generation: "g".into(),
+                file_sha256: "f".into(),
+                expires_at: 1,
+                received: Instant::now(),
+            })
+        };
+        tracing::subscriber::with_default(lines.subscriber(), || {
+            for outcome in [None, None, None] {
+                readiness.record(outcome);
+            }
+            assert_eq!(lines.text(), "", "failures from the start log nothing");
+            for _ in 0..4 {
+                readiness.record(success());
+            }
+            for _ in 0..3 {
+                readiness.record(None);
+            }
+            readiness.record(success());
+        });
+        let changes = lines.parsed();
+        assert_eq!(changes.len(), 3, "{}", lines.text());
+        assert!(changes
+            .iter()
+            .all(|line| line["event"] == "readiness.changed"));
+        let seen: Vec<(bool, &str)> = changes
+            .iter()
+            .map(|line| {
+                (
+                    line["ready"].as_bool().unwrap(),
+                    line["level"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(seen, [(true, "INFO"), (false, "WARN"), (true, "INFO")]);
+    }
     #[test]
     fn late_or_other_generation_probe_cannot_extend_credentials() {
         let credential = |name: &str| crate::config::DatabaseCredential {

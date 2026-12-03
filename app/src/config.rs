@@ -315,10 +315,14 @@ pub mod logs {
             Format::Json => Box::new(
                 registry.with(
                     tracing_subscriber::fmt::layer()
-                        .json()
-                        .flatten_event(true)
-                        .with_current_span(false)
-                        .with_span_list(false)
+                        .fmt_fields(tracing_subscriber::fmt::format::JsonFields::new())
+                        .event_format(WithRequestId(
+                            tracing_subscriber::fmt::format()
+                                .json()
+                                .flatten_event(true)
+                                .with_current_span(false)
+                                .with_span_list(false),
+                        ))
                         .with_ansi(false)
                         .with_writer(writer),
                 ),
@@ -330,6 +334,62 @@ pub mod logs {
                         .with_writer(writer),
                 ),
             ),
+        }
+    }
+
+    tokio::task_local! {
+        static REQUEST_ID: String;
+    }
+
+    /// APP-219 item 4: runs `future` as the request `id`, so every line it
+    /// logs (on its own task) carries `request_id` beside the fixed keys.
+    /// `http::request_id` gives each request its id and sends it back as
+    /// the `x-request-id` header, so the id a user reports finds the request's
+    /// lines, its `http.server_error` included. A line logged outside any
+    /// request (startup, readiness, the sweeper) has no `request_id`.
+    pub async fn in_request<F: std::future::Future>(id: String, future: F) -> F::Output {
+        REQUEST_ID.scope(id, future).await
+    }
+
+    /// The id of the request the current task is serving, if any.
+    pub fn request_id() -> Option<String> {
+        REQUEST_ID.try_with(Clone::clone).ok()
+    }
+
+    /// The JSON line of `F`, with `request_id` added last when the line is
+    /// logged under [`in_request`]. The id is written as a JSON string
+    /// (escaped), so the line stays one object whatever the id holds.
+    struct WithRequestId<F>(F);
+    impl<S, N, F> tracing_subscriber::fmt::FormatEvent<S, N> for WithRequestId<F>
+    where
+        F: tracing_subscriber::fmt::FormatEvent<S, N>,
+        S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+        N: for<'a> tracing_subscriber::fmt::FormatFields<'a> + 'static,
+    {
+        fn format_event(
+            &self,
+            ctx: &tracing_subscriber::fmt::FmtContext<'_, S, N>,
+            mut writer: tracing_subscriber::fmt::format::Writer<'_>,
+            event: &tracing::Event<'_>,
+        ) -> std::fmt::Result {
+            let Some(id) = request_id() else {
+                return self.0.format_event(ctx, writer, event);
+            };
+            let mut line = String::new();
+            self.0.format_event(
+                ctx,
+                tracing_subscriber::fmt::format::Writer::new(&mut line),
+                event,
+            )?;
+            let encoded = serde_json::to_string(&id).map_err(|_| std::fmt::Error)?;
+            match line.rfind('}') {
+                Some(end) if line.starts_with('{') && end > 1 => {
+                    let (head, tail) = line.split_at(end);
+                    write!(writer, "{head},\"request_id\":{encoded}{tail}")
+                }
+                // Not the object the JSON formatter writes: left as it is.
+                _ => writer.write_str(&line),
+            }
         }
     }
 
@@ -479,6 +539,46 @@ pub mod logs {
                 parsed.iter().all(|line| line.get("fields").is_none()),
                 "flattened"
             );
+        }
+
+        /// APP-219 item 4: a line logged under `in_request` carries the id
+        /// as `request_id` after the event's fields, written as an escaped
+        /// JSON string, so even an id holding quotes, a brace or an escape
+        /// keeps the line one object with the fixed keys; a line outside
+        /// carries none.
+        #[tokio::test]
+        async fn a_line_logged_in_a_request_carries_its_id_as_one_escaped_field() {
+            let lines = Lines::default();
+            let _logs = tracing::subscriber::set_default(lines.subscriber());
+            let plain = "0123456789abcdef0123456789abcdef".to_owned();
+            in_request(plain.clone(), async {
+                assert_eq!(request_id().as_deref(), Some(plain.as_str()));
+                tracing::error!(event = "http.server_error", status = 500u16);
+            })
+            .await;
+            let odd = "a\"}, {\"level\":\"INFO\u{1b}".to_owned();
+            in_request(odd.clone(), async {
+                tracing::info!(event = "auth.signin_refused", kind = "test");
+            })
+            .await;
+            tracing::info!(event = "outside");
+            assert_eq!(request_id(), None);
+            let text = lines.text();
+            assert!(!text.as_bytes().contains(&0x1b), "{text}");
+            let parsed = lines.parsed();
+            assert_eq!(parsed.len(), 3, "{text}");
+            assert_eq!(parsed[0]["request_id"], plain.as_str());
+            assert_eq!(parsed[0]["event"], "http.server_error");
+            assert_eq!(parsed[0]["status"], 500);
+            assert_eq!(parsed[1]["request_id"], odd.as_str());
+            assert_eq!(parsed[1]["level"], "INFO");
+            assert_eq!(parsed[1]["kind"], "test");
+            assert!(parsed[2].get("request_id").is_none(), "{text}");
+            for line in &parsed {
+                for key in ["timestamp", "level", "target"] {
+                    assert!(line[key].is_string(), "{key}: {line}");
+                }
+            }
         }
 
         #[test]

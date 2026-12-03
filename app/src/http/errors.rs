@@ -462,7 +462,8 @@ mod tests {
         }
     }
     /// `uniform` exactly as it was before APP-217 (the fallbacks, the
-    /// deadline and `finish`, without this pass). Every answer the pass does
+    /// deadline, `finish` and APP-219's request id, without this pass). Every
+    /// answer the pass does
     /// not replace must leave the new composition byte for byte and in the
     /// same header order, which is the order on the wire.
     fn before() -> Router {
@@ -473,6 +474,7 @@ mod tests {
         Router::new()
             .fallback_service(inner)
             .layer(axum::middleware::map_response(http::finish))
+            .layer(axum::middleware::from_fn(http::request_id))
     }
 
     type Answer = (StatusCode, HeaderMap, axum::body::Bytes);
@@ -488,9 +490,15 @@ mod tests {
             .unwrap();
         let status = response.status();
         // Rebuilt in order: `HeaderMap::remove` would move the last header.
+        // APP-219: the request id is fresh per answer, like `Date`; it is
+        // checked well-formed and kept in place under a fixed value, so the
+        // header order is still compared.
         let mut headers = HeaderMap::new();
         for (name, value) in response.headers() {
-            if name != header::DATE {
+            if name == http::REQUEST_ID {
+                assert!(http::is_request_id(value.to_str().unwrap()), "{value:?}");
+                headers.append(name.clone(), HeaderValue::from_static("<request-id>"));
+            } else if name != header::DATE {
                 headers.append(name.clone(), value.clone());
             }
         }

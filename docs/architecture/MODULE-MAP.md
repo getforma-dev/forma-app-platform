@@ -77,7 +77,7 @@ Run `python3 scripts/dev/deps.py` to regenerate this table, or add `--json` for 
 | `readiness` | 0 | `config` `storage` |
 | `demo` | 0 | `storage` |
 | `directory` | 0 | `storage` |
-| `http` | 0 | `admission` `boxes` `composer` |
+| `http` | 0 | `actions` `admission` `boxes` `composer` `config` |
 | `storage` | 1 | `actions` `admission` `commands` `composer` `config` `directory` `query` |
 | `auth` | 1 | `http` `storage` |
 | `imports` | 2 | `supervise` |
@@ -129,7 +129,7 @@ These follow from how D13.4's table reads ("nothing in the crate" for layer 0, "
 | --- | --- |
 | `http` → `admission` (layer 0 → 1) | `http/mod.rs:89` encodes a problem body with `admission::encode` (canonical JSON). A third `http` leak, of the same kind as the two named ones. Same fix: move the canonical encoder down to layer 0. |
 | `demo`, `directory`, `readiness` → `storage` (layer 0 → 1) | These three read through storage: demo switches per organization, display names, and the database probe of readiness. They are layer-0 by role, not by dependency. The proposal for APP-097 is to move them to layer 2 (`demo`, `directory`) and layer 4 (`readiness`, which composes probes), or to split each one's pure part from its storage read. |
-| `roles` → `config`, `readiness` → `config` (inside layer 0) | Intra-layer and acyclic. The proposal for APP-097 is to allow acyclic edges inside layers 0 and 1. |
+| `roles` → `config`, `readiness` → `config`, `http` → `config` (inside layer 0) | Intra-layer and acyclic (`http` → `config`: APP-219's request id rides the log scope `config::logs::in_request`). The proposal for APP-097 is to allow acyclic edges inside layers 0 and 1. |
 | `auth` → `storage`, `storage` → `admission` (inside layer 1) | These are required by design: sessions live in `storage` (only `storage` speaks SQL, rule 2), and storage admits definitions through `admission` in the same transaction. They are acyclic (`storage` does not name `auth`), so they fall under the same proposal. |
 
 ## When it is enforced (APP-097)
