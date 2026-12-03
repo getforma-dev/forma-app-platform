@@ -783,13 +783,15 @@ impl Data {
                     require(entry.creator == request.principal).map_err(|_| Error::Unavailable)?;
                     // ADR-020 §17.43 (APP-213): the commit refuses a replace
                     // that would undo another command's work; so does the
-                    // dry run, with the same rule.
-                    require(!untouched_fields_differ(
+                    // dry run, with the same rule and (APP-236) the same code.
+                    if untouched_fields_differ(
                         &published.fields,
                         declaration,
                         &entry.values,
                         &composed,
-                    )?)?;
+                    )? {
+                        return Ok(DryRun::Refused(Refusal::Locked));
+                    }
                     replaces = Some(entry.record.clone());
                     target = (entry.record, false);
                 }

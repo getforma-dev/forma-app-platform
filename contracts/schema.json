@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://getforma.dev/contracts/impl-2026-11-14.2/schema.json",
+  "$id": "https://getforma.dev/contracts/impl-2026-12-02.1/schema.json",
   "$defs": {
     "value": {
       "oneOf": [
@@ -3396,7 +3396,8 @@
             "malformed_command",
             "unknown_outcome",
             "requirement_not_met",
-            "unchanged"
+            "unchanged",
+            "locked"
           ]
         },
         "limit": {

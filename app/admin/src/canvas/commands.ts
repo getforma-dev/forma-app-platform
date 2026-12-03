@@ -157,6 +157,8 @@ const sleep = (seconds: number) => new Promise((resolve) => setTimeout(resolve, 
 export const REFUSAL_COPY: Readonly<Record<string, string>> = {
   requirement_not_met: 'Not saved: the item this refers to is no longer open.',
   unchanged: 'Already locked in: your entry already holds these values.',
+  // APP-236 (edition impl-2026-12-02.1): a reviewer already acted on the entry.
+  locked: "This entry was already reviewed, so it can't be changed. Ask the person who reviewed it.",
 };
 
 /** The outcome copy a caller may tailor (the form, a confirmed draft, a note). */

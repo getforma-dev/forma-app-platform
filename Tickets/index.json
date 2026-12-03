@@ -399,9 +399,10 @@
         "APP-230",
         "APP-231",
         "APP-232",
-        "APP-233"
+        "APP-233",
+        "APP-236"
       ],
-      "ticket_count": 70,
+      "ticket_count": 71,
       "done_count": 8,
       "blocked_count": 0
     }
@@ -7207,6 +7208,34 @@
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
       "dependencies": []
+    },
+    {
+      "id": "APP-236",
+      "title": "Already graded: a distinct, plain refusal when a locked entry is changed",
+      "path": "0-backlog/APP-236.md",
+      "Field": "Value",
+      "---": "---",
+      "Epic": "FND",
+      "Status": "Backlog",
+      "Priority": "P1",
+      "Type": "Feature",
+      "Sprint": "S15",
+      "Phase": "PH09",
+      "Order": "236",
+      "Size": "M",
+      "Repos": "forma-app-platform",
+      "Decision": "Post-class follow-up A2 ([POST-CLASS-FOLLOW-UPS](../../docs/planning/POST-CLASS-FOLLOW-UPS.md)): a new 422 code such as `locked`, a new contract edition, server and client updates, shipped with the next release that happens anyway. Built on the coordinator's assignment of 2026-12-02. Copy call (Claude, 2026-12-02): \"reviewed\", not \"graded\", because the lock is general (a reviewer's score or a status a reviewer moved, in any app), and the class guide says what it means for homework.",
+      "Requirements": "SR1, SR3, C06, C07",
+      "Depends on": "APP-213",
+      "External dependencies": "None",
+      "Assignee": "Claude \u2014 GenUI",
+      "Branch / PR": "`feat/app-236-locked-refusal`, PR pending",
+      "Team": "GenUI",
+      "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
+      "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
+      "dependencies": [
+        "APP-213"
+      ]
     }
   ]
 }

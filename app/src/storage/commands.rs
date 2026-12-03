@@ -37,9 +37,10 @@
 //! lock, the matched row `FOR UPDATE`): none creates as before, a match with
 //! the composed state is `Refused(Unchanged)`, a match on which a field this
 //! create neither writes nor stamps has moved since it was filed (a
-//! reviewer's score, a transition) is `Denied` with nothing written
-//! (`untouched_fields_differ`, ADR-020 §17.43), any other match writes the
-//! next revision of the matched record and the outcome names it.
+//! reviewer's score, a transition) is `Refused(Locked)` with nothing written
+//! (`untouched_fields_differ`, ADR-020 §17.43; the typed code since APP-236,
+//! `Denied` before), any other match writes the next revision of the matched
+//! record and the outcome names it.
 //!
 //! Nothing a caller supplies is trusted as authority or as admitted content:
 //! the organization and principal come from the trusted request, the command
@@ -274,13 +275,19 @@ pub enum Refusal {
     /// C2: a replacing create found the creator's entry already holds
     /// exactly the composed values.
     Unchanged,
+    /// §17.43 (APP-236, edition impl-2026-12-02.1): a replacing create found
+    /// the creator's entry already changed by another command (a reviewer's
+    /// score, a transition), which the replace would undo.
+    Locked,
 }
 impl Refusal {
-    /// The contract problem code (edition impl-2026-11-14.2, status 422).
+    /// The contract problem code (status 422): edition impl-2026-11-14.2's
+    /// two and edition impl-2026-12-02.1's `locked`.
     pub fn code(self) -> &'static str {
         match self {
             Self::RequirementNotMet => "requirement_not_met",
             Self::Unchanged => "unchanged",
+            Self::Locked => "locked",
         }
     }
 }
@@ -1045,9 +1052,9 @@ pub(super) fn composed_state(bytes: &[u8]) -> Result<Map<String, Value>> {
 /// null; on the matched entry (`entry`, its stored canonical bytes) such a
 /// field holds whatever the last command wrote: a reviewer's `reviewer_only`
 /// score, a transition's state. When any of them differs the entry is locked
-/// for its creator (the commit and the dry run answer `Denied`, nothing
-/// written) until a command that may write the field moves it back. Before a
-/// reviewer acts both sides hold the initial or null, so a resubmission
+/// for its creator (the commit and the dry run answer `Refused(Locked)`,
+/// APP-236; nothing written) until a command that may write the field moves
+/// it back. Before a reviewer acts both sides hold the initial or null, so a resubmission
 /// replaces as §5 says; a schema whose create writes every field (the quiz's
 /// `responses`) is never locked, and a `set_now` stamp never locks. The
 /// equality is `Unchanged`'s typed one, taken field by field.
@@ -1692,13 +1699,12 @@ async fn commit<'a>(
             // ADR-020 §17.43 (APP-213): a replace may not undo a reviewer's
             // work. A field this create neither writes nor stamps must still
             // hold what the create composes for it; otherwise the entry is
-            // locked and nothing is written.
-            require(!untouched_fields_differ(
-                &published.fields,
-                declaration,
-                &entry.values,
-                &composed,
-            )?)?;
+            // locked and nothing is written. APP-236: the creator's own
+            // entry, so the refusal names it (422 `locked`), judged at the
+            // same point as `Unchanged`.
+            if untouched_fields_differ(&published.fields, declaration, &entry.values, &composed)? {
+                return Ok(Done::Other(CommandResult::Refused(Refusal::Locked)));
+            }
             target = entry.record;
             base = entry.version;
             creator = Some(entry.creator);
@@ -2421,6 +2427,7 @@ mod tests {
         );
         assert_eq!(Refusal::RequirementNotMet.code(), "requirement_not_met");
         assert_eq!(Refusal::Unchanged.code(), "unchanged");
+        assert_eq!(Refusal::Locked.code(), "locked");
     }
 
     #[test]

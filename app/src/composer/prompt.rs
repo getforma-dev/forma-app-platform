@@ -63,7 +63,9 @@ Output: exactly one JSON object and nothing else, no prose, no code fences:\n\
 {\"choice\": <a library app id or \"none\">, \"confidence\": \"high\" | \"medium\" | \"low\", \"reason\": <at most 120 characters>, \"title\": <at most 80 characters: a title for the app the member described>}\n\
 Rules: choose an app with confidence \"high\" only when its existing views and fields serve the request as they are. Use \"medium\" when the app is the right starting point but its title or framing should change. Use \"none\" with \"low\" when no library app fits or the request needs data fields no library app reads. Never invent an id.";
 
-/// The contract edition the generation prompt states (ADR-020 §11).
+/// The contract edition the generation prompt states (ADR-020 §11): the
+/// definition grammar it names. Edition impl-2026-12-02.1 (APP-236) adds only
+/// the `locked` problem code, so the grammar and this prompt are unchanged.
 pub const EDITION: &str = "impl-2026-11-14.2";
 
 /// APP-207 (ADR-020 §§4, 7, 10): the records views a participation app uses.

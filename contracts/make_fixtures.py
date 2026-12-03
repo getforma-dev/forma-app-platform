@@ -295,10 +295,16 @@ def participation():
             "publication": pub, "components_receipt": receipt,
             "requirement_not_met": {"status": 422, "code": "requirement_not_met"}, "unchanged": {"status": 422, "code": "unchanged"}}
 
+def locked_entry():
+    """Edition impl-2026-12-02.1's specimen (APP-236): the record command route's 422 `locked` body, the refusal of a
+    replacing create whose matched entry another command has already changed (ADR-020 §17.43). Not a bundle."""
+    return {"locked": {"status": 422, "code": "locked"}}
+
 def main():
     (ROOT / "fixtures").mkdir(exist_ok=True)
     for name, value in (("northstar", northstar()), ("spend-review", spend_review()), ("canonical-vectors", canonical_vectors()),
-                        ("command-recovery", command_recovery()), ("participation", participation())):
+                        ("command-recovery", command_recovery()), ("participation", participation()),
+                        ("locked-entry", locked_entry())):
         (ROOT / "fixtures" / (name + ".json")).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
 
 if __name__ == "__main__":

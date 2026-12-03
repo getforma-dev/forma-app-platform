@@ -34,3 +34,4 @@ Released framework qualification, typed contracts and reproducible application s
 | 210 | [APP-208: Multi-select fields (stretch): checkboxes with per-option counts](../0-backlog/APP-208.md) | [PH09](../phases/PH09.md) | S15 | FND | P2 | S | Backlog | APP-202, APP-203, APP-204, APP-205 |
 | 213 | [APP-211: No misleading score for a viewer who cannot read the key; grading by name in the record chooser](../0-backlog/APP-211.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | S | Backlog | APP-204, APP-205 |
 | 214 | [APP-213: A replacing entry keeps a reviewer's work; generated answer keys are private](../0-backlog/APP-213.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | S | Backlog | APP-203, APP-207 |
+| 236 | [APP-236: Already graded: a distinct, plain refusal when a locked entry is changed](../0-backlog/APP-236.md) | [PH09](../phases/PH09.md) | S15 | FND | P1 | M | Backlog | APP-213 |
