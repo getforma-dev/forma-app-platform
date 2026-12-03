@@ -106,7 +106,7 @@
   "artifacts": {
     ".github/workflows/contracts.yml": "802f0f664e20a7bae03da33f78507a92328f0c2662154369bc967efd76f6e2d1",
     "contracts/.gitignore": "57a8ad0e62346f7b0f2e261d59a7b90f1310043424bcb9d229208f183f1940d9",
-    "contracts/README.md": "70ba8f2cedc452d62e89fb01639d3650ab05701c5d69a121dfb70db4be3757a9",
+    "contracts/README.md": "578dc6810d15d007629181c65b17aec9e7167534c8a78a3794b659101ca85557",
     "contracts/fixtures/canonical-vectors.json": "eb9a4501813c8c90d8fbb756179a64074dd2df0a31883f39e995601afa9354f9",
     "contracts/fixtures/command-recovery.json": "b2539b15b32c7086576bd42aed824d823e5fa4c8ed2f40ed57637cdf79d14ecf",
     "contracts/fixtures/component-visibility.json": "62986520f9e34d3d41be5a8138164acb0e5fd5b1094e1d6d5f76d20107cf4bc1",
@@ -201,13 +201,13 @@
     "contracts/schema.json": "b725f86b9bc98e73e5071172e97490e2ceb90437f7972e19e66350b242d2cd5e",
     "contracts/schema.py": "54ba14f6f70878cef3ca1ab65f12987c1997a4132f6eae6ca4e15f9b591dfa50",
     "contracts/shared-query-receipt-v1.schema.json": "528ece3ab7335881583e83d22aa71aa0b0b61ed9088cefbb8eaec9be8f5415ff",
-    "contracts/test_contracts.py": "19b1a7bb1d9457641e28216d6b451d4ec6d47c226cd7e7cee33786ca9599640b",
+    "contracts/test_contracts.py": "c8804816c759bfe15df745f63a47f05e91306d307c0c124eb51e54de8014c2eb",
     "contracts/test_library_check.py": "79e1afa202e0010690b01c3b563d7f445013f05cca2a856544ba72f76b59743d",
     "contracts/test_presentation.py": "ea4e3b28db884e59018a0cc78b8baee3897e0c889b6e94a20f1d92a13f2d88aa",
     "contracts/test_shared_receipt.py": "6d8e16229481992188213c546b04f453e9f97c8ae9010119598c7e2e48f43b7b",
     "contracts/validate.py": "f5805efb7c3562be973457300969f5a8336926ccdab5c0f59ffa545f4597f9ec",
     "contracts/verify_vectors.mjs": "b81b9bdeb4e57037a66bca328c5e519ea7613101eec1c3d8486598aa28b31674",
-    "docs/architecture/ADR-002-CONTRACT-EDITION.md": "27990b70895e05f919457122ef6c9d7c81143dd09b398e0cd96fb6802e80abac",
+    "docs/architecture/ADR-002-CONTRACT-EDITION.md": "b6f805bae65cc3100f339e18c31dd2f2e3ce828c2c50a0d7afa45fabf14843b3",
     "docs/architecture/ADR-009-PHASE-2-DATA-PLANE.md": "8a52d3cb7efa6e8451633de44634c3f3fcd3107044be4c6c94b8cf85c765172f",
     "evidence/APP-002/dependencies.json": "89c86a4d381f8d945bdcd9c7655ad9e7f01ae80a60515ded172060afd890771c"
   }

@@ -86,7 +86,35 @@ Opened by APP-170: published component visibility. The note is in [ADR-002](../d
 
 **Order of refusal** (validate.py `_presentation`, reproduced by Rust `admission::validate`): after every earlier presentation rule, `unknown hidden component`, `hidden components out of order`, `presentation must show a component`, `hidden component is an action target`, `record filter has no visible target`.
 
-**Rollback.** Past this edition the release is forward-only for definitions whose presentation carries `hidden`. Storage re-admits every stored definition on read (`storage::definitions` `readmit`, `Denied` on refusal), and a release before `impl-2026-12-03.2` refuses the member as an unknown field, so such an app would no longer load. Before any rollback past this edition, an operator counts stored revisions whose presentation has `hidden` (read-only); a nonzero count blocks the rollback until each owner saves the design with nothing hidden, or a later release that admits them is used instead.
+**Rollback.** Past this edition the release is forward-only for definitions whose presentation carries `hidden`. Storage re-admits a stored definition each time it is read (`storage::definitions` `readmit`, `Denied` on refusal), and a release before `impl-2026-12-03.2` refuses the member as an unknown field, so an app on such a design would no longer load. Two reads reach a stored revision: the publication a saved work is bound to (its page, canvas views, queries, commands, copy and design), and the newest publication of each app (the composer). Saving a design never deletes the earlier revision: it publishes a new one and moves the work to it (`storage::work_presentation` `adopt_presentation`). So the precondition is that no revision with `hidden` is still in use, not that none is stored.
+
+Before any rollback past this edition (any deployment of an image built before it), an operator runs this read-only statement once for each organization of the deployment, as the role the operator commands use (`genui_migration`, acting as `genui_owner`; the tables are under forced row security, so the organization scope is set first):
+
+```sql
+BEGIN TRANSACTION READ ONLY;
+SET LOCAL ROLE genui_owner;
+SELECT set_config('genui.organization_id', '<organization id>', true);
+SELECT p.app_id::text, w.work_id::text, p.publication_id::text
+  FROM genui.publications p
+  JOIN genui.definition_revisions r
+    ON r.organization_id = p.organization_id AND r.app_id = p.app_id
+   AND r.revision_id = p.definition_revision_id
+  LEFT JOIN genui.saved_work w
+    ON w.organization_id = p.organization_id AND w.app_id = p.app_id
+   AND w.publication_id = p.publication_id
+ WHERE p.organization_id = '<organization id>'
+   AND (convert_from(r.canonical_content, 'UTF8')::jsonb -> 'presentation') ? 'hidden'
+   AND (w.work_id IS NOT NULL
+        OR p.publication_sequence = (SELECT max(l.publication_sequence)
+                                       FROM genui.publications l
+                                      WHERE l.organization_id = p.organization_id
+                                        AND l.app_id = p.app_id))
+ ORDER BY 1, 2, 3;
+-- Expect no row. Each row is an app (and the saved work, when one is bound) still on a design that hides a component.
+ROLLBACK;
+```
+
+A row blocks the rollback until the owner of that work opens Design app, unticks every "Hide for everyone" and saves (the work then moves to a new publication with no `hidden`, and the query no longer lists it), or until a later release that admits the member is used instead. The composer campaign runs this same statement (`storage::work_presentation_checks` `HIDDEN_IN_USE`): it lists the work exactly while its design hides a component and nothing after the owner shows it again, with the hiding revision still stored. `test_contracts.py` `test_readme_gives_the_rollback_query_the_composer_campaign_runs` keeps the two texts identical. The release that first carries this edition records the result in its release record ([APP-251](../Tickets/0-backlog/APP-251.md)).
 
 **Specimen.** `fixtures/component-visibility.json` (`make_fixtures.component_visibility()`): one schema-version-2 definition with a form, two summaries and a list. Its design places three views in two sections, opens the form from a dialog button, navigates to the list, filters two views and hides one summary (`hidden: ["count"]`). It meets both verdicts. Not a bundle.
 

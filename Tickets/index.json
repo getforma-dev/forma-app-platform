@@ -412,9 +412,10 @@
         "APP-236",
         "APP-240",
         "APP-242",
-        "APP-246"
+        "APP-246",
+        "APP-251"
       ],
-      "ticket_count": 79,
+      "ticket_count": 80,
       "done_count": 43,
       "blocked_count": 0
     }
@@ -7578,6 +7579,34 @@
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
       "dependencies": [
         "APP-230"
+      ]
+    },
+    {
+      "id": "APP-251",
+      "title": "Published hiding follow-ups: the first paint, an empty page for a recipient, a route check and the rollback record",
+      "path": "0-backlog/APP-251.md",
+      "Field": "Value",
+      "---": "---",
+      "Epic": "UX",
+      "Status": "Backlog",
+      "Priority": "P2",
+      "Type": "Task",
+      "Sprint": "S15",
+      "Phase": "PH09",
+      "Order": "257",
+      "Size": "M",
+      "Repos": "forma-app-platform",
+      "Decision": "Claude (Fable 5.2), 2026-12-03, under Victor's 2026-11-28 delegation of product and design calls: the independent review of [PR #202](https://github.com/getforma-dev/forma-app-platform/pull/202) ([APP-170](APP-170.md)) found four MINORs and three NITs and no blocker. What that review deferred gets a ticket of its own instead of living in a Log line. The design calls are in the [ADR-018 amendment](../../docs/architecture/ADR-018-WHOLE-APP-VIEWS.md) of 2026-12-03 (decision 10 and the limits); Victor can reverse any of them.",
+      "Requirements": "C11, SR1",
+      "Depends on": "APP-170",
+      "External dependencies": "None",
+      "Assignee": "Unassigned \u2014 GenUI",
+      "Branch / PR": "None",
+      "Team": "GenUI",
+      "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
+      "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
+      "dependencies": [
+        "APP-170"
       ]
     }
   ]

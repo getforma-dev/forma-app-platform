@@ -91,6 +91,24 @@ fn shared_parts(
     })
     .collect()
 }
+/// The app design as a guest's shared page receives it. The response releases
+/// the share's own views and never a form (a shared app is view only);
+/// `project` then applies the design, `hidden` included, to that set alone,
+/// so a component outside the share is not named even as hidden.
+pub(crate) fn shared_presentation(
+    outline: &storage::WorkOutline,
+    shared: &[String],
+) -> crate::composer::presentation::PresentationProps {
+    crate::composer::presentation::project(
+        outline.presentation.as_ref(),
+        &outline
+            .parts
+            .iter()
+            .filter(|part| part.kind != "form" && shared.contains(&part.id))
+            .map(|part| part.id.clone())
+            .collect(),
+    )
+}
 #[derive(PageProps, Serialize, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SharedPageProps {
     pub title: String,
@@ -731,15 +749,7 @@ async fn guest_document(
         .collect::<Result<Vec<_>, _>>()?;
     let parts = shared_parts(&outline, &views, record_components);
     Ok(SharedPageProps {
-        presentation: crate::composer::presentation::project(
-            outline.presentation.as_ref(),
-            &outline
-                .parts
-                .iter()
-                .filter(|part| part.kind != "form" && access.view_ids().contains(&part.id))
-                .map(|part| part.id.clone())
-                .collect(),
-        ),
+        presentation: shared_presentation(&outline, access.view_ids()),
         title: outline.title,
         share_id: access.key(),
         status: "active".into(),

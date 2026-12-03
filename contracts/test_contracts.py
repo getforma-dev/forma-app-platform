@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -1267,6 +1268,23 @@ class ComponentVisibilityEditionTests(unittest.TestCase):
         for new_content in (False, True):
             with self.subTest(message=message, new_content=new_content), self.assertRaisesRegex(ContractError, message):
                 validate(definition, new_content=new_content)
+
+    def test_readme_gives_the_rollback_query_the_composer_campaign_runs(self):
+        """The edition is forward-only for a design with `hidden`. The README gives the operator one read-only
+        statement to run before a rollback; the composer campaign runs the same text against PostgreSQL
+        (`storage::work_presentation_checks` `HIDDEN_IN_USE`). The two must stay character for character alike."""
+        rust = (ROOT.parent / "app/src/storage/work_presentation_checks.rs").read_text()
+        found = re.search(r'const HIDDEN_IN_USE: &str = "(.*?)";\n', rust, re.S)
+        self.assertIsNotNone(found)
+        statement = found.group(1)
+        self.assertTrue(statement.startswith("SELECT ") and statement.endswith(";"))
+        self.assertNotIn("\\", statement)
+        self.assertIsNone(re.search(r"\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|GRANT|CREATE)\b", statement, re.I))
+        readme = (ROOT / "README.md").read_text()
+        section = readme[readme.index("## Edition impl-2026-12-03.2"):readme.index("## Edition impl-2026-12-03.1")]
+        block = "BEGIN TRANSACTION READ ONLY;\nSET LOCAL ROLE genui_owner;\nSELECT set_config('genui.organization_id', '<organization id>', true);\n" + statement + "\n"
+        self.assertEqual(section.count(block), 1)
+        self.assertIn("ROLLBACK;\n```", section[section.index(block):])
 
     def test_edition_retains_edition_ten_byte_identically(self):
         for name, identity in EDITION_TEN_FIXTURES.items():

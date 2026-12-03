@@ -464,6 +464,116 @@ mod tests {
         assert_eq!(json["hidden"], json!(["add", "notes"]));
         assert_eq!(json["sections"][1]["components"], json!(["ledger"]));
     }
+    /// A saved work over the five views of `design`; `add` is its form.
+    fn outline(presentation: Value, can_write: bool) -> crate::storage::WorkOutline {
+        crate::storage::WorkOutline {
+            presentation: Some(presentation),
+            title: "Ledger".into(),
+            description: String::new(),
+            views: Vec::new(),
+            parts: VIEWS
+                .iter()
+                .enumerate()
+                .map(|(row, id)| crate::storage::WorkPart {
+                    id: (*id).into(),
+                    title: (*id).into(),
+                    kind: if *id == "add" { "form" } else { "summary" }.into(),
+                    row: row as u32,
+                    width: 12,
+                    ..Default::default()
+                })
+                .collect(),
+            can_window: false,
+            can_destination: false,
+            definition_digest: String::new(),
+            collections: Vec::new(),
+            can_write,
+            sample_data: false,
+            query_inputs: Default::default(),
+        }
+    }
+    fn document(projected: &PresentationProps) -> Value {
+        serde_json::from_str(&projected.json).unwrap()
+    }
+    #[test]
+    fn the_member_page_applies_a_hidden_design_to_what_it_releases() {
+        // The member page's own caller (`query::page::props`), not `project`
+        // alone: it decides the release (a form only for a member who may
+        // write) and the design is applied to that.
+        use crate::query::page;
+        let page = |can_write| {
+            page::props(
+                &outline(design(Some(json!(["count", "notes"]))), can_write),
+                "/w/a/w".into(),
+                "Q".repeat(43),
+                &page::FormValues::default(),
+                false,
+                Vec::new(),
+                page::WorkChrome::default(),
+            )
+            .presentation
+        };
+        let writer = document(&page(true));
+        assert_eq!(writer["hidden"], json!(["count", "notes"]));
+        assert_eq!(
+            writer["sections"],
+            json!([{"id":"top","title":"Top","components":["total"]},{"id":"history","components":["ledger"]}])
+        );
+        assert_eq!(writer["actions"].as_array().unwrap().len(), 2);
+        // A member who may not write receives no form: its button goes, and
+        // the hidden components stay out of the sections as for the writer.
+        let reader = page(false);
+        assert!(!reader.json.contains("\"add\""));
+        assert_eq!(
+            reader
+                .actions
+                .iter()
+                .map(|action| action.target.as_str())
+                .collect::<Vec<_>>(),
+            ["ledger"]
+        );
+        let reader = document(&reader);
+        assert_eq!(reader["hidden"], writer["hidden"]);
+        assert_eq!(reader["sections"], writer["sections"]);
+    }
+    #[test]
+    fn the_shared_page_names_no_hidden_component_outside_its_share() {
+        // The shared page's own caller (`sharing::live::shared_presentation`)
+        // with a design that hides one shared and one unshared component.
+        let outline = outline(design(Some(json!(["count", "notes"]))), true);
+        let share = |views: &[&str]| {
+            let views: Vec<String> = views.iter().map(|id| (*id).to_owned()).collect();
+            crate::sharing::live::shared_presentation(&outline, &views)
+        };
+        // The share holds the list, one hidden summary and (wrongly) the form.
+        let guest = share(&["add", "count", "ledger"]);
+        for outside in ["notes", "total", "\"add\""] {
+            assert!(!guest.json.contains(outside), "{outside}: {}", guest.json);
+        }
+        let json = document(&guest);
+        // Only the released hidden ID is named, and it is in no section or button.
+        assert_eq!(json["hidden"], json!(["count"]));
+        assert_eq!(
+            json["sections"],
+            json!([{"id":"history","components":["ledger"]}])
+        );
+        assert_eq!(
+            guest
+                .actions
+                .iter()
+                .map(|action| action.target.as_str())
+                .collect::<Vec<_>>(),
+            ["ledger"]
+        );
+        assert_eq!(
+            named(&guest),
+            BTreeSet::from(["count".to_owned(), "ledger".to_owned()])
+        );
+        // A share without the hidden summary does not learn that it exists.
+        let narrower = share(&["ledger"]);
+        assert!(!narrower.json.contains("hidden") && !narrower.json.contains("count"));
+        assert_eq!(named(&narrower), BTreeSet::from(["ledger".to_owned()]));
+    }
     #[test]
     fn a_design_without_hidden_projects_as_it_did_before_the_edition() {
         // Old-version compatibility: an earlier design has no `hidden`, and its

@@ -102,7 +102,7 @@
       "passed": true
     },
     {
-      "name": "APP-170: a saved design that hides a component adopts as a presentation-only publication; admission refuses an empty page, an unknown or unordered list and a hidden button target; hiding and showing again leave every permission, share, entitlement and membership row, every binding, collection and record unchanged; the hidden form's command still commits for the member and never for a foreign caller; showing again restores the earlier definition digest with the record filed while hidden",
+      "name": "APP-170: a saved design that hides a component adopts as a presentation-only publication; admission refuses an empty page, an unknown or unordered list and a hidden button target; hiding and showing again leave every permission, share, entitlement and membership row, every binding, collection and record unchanged; the hidden form's command still commits for the member and never for a foreign caller; showing again restores the earlier definition digest with the record filed while hidden; the edition's read-only rollback query lists the work exactly while its design hides a component and nothing after, with the hiding revision still stored",
       "passed": true
     },
     {
@@ -117,7 +117,7 @@
         "record_id": "00000000-0000-4000-8000-0000b2070003",
         "record_version": 2
       },
-      "work": "20e5f922-4ab3-4926-b37c-491d3f8e9149"
+      "work": "b8a905f7-4dab-477d-b201-567957206cd5"
     },
     "sentences": [
       "a quiz where each student answers once per question and can change it until the question closes after 30 seconds, with a leaderboard on my screen",

@@ -58,3 +58,4 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 236 | [APP-234: Hosted recipient journey: verify, accept, live updates and a recording](../0-backlog/APP-234.md) | [PH08](../phases/PH08.md) | S14 | UX | P1 | M | Backlog | None |
 | 237 | [APP-235: Victor's beta browser QA checklist](../0-backlog/APP-235.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | S | Backlog | None |
 | 245 | [APP-243: Canvas leftovers carried from APP-105](../0-backlog/APP-243.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | M | Backlog | None |
+| 257 | [APP-251: Published hiding follow-ups: the first paint, an empty page for a recipient, a route check and the rollback record](../0-backlog/APP-251.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Backlog | APP-170 |
