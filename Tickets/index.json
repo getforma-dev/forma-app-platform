@@ -7543,7 +7543,7 @@
       "Depends on": "APP-236",
       "External dependencies": "None",
       "Assignee": "Claude \u2014 GenUI",
-      "Branch / PR": "`feat/app-242-participation-rules`",
+      "Branch / PR": "`feat/app-242-participation-rules`, pull request #192",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",

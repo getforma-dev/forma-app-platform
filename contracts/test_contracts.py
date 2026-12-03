@@ -66,7 +66,20 @@ KEYED_RULES_VECTORS = (
     "set_now naming a one_per_creator key refused",
     "initial naming a one_per_creator key refused",
     "multi_enum field on a source input refused",
+    # APP-242 review, minor 1: edition impl-2026-10-31.4's two authoring rules, which Rust admission's authoring verdict
+    # now judges as well.
+    "duplicate transition in new content refused",
+    "filing create writing a governed enum field without initial refused",
 )
+# APP-242 review, nit 3: a `new_content` vector whose one-path change cannot leave a document the stored-document verdict
+# admits, and the test that shows its stored shape keeps its verdict instead. `admission::tests::STORED_SHAPE_ELSEWHERE`
+# is the same list.
+STORED_SHAPE_ELSEWHERE = {
+    # The key named by set_now must also be written by the filing create, which set_now forbids; `restamp` moves it.
+    "set_now naming a one_per_creator key refused": "KeyedRulesEditionTests.test_no_command_stamps_or_starts_a_key",
+    # The retyped field is a lookup operand, so the stored verdict refuses `lookup type mismatch`; the test appends one.
+    "multi_enum field on a source input refused": "KeyedRulesEditionTests.test_a_source_input_declares_no_multi_enum_field",
+}
 # Edition impl-2026-12-02.1 (APP-236, ADR-020 §17.43): the negative vectors it adds, in order, after the retained list
 # of edition impl-2026-11-14.2; `admission::tests::LOCKED_VECTORS` reproduces every one by name.
 LOCKED_VECTORS = (
@@ -237,6 +250,10 @@ def run_negative_vectors(case, vectors, load):
                 rehash_receipt(bundle["receipt"])
             with case.assertRaisesRegex(ContractError, vector["expected"]):
                 judge(bundle, path[0], vector.get("new_content", False))
+            # An authoring rule narrows nowhere: the stored-document verdict admits the same mutated definition (judged
+            # alone: a bundle's other members are not re-derived from it).
+            if vector.get("new_content") and vector["name"] not in STORED_SHAPE_ELSEWHERE:
+                validate(bundle[path[0]])
 
 
 class ContractTests(unittest.TestCase):
@@ -1085,6 +1102,7 @@ class KeyedRulesEditionTests(unittest.TestCase):
         self.assertEqual(current[:len(retained)], retained)
         added = current[len(retained):]
         self.assertEqual(tuple(vector["name"] for vector in added), KEYED_RULES_VECTORS)
+        self.assertLessEqual(STORED_SHAPE_ELSEWHERE.keys(), set(KEYED_RULES_VECTORS))
         # Every vector of this edition judges the authoring verdict; no earlier vector does.
         self.assertTrue(all(vector.get("new_content") is True for vector in added))
         self.assertFalse(any("new_content" in vector for vector in retained))
@@ -1170,6 +1188,7 @@ class KeyedRulesEditionTests(unittest.TestCase):
         started = self.edited(lambda content: content["record_schemas"][1].update(one_per_creator=["item", "status"]))
         with self.assertRaisesRegex(ContractError, "initial cannot name a key field"):
             validate(started, new_content=True)
+        validate(started)
 
     def test_a_source_input_declares_no_multi_enum_field(self):
         """APP-202 review, nit 3: admitted, then refused when its query runs."""
@@ -1178,6 +1197,7 @@ class KeyedRulesEditionTests(unittest.TestCase):
         definition["digest"] = digest("app-definition", definition["content"])
         with self.assertRaisesRegex(ContractError, "source input field cannot be multi_enum"):
             validate(definition, new_content=True)
+        validate(definition)
         validate(definition)
         # A records input may declare one (ADR-020 §17.39): the multi-select specimen keyed on its compared field.
         keyed = fixture("participation")["multi_select"]

@@ -2252,5 +2252,46 @@
     "fixture": "northstar",
     "rehash_definition": true,
     "new_content": true
+  },
+  {
+    "name": "duplicate transition in new content refused",
+    "path": [
+      "definition",
+      "content",
+      "commands",
+      5,
+      "transitions"
+    ],
+    "value": [
+      {
+        "field_id": "status",
+        "from": "filed",
+        "to": "accepted"
+      },
+      {
+        "field_id": "status",
+        "from": "filed",
+        "to": "accepted"
+      }
+    ],
+    "expected": "duplicate transition",
+    "fixture": "keyed-review",
+    "rehash_definition": true,
+    "new_content": true
+  },
+  {
+    "name": "filing create writing a governed enum field without initial refused",
+    "path": [
+      "definition",
+      "content",
+      "commands",
+      3,
+      "initial"
+    ],
+    "operation": "remove",
+    "expected": "create writing a governed enum field requires initial",
+    "fixture": "keyed-review",
+    "rehash_definition": true,
+    "new_content": true
   }
 ]

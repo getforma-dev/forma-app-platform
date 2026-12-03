@@ -978,7 +978,14 @@ fn judge_vector(vector: &Value, load: fn(&str) -> Value) -> bool {
         // Edition impl-2026-12-03.1 (APP-242): a vector carrying
         // `new_content: true` judges the authoring verdict, as
         // contracts/test_contracts.py `judge` does.
-        Some("app_definition") if vector["new_content"] == true => admit_new(target).map(|_| ()),
+        // It narrows nowhere: the stored-document verdict admits the same
+        // mutated document.
+        Some("app_definition") if vector["new_content"] == true => {
+            if !STORED_SHAPE_ELSEWHERE.contains(&name) {
+                admit(target).unwrap_or_else(|error| panic!("{name}: stored verdict: {error}"));
+            }
+            admit_new(target).map(|_| ())
+        }
         Some("app_definition") => admit(target).map(|_| ()),
         Some("record_components_receipt") => admit_record_components_receipt(target),
         None => admit_problem(target),
@@ -2513,7 +2520,7 @@ fn locked_vectors_match_validate_py() {
 /// it adds, in order, after edition impl-2026-12-02.1's retained list;
 /// `contracts/test_contracts.py` `KEYED_RULES_VECTORS`. Each carries
 /// `new_content: true`.
-const KEYED_RULES_VECTORS: [&str; 8] = [
+const KEYED_RULES_VECTORS: [&str; 10] = [
     "matches ranking over a list without one_per_creator refused",
     "matches summary over a list without one_per_creator refused",
     "matches ranking fields omitting a key field refused",
@@ -2521,6 +2528,22 @@ const KEYED_RULES_VECTORS: [&str; 8] = [
     "one_per_creator key in a transition create's writable fields refused",
     "set_now naming a one_per_creator key refused",
     "initial naming a one_per_creator key refused",
+    "multi_enum field on a source input refused",
+    // APP-242 review, minor 1: edition impl-2026-10-31.4's two authoring
+    // rules, which Rust admission's authoring verdict now judges as well.
+    "duplicate transition in new content refused",
+    "filing create writing a governed enum field without initial refused",
+];
+
+/// APP-242 review, nit 3: the `new_content` vectors whose one-path change
+/// cannot leave a document the stored-document verdict admits (the key that
+/// `set_now` names must also be written by the filing create, which `set_now`
+/// forbids; the retyped source field is a lookup operand);
+/// `no_command_stamps_or_starts_a_key_and_no_source_input_is_multi_enum`
+/// shows each stored shape keeps its verdict instead.
+/// `contracts/test_contracts.py` `STORED_SHAPE_ELSEWHERE`.
+const STORED_SHAPE_ELSEWHERE: [&str; 2] = [
+    "set_now naming a one_per_creator key refused",
     "multi_enum field on a source input refused",
 ];
 
@@ -2534,6 +2557,48 @@ fn keyed_review_with(change: impl FnOnce(&mut Value)) -> Value {
     change(&mut definition["content"]);
     rehash(&mut definition);
     definition
+}
+
+#[test]
+fn the_authoring_verdict_holds_edition_10_31_4_rules_in_validate_py_order() {
+    // APP-242 review, minor 1: admit_new_definition is validate.py's
+    // validate(.., new_content=True) whole, edition impl-2026-10-31.4's two
+    // rules included; each stored shape keeps its verdict.
+    let duplicated = keyed_review_with(|content| {
+        let again = content["commands"][5]["transitions"][0].clone();
+        content["commands"][5]["transitions"]
+            .as_array_mut()
+            .unwrap()
+            .push(again);
+    });
+    refused_as_new(&duplicated, "duplicate transition");
+    admit(&duplicated).unwrap();
+    let unstarted = keyed_review_with(|content| {
+        content["commands"][3]
+            .as_object_mut()
+            .unwrap()
+            .remove("initial");
+    });
+    refused_as_new(
+        &unstarted,
+        "create writing a governed enum field requires initial",
+    );
+    admit(&unstarted).unwrap();
+    // validate.py's position: the command loop runs after the keyed loop and
+    // before the views, so with the matches rule also broken the duplicate is
+    // the first refusal.
+    let both = keyed_review_with(|content| {
+        content["record_schemas"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("one_per_creator");
+        let again = content["commands"][5]["transitions"][0].clone();
+        content["commands"][5]["transitions"]
+            .as_array_mut()
+            .unwrap()
+            .push(again);
+    });
+    refused_as_new(&both, "duplicate transition");
 }
 
 /// The authoring verdict refuses `definition` with exactly `rule`.
@@ -2564,6 +2629,9 @@ fn keyed_rules_vectors_match_validate_py() {
         .all(|vector| vector.get("new_content").is_none()));
     let names: Vec<&str> = added.iter().map(|v| v["name"].as_str().unwrap()).collect();
     assert_eq!(names, KEYED_RULES_VECTORS);
+    assert!(STORED_SHAPE_ELSEWHERE
+        .iter()
+        .all(|name| KEYED_RULES_VECTORS.contains(name)));
     for vector in added {
         assert_eq!(vector["new_content"], true, "{}", vector["name"]);
         assert!(judge_vector(vector, bundle), "{}", vector["name"]);
@@ -2728,6 +2796,7 @@ fn no_command_stamps_or_starts_a_key_and_no_source_input_is_multi_enum() {
         content["record_schemas"][1]["one_per_creator"] = json!(["item", "status"]);
     });
     refused_as_new(&started, "initial cannot name a key field");
+    admit(&started).unwrap();
     let mut northstar = northstar_definition();
     northstar["content"]["inputs"][1]["fields"]
         .as_array_mut()

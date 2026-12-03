@@ -30,13 +30,15 @@
 //! definition with it, so no edition narrows it, and this edition widens it
 //! in one place (a create with transitions on a keyed schema need not list
 //! the key fields). [`admit_new_definition`] is the authoring verdict
-//! (`validate(.., new_content=True)`) for content being made now: it adds
-//! this edition's rules in validate.py's order and with its messages (a
-//! `matches` measure only over a keyed schema whose key fields are all
-//! compared; no key field in a transition create's `writable_fields`, in
-//! `set_now` or in `initial`; no `multi_enum` field on a source input). The
-//! two authoring rules of edition impl-2026-10-31.4 stay where APP-132 put
-//! them, `composer::plan::require_authored` (APP-129 gap 1).
+//! (`validate(.., new_content=True)`) for content being made now: it adds,
+//! in validate.py's order and with its messages, edition impl-2026-10-31.4's
+//! two rules (no duplicate `(field, from, to)` transition; a filing create
+//! writing an enum field another command governs declares its `initial`),
+//! which `composer::plan::require_authored` held until the APP-242 review,
+//! and this edition's (a `matches` measure only over a keyed schema whose
+//! key fields are all compared; no key field in a transition create's
+//! `writable_fields`, in `set_now` or in `initial`; no `multi_enum` field on
+//! a source input).
 //!
 //! Free text (titles, descriptions, note text and text literals) is data that
 //! trusted renderers escape; it is bounded but never searched. Everything the
@@ -194,10 +196,10 @@ pub fn admit_definition(bytes: &[u8]) -> Result<AdmittedDefinition, AdmissionErr
 }
 
 /// The authoring verdict (validate.py `validate(.., new_content=True)`) for a
-/// definition being made now: [`admit_definition`] plus the authoring rules of
-/// edition impl-2026-12-03.1 (APP-242), judged in validate.py's order and with
-/// its messages. An admitted document is also admitted by
-/// [`admit_definition`], with the same identity.
+/// definition being made now: [`admit_definition`] plus every authoring rule,
+/// edition impl-2026-10-31.4's two and edition impl-2026-12-03.1's (APP-242),
+/// judged in validate.py's order and with its messages. An admitted document
+/// is also admitted by [`admit_definition`], with the same identity.
 pub fn admit_new_definition(bytes: &[u8]) -> Result<AdmittedDefinition, AdmissionError> {
     admit(bytes, true)
 }
@@ -2275,8 +2277,9 @@ impl Walk {
 impl Content {
     /// validate.py `_definition`: identifiers, references, declared commands,
     /// operator typing and layout, in its order and with its messages.
-    /// `new_content` is validate.py's: the authoring rules of edition
-    /// impl-2026-12-03.1 (APP-242) apply to content being made now only.
+    /// `new_content` is validate.py's: the authoring rules of editions
+    /// impl-2026-10-31.4 and impl-2026-12-03.1 (APP-242) apply to content
+    /// being made now only.
     fn references(&self, new_content: bool) -> Result<(), AdmissionError> {
         let inputs = index(
             &self.inputs,
@@ -2429,6 +2432,19 @@ impl Content {
                 .iter()
                 .all(|field| schema.contains_key(field.as_str()));
             require(known, &path, "unknown writable field")?;
+            // APP-113 review: one declaration per (field, from, to); storage's
+            // rules would otherwise judge the duplicates' guards together.
+            // Edition impl-2026-10-31.4: new content only; a stored definition
+            // keeps its verdict.
+            if new_content {
+                let moves: BTreeSet<(&str, &str, &str)> = command
+                    .transitions
+                    .iter()
+                    .map(|t| (t.field_id.as_str(), t.from.as_str(), t.to.as_str()))
+                    .collect();
+                let once = moves.len() == command.transitions.len();
+                require(once, &format!("{path}.transitions"), "duplicate transition")?;
+            }
             for (slot, transition) in command.transitions.iter().enumerate() {
                 let path = format!("{path}.transitions[{slot}]");
                 let Some(ValueType::Enum(values)) = schema
@@ -2480,6 +2496,40 @@ impl Content {
                 require(stamped, &path, "set_now requires a timestamp field")?;
                 let writable = command.writable.contains(field_id);
                 require(!writable, &path, "set_now field cannot be writable")?;
+            }
+            // APP-113 review: a filing create that may write an enum field
+            // another command of the same record schema governs by declared
+            // transitions declares that field's `initial` value, so no filing
+            // starts a record at a decision outcome. Edition impl-2026-10-31.4:
+            // new content only; a stored definition that predates the rule
+            // keeps its verdict and storage's command-time fence refuses such a
+            // start instead.
+            if new_content && command.create && command.transitions.is_empty() {
+                let governed: BTreeSet<&str> = self
+                    .commands
+                    .iter()
+                    .enumerate()
+                    .filter(|(other, item)| {
+                        *other != position && item.record_schema_id == command.record_schema_id
+                    })
+                    .flat_map(|(_, item)| item.transitions.iter().map(|t| t.field_id.as_str()))
+                    .collect();
+                let declared: BTreeSet<&str> = command
+                    .initial
+                    .iter()
+                    .flatten()
+                    .map(|rule| rule.field_id.as_str())
+                    .collect();
+                let started = command
+                    .writable
+                    .iter()
+                    .filter(|field| governed.contains(field.as_str()))
+                    .all(|field| declared.contains(field.as_str()));
+                require(
+                    started,
+                    &format!("{path}.writable_fields"),
+                    "create writing a governed enum field requires initial",
+                )?;
             }
         }
 
