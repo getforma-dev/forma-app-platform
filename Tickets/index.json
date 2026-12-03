@@ -1191,7 +1191,7 @@
       "Depends on": "APP-015, APP-020, APP-021",
       "External dependencies": "None beyond listed local predecessors",
       "Assignee": "Claude \u2014 GenUI",
-      "Branch / PR": "`feat/app-024-query-cancel-cache`, stacked on `integration/2026-12-03` (PR #188) at `3c7340d6` ([evidence](../../evidence/APP-024/cancel-reauthorize-2026-12-03/README.md))",
+      "Branch / PR": "`feat/app-024-query-cancel-cache`, PR #197, stacked on `integration/2026-12-03` (PR #188) at `3c7340d6` ([evidence](../../evidence/APP-024/cancel-reauthorize-2026-12-03/README.md))",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
