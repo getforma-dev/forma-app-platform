@@ -135,7 +135,7 @@
     {
       "version": 27,
       "file": "0027_plans_and_allowances.sql",
-      "sha256": "b55157793047757cd5085c7df30cc053359ceefdf1ad05f1e9c19732bcc585cb"
+      "sha256": "a02ad5085b585fe9c6acbdfb3780915b60016202b342d454c76ec392f823721e"
     }
   ],
   "catalog": [
@@ -249,7 +249,7 @@
     },
     {
       "file": "catalog-v27.json",
-      "sha256": "ccdc5b4c336f279bd871d743b52de2a7056dc1fd1cbdbd4c18c15de97e3e5ef8"
+      "sha256": "5716b0903f9bc38529a8cba3c9bb80f230eeaf18a25d3b474b7f422bb7a8c70e"
     }
   ]
 }

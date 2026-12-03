@@ -180,3 +180,46 @@ Restored: all four files byte-identical to before; the test passes on the restor
 - (b) Dropping the organization-scope guard in `admit_model_call`, (c) dropping `tenant_scope` on `model_usage_daily`, and (d) reading the day row without `FOR UPDATE` were not run in this pass. Their guards exist: `AllowanceTests.test_the_usage_tables_are_tenant_scoped_and_only_the_definers_write_them` for (b) and (c), the qualifier's policy check for (c), and the 50-way concurrency test for (d). They are listed as remaining on APP-222.
 - (m2) is caught by the operator's own report check (`erase_report_refused`: the definer's code list must contain every unredeemed sibling code) before the proof's `erase_incomplete`. In both cases the erasure is rolled back whole.
 - (j) adds a 20 ms sleep between the reversed locks so the deadlock window opens reliably on a fast local machine; without the reversal, the same test commits 50 admissions beside 50 records with no 40P01 or 55P03.
+
+## PR #193 review fixes (2026-12-03, second pass)
+
+Same method and the same kind of unattended scratchpad script (`breaks193.py`, not committed). Before every break: `0027_plans_and_allowances.sql` `a02ad508…721e`, `catalog-v27.json` `5716b090…c70e`, `manifest.json` `386acd41…167b`, `admission_operator.py` `9ae4c9c8…7538`, `model.rs` `c44587b7…d8e9`. Each SQL break repinned the manifest and regenerated `catalog-v27.json`; v1–v26 were byte-identical every time. Every restore was byte-identical for all five files.
+
+| # | Break | Guarding test | Failed | Restored byte-identical |
+| --- | --- | --- | --- | --- |
+| m3 | erase_member's `IF cardinality(v_live)>0 THEN` becomes `IF false THEN` (a live sibling code no longer refuses). | `EraseFollowUpTests.test_erase_member_removes_their_usage_rows_…_and_their_unredeemed_code` | yes | yes |
+| m4 | the "still redeemable" arm of `v_live` (`a.status='active' AND a.expires_at>now()`) becomes `false`. | the same erase test | yes | yes |
+| lock | `set_allowance` loses its `pg_advisory_xact_lock` line. | `AllowanceTests.test_set_allowance_twice_at_once_for_a_new_key_writes_one_event` | yes | yes |
+| breaker | `Anthropic::admit` checks the breaker after the ledger again (`if false` before it, `if !self.cap.take(now) { refuse }` after admission). | `composer::model::tests::a_full_breaker_refuses_before_the_ledger_counts_anything` | yes | yes |
+
+m3 (broken SQL `d27225598f94…`, catalog `056641fc55f5…`): the operator's own live-sibling check (`ERASE_LIVE_SIBLING_CODES`, read before the definer) refuses the erasure past a live code and rolls it back.
+
+```
+AssertionError: {'refused': 'erase_incomplete'} != {'refused': 'sibling_code_live', 'code_ids': ['6d9ff3a[107 chars]58']}
+FAILED (failures=1)
+```
+
+m4 (broken SQL `89427f5f93fe…`, catalog `bb4f48f1b3e4…`): the definer still refuses for the codes with an open invitation but omits `unsent_live` (redeemable, create failed); the operator's comparison of the two lists refuses.
+
+```
+AssertionError: {'refused': 'erase_report_refused'} != {'refused': 'sibling_code_live', 'code_ids': ['51d8900[107 chars]16']}
+FAILED (failures=1)
+```
+
+lock: both runs read `default` and both wrote an event.
+
+```
+AssertionError: Lists differ: [(True, None), (True, None)] != [(False, 26), (True, None)]
+FAILED (failures=1)
+```
+
+breaker: the refused call was counted on the member.
+
+```
+thread 'composer::model::tests::a_full_breaker_refuses_before_the_ledger_counts_anything' panicked at app/src/composer/model.rs:1978:9:
+assertion `left == right` failed
+  left: 1
+ right: 0
+```
+
+The first-pass row m2 (`OR NOT EXISTS (… code_redemptions …)` becomes `OR false`) no longer names text in the file: the sibling arm of `v_codes` is now `OR a.code_id=ANY(v_sibs) AND NOT (a.code_id=ANY(v_live))`. The same guard holds it (the operator requires the definer's `code_ids` to contain every ended sibling, `erase_report_refused`). It was not re-run.

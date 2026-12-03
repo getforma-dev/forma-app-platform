@@ -86,7 +86,15 @@
 --       3. PR #163 recheck MINOR: a single-use code issued for the same
 --          person that nobody redeemed (a first code that expired or was
 --          lost before a second was issued) loses its note and its
---          provider_invitations rows too. "The same person" is judged by the
+--          provider_invitations rows too, once it has ended (PR #193 review
+--          MAJOR): no longer redeemable (revoked, or past expires_at) and
+--          every invitation of it settled (each create failed or the code
+--          has a confirmed revoke, and no revoke is unconfirmed). Those rows
+--          are the only ledger of the remote invitation, so while any such
+--          code is live the function refuses with the new outcome
+--          `sibling_code_live` before any write, its report naming the
+--          codes (`code_ids`); the runbook revokes each code, reconciles
+--          until its revoke is confirmed, and runs the erasure again. "The same person" is judged by the
 --          one link the schema holds: an invitation row whose
 --          intended_email_digest equals that of an invitation of a
 --          single-use code the member redeemed. A code issued with no
@@ -446,7 +454,7 @@ CREATE OR REPLACE FUNCTION genui_private.erase_member(p_org uuid,p_principal uui
  SET search_path=pg_catalog,pg_temp AS $$
 #variable_conflict use_column
 DECLARE o_status text; m_status text; m_role text; m_name text; v_subject text; v_issuer text; v_tenant text; v_tomb text;
- v_apps uuid[]; v_boxes uuid[]; v_files uuid[]; v_codes uuid[]; v_sources uuid[]; v_works uuid[]; v_gone uuid[]; v_kept bigint; v_wkept bigint; v_shares uuid[]; v_tokens uuid[]; v_keys text[]; v_revs jsonb;
+ v_apps uuid[]; v_boxes uuid[]; v_files uuid[]; v_codes uuid[]; v_sibs uuid[]; v_live uuid[]; v_sources uuid[]; v_works uuid[]; v_gone uuid[]; v_kept bigint; v_wkept bigint; v_shares uuid[]; v_tokens uuid[]; v_keys text[]; v_revs jsonb;
  n bigint; c bigint[]:='{}'; v_changed boolean; v_tok bigint; v_ent bigint; v_res bigint:=0; v_det bigint; v_note bigint; v_log bigint; v_scrub boolean:=false; i integer;
  names text[]:=ARRAY['genui_identity.shared_auth_flows','genui_identity.linked_apps','live_work_shares','agent_attributions','box_file_grants',
   'box_derivations','box_explanations','box_briefs','box_shares','box_file_sources','box_files','boxes','member_cards','member_labels',
@@ -486,6 +494,33 @@ BEGIN
  END IF;
  SELECT p.provider_subject,p.issuer,p.provider_tenant_id INTO v_subject,v_issuer,v_tenant FROM genui.principals p
   WHERE p.organization_id=p_org AND p.principal_id=p_principal FOR UPDATE;
+ -- The single-use codes issued for this person that nobody redeemed: their invitation went to an
+ -- address one of the member's redeemed single-use codes was sent to (a first code that expired or
+ -- was lost). Read before any write.
+ v_sibs:=ARRAY(SELECT a.code_id FROM genui.access_codes a WHERE a.organization_id=p_org AND a.max_redemptions=1
+   AND NOT EXISTS (SELECT 1 FROM genui.code_redemptions d WHERE d.organization_id=p_org AND d.code_id=a.code_id)
+   AND EXISTS (SELECT 1 FROM genui.provider_invitations i WHERE i.organization_id=p_org AND i.code_id=a.code_id AND i.intended_email_digest IN (
+    SELECT j.intended_email_digest FROM genui.provider_invitations j
+     JOIN genui.access_codes b ON b.organization_id=j.organization_id AND b.code_id=j.code_id
+     JOIN genui.code_redemptions d ON d.organization_id=j.organization_id AND d.code_id=j.code_id
+     WHERE j.organization_id=p_org AND b.max_redemptions=1 AND d.principal_id=p_principal)) ORDER BY 1);
+ -- PR #193 review MAJOR: such a code goes only once it has ended, both here and at the provider.
+ -- Live: still redeemable (active and not expired), or an invitation not yet settled (a create
+ -- that has not failed with no confirmed revoke of the code, or a revoke not confirmed). Its
+ -- invitation rows are the only ledger of the remote invitation, so deleting them would leave an
+ -- invitation to the member's address that `revoke` and `reconcile` can no longer reach. Any live
+ -- one refuses before any write, naming the codes; the runbook revokes each, reconciles until its
+ -- revoke is confirmed and runs the erasure again. An ended code stays ended: invitations are
+ -- created only with a new code, a revoked code is never reactivated, and a confirmed revoke is final.
+ v_live:=ARRAY(SELECT a.code_id FROM genui.access_codes a WHERE a.organization_id=p_org AND a.code_id=ANY(v_sibs) AND (
+   a.status='active' AND a.expires_at>now()
+   OR EXISTS (SELECT 1 FROM genui.provider_invitations i WHERE i.organization_id=p_org AND i.code_id=a.code_id AND (
+    i.operation='create' AND i.state<>'failed' AND NOT EXISTS (SELECT 1 FROM genui.provider_invitations r
+     WHERE r.organization_id=p_org AND r.code_id=a.code_id AND r.operation='revoke' AND r.state='confirmed')
+    OR i.operation='revoke' AND i.state<>'confirmed'))) ORDER BY 1);
+ IF cardinality(v_live)>0 THEN
+  RETURN QUERY SELECT 'sibling_code_live'::text,false,jsonb_build_object('code_ids',to_jsonb(v_live)); RETURN;
+ END IF;
  v_tomb:='erased:'||p_principal::text;
  v_apps:=ARRAY(SELECT app_id FROM genui.apps WHERE organization_id=p_org AND owner_principal_id=p_principal ORDER BY 1);
  v_boxes:=ARRAY(SELECT box_id FROM genui.boxes WHERE organization_id=p_org AND owner_principal_id=p_principal ORDER BY 1);
@@ -508,16 +543,11 @@ BEGIN
  v_shares:=ARRAY(SELECT share_id FROM genui.live_work_shares
   WHERE organization_id=p_org AND (sponsor_id=p_principal OR app_id=ANY(v_apps) OR work_id=ANY(v_works)) ORDER BY 1);
  v_files:=ARRAY(SELECT file_id FROM genui.box_files WHERE organization_id=p_org AND (box_id=ANY(v_boxes) OR uploaded_by=p_principal) ORDER BY 1);
- -- The single-use codes issued for this person: the ones they redeemed, and any nobody redeemed whose
- -- invitation went to an address one of those was sent to (a first code that expired or was lost).
+ -- The single-use codes issued for this person: the ones they redeemed, and the ended unredeemed ones
+ -- above (every one of v_sibs has ended once the refusal above has passed).
  v_codes:=ARRAY(SELECT a.code_id FROM genui.access_codes a WHERE a.organization_id=p_org AND a.max_redemptions=1 AND (
    EXISTS (SELECT 1 FROM genui.code_redemptions d WHERE d.organization_id=p_org AND d.code_id=a.code_id AND d.principal_id=p_principal)
-   OR NOT EXISTS (SELECT 1 FROM genui.code_redemptions d WHERE d.organization_id=p_org AND d.code_id=a.code_id)
-    AND EXISTS (SELECT 1 FROM genui.provider_invitations i WHERE i.organization_id=p_org AND i.code_id=a.code_id AND i.intended_email_digest IN (
-     SELECT j.intended_email_digest FROM genui.provider_invitations j
-      JOIN genui.access_codes b ON b.organization_id=j.organization_id AND b.code_id=j.code_id
-      JOIN genui.code_redemptions d ON d.organization_id=j.organization_id AND d.code_id=j.code_id
-      WHERE j.organization_id=p_org AND b.max_redemptions=1 AND d.principal_id=p_principal))) ORDER BY 1);
+   OR a.code_id=ANY(v_sibs) AND NOT (a.code_id=ANY(v_live))) ORDER BY 1);
  v_keys:=ARRAY(SELECT object_key FROM genui.box_files WHERE organization_id=p_org AND (box_id=ANY(v_boxes) OR uploaded_by=p_principal) ORDER BY 1);
  v_revs:=coalesce((SELECT jsonb_agg(jsonb_build_array(source_id::text,revision_id::text) ORDER BY source_id,revision_id)
   FROM genui.source_revisions WHERE organization_id=p_org AND source_id=ANY(v_sources)),'[]'::jsonb);

@@ -1131,10 +1131,15 @@ impl Anthropic {
             now,
         }
     }
-    /// Admission of `request` at `now`, before anything is sent: the ledger
-    /// judges the member's allowance, the organization's cap and the
-    /// deployment ceiling in one call and counts on all or none (design D3,
-    /// D4); then the in-process breaker takes its slot (D11). A refusal is
+    /// Admission of `request` at `now`, before anything is sent: the
+    /// in-process breaker (D11) refuses first when this process's own count
+    /// is at the ceiling, before the ledger is asked, so its refusal counts
+    /// nothing anywhere (D4; PR #193 review MINOR); then the ledger judges
+    /// the member's allowance, the organization's cap and the deployment
+    /// ceiling in one call and counts on all or none (design D3, D4); then
+    /// the breaker takes its slot. An admitted call is never refused
+    /// afterwards: the ledger's deployment row is authoritative, and a slot
+    /// a concurrent call took first only leaves the breaker full. A refusal is
     /// the call's `model.call` line (`refused_cap`) and is remembered for the
     /// route's answer ([`refusal_of`]). A member or organization that is no
     /// longer active, and a ledger that cannot answer, are `Unavailable`:
@@ -1143,22 +1148,29 @@ impl Anthropic {
     /// reached (APP-222), the deployment's included.
     async fn admit(&self, request: &ModelRequest, now: u64) -> Result<Admitted, ModelError> {
         let call = self.admission(request, now);
+        if self.cap.reached(now) {
+            // The breaker: only a process whose own count is at the ceiling
+            // gets here, which the ledger's deployment row normally refuses
+            // first (a UNIX day and the database's day can disagree at UTC
+            // midnight); kept as the last line of defence, and judged before
+            // the ledger's admission so that it counts nothing. The refusal
+            // is named as `usage_refusal` names it: the ledger's own when it
+            // has one (a member at their allowance reads their allowance),
+            // else the deployment's.
+            let refusal = self.ledger.peek(&call).await.unwrap_or(Refusal {
+                scope: Scope::Deployment,
+                allowance: None,
+            });
+            let limit = refusal
+                .allowance
+                .unwrap_or_else(|| u64::from(self.cap.limit()));
+            return Err(self.refuse(request, refusal, limit, now));
+        }
         match self.ledger.admit(&call).await {
             Ok(admitted) => {
-                if !self.cap.take(now) {
-                    // The breaker: only a process whose own count is at the
-                    // ceiling gets here, which the ledger's deployment row
-                    // refuses first; kept as the last line of defence.
-                    return Err(self.refuse(
-                        request,
-                        Refusal {
-                            scope: Scope::Deployment,
-                            allowance: None,
-                        },
-                        u64::from(self.cap.limit()),
-                        now,
-                    ));
-                }
+                // Counted by the ledger: the call goes ahead whatever the
+                // breaker answers now (a refusal here would be a counted 429).
+                let _ = self.cap.take(now);
                 clear_refusal(&request.caller);
                 for (scope, thresholds, limit) in [
                     (
@@ -1931,6 +1943,55 @@ mod tests {
             })
         );
         assert_eq!(capped.member_calls("org-admit-c", "ed"), 0);
+    }
+
+    /// PR #193 review MINOR: a full breaker refuses before the ledger is
+    /// asked, so a ledger that would admit counts nothing (D4), on the
+    /// member, the organization or the deployment.
+    #[tokio::test]
+    async fn a_full_breaker_refuses_before_the_ledger_counts_anything() {
+        static FULL: DailyCap = DailyCap::new(1);
+        let now = unix_now();
+        assert!(FULL.take(now));
+        let ledger = Arc::new(MemoryLedger::new(None, None));
+        let client = Anthropic::test("sk-ant-synthetic", "http://127.0.0.1:9/v1/messages")
+            .unwrap()
+            .with_daily_cap(&FULL)
+            .with_ledger(ledger.clone());
+        let caller = Caller::Member {
+            organization: "org-breaker".into(),
+            principal: "fay".into(),
+        };
+        let request = ModelRequest {
+            model: "m".into(),
+            system: String::new(),
+            user: String::new(),
+            max_tokens: 1,
+            budget: Duration::from_millis(200),
+            caller: caller.clone(),
+            source: Source::Canvas,
+        };
+        assert_eq!(
+            client.admit_at(&request, now).await,
+            Err(ModelError::DailyCap)
+        );
+        assert_eq!(ledger.member_calls("org-breaker", "fay"), 0);
+        // The ledger itself still admits this member: nothing was counted
+        // on the organization or the deployment either.
+        let call = client.admission(&request, now);
+        let admitted = ledger.admit_now(&call).expect("the ledger admits");
+        assert_eq!(
+            (admitted.member.is_empty(), admitted.organization_limit),
+            (true, 1)
+        );
+        assert_eq!(ledger.member_calls("org-breaker", "fay"), 1);
+        assert_eq!(
+            refusal_of(&caller),
+            Some(Refusal {
+                scope: Scope::Deployment,
+                allowance: None
+            })
+        );
     }
 
     /// APP-222: with a limit of 10 and a member allowance of 5, 30

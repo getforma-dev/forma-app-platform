@@ -268,14 +268,27 @@ ERASE_RESOURCE_KEEPS = frozenset({"audit_events"})
 # 0027 (PR #163 recheck MINOR), restated here independently of the migration's own predicate: the
 # single-use codes nobody redeemed whose invitation went to an address that an invitation of a
 # single-use code the member (%(p)s) redeemed also went to. Read BEFORE the definer runs (it deletes
-# the invitation rows, the only link); afterwards each must carry no note and no invitation row.
-ERASE_SIBLING_CODES = """SELECT a.code_id::text FROM genui.access_codes a WHERE a.organization_id=%(o)s AND a.max_redemptions=1
+# the invitation rows, the only link). PR #193 review MAJOR: such a code is cleared only once it has
+# ended (ERASE_SIBLING_ENDED); afterwards each ended one must carry no note and no invitation row,
+# and while any is live (ERASE_LIVE_SIBLING_CODES) the definer must refuse sibling_code_live.
+ERASE_SIBLINGS = """FROM genui.access_codes a WHERE a.organization_id=%(o)s AND a.max_redemptions=1
        AND NOT EXISTS (SELECT 1 FROM genui.code_redemptions d WHERE d.organization_id=a.organization_id AND d.code_id=a.code_id)
        AND EXISTS (SELECT 1 FROM genui.provider_invitations i WHERE i.organization_id=a.organization_id AND i.code_id=a.code_id
            AND i.intended_email_digest IN (SELECT j.intended_email_digest FROM genui.provider_invitations j
                JOIN genui.access_codes b ON b.organization_id=j.organization_id AND b.code_id=j.code_id
                JOIN genui.code_redemptions d ON d.organization_id=j.organization_id AND d.code_id=j.code_id
-               WHERE j.organization_id=%(o)s AND b.max_redemptions=1 AND d.principal_id=%(p)s)) ORDER BY 1"""
+               WHERE j.organization_id=%(o)s AND b.max_redemptions=1 AND d.principal_id=%(p)s))"""
+# Ended, here and at the provider: not redeemable (revoked, or past expires_at), and no invitation
+# row of the code still open: every create failed or the code has a confirmed revoke (process_revoke
+# and reconcile confirm one per code), and no revoke is unconfirmed. An open row is the only record
+# through which `revoke` and `reconcile` can still reach the remote invitation.
+ERASE_SIBLING_ENDED = """(a.status<>'active' OR a.expires_at<=now())
+       AND NOT EXISTS (SELECT 1 FROM genui.provider_invitations i WHERE i.organization_id=a.organization_id AND i.code_id=a.code_id
+           AND (i.operation='revoke' AND i.state<>'confirmed'
+                OR i.operation='create' AND i.state<>'failed' AND NOT EXISTS (SELECT 1 FROM genui.provider_invitations r
+                    WHERE r.organization_id=a.organization_id AND r.code_id=a.code_id AND r.operation='revoke' AND r.state='confirmed')))"""
+ERASE_SIBLING_CODES = "SELECT a.code_id::text " + ERASE_SIBLINGS + " AND " + ERASE_SIBLING_ENDED + " ORDER BY 1"
+ERASE_LIVE_SIBLING_CODES = "SELECT a.code_id::text " + ERASE_SIBLINGS + " AND NOT (" + ERASE_SIBLING_ENDED + ") ORDER BY 1"
 # Someone else's stake in a saved work `w` the member (%(p)s) created, restated here independently of
 # migration 0026's own predicate: a record revision another principal created or updated, a
 # work_permissions row of another principal, or an unrevoked work_shares grant to a named other
@@ -338,6 +351,15 @@ SEED_EDITION = "impl-2026-10-28.1"
 
 # A refusal whose message is a fixed reason code, never a value (shared with provider_management).
 Refused = provider.Refused
+
+
+class RefusedWith(Refused):
+    """A refusal whose printed line also carries identifiers the operator acts on (never a name,
+    an address or a note): {"refused": reason, **extra}."""
+
+    def __init__(self, reason, **extra):
+        super().__init__(reason)
+        self.extra = extra
 
 
 def require(condition, reason="refused"):
@@ -1641,6 +1663,11 @@ def deployment_ceiling(c):
     return None if row is None else {"day": row[0], "ceiling": row[1]}
 
 
+# set-allowance's per-organization, per-key transaction advisory lock (the text is hashed by
+# hashtextextended; 'forma:owner-change:' is 0025's, so the prefix keeps the two apart).
+ALLOWANCE_LOCK = "forma:allowance:"
+
+
 def allowance_digest(key, before, after):
     """sha256(domain 0x00 key 0x00 before 0x00 after); a missing row is the word `default`."""
     word = lambda value: b"default" if value is None else str(value).encode()
@@ -1650,7 +1677,9 @@ def allowance_digest(key, before, after):
 def set_allowance(c, args):
     """Plans and allowances (0027; APP-222 part B): one organization's value for one allowance key.
 
-    The organization (active) FOR SHARE, the organization's row for the key FOR UPDATE, then the
+    The organization (active) FOR SHARE, a transaction advisory lock on the organization and key
+    (ALLOWANCE_LOCK; PR #193 review MINOR: the row lock alone holds nothing while no row exists, so
+    two runs for a new key both read `default`), the organization's row for the key FOR UPDATE, then the
     upsert (or, for --default, the delete), one `allowance.set` event on the operator chain whose
     digest is recomputable from the key and the values before and after (allowance_digest), and the
     row's set_event_id naming that event, all in one transaction. The same value again, or --default
@@ -1666,6 +1695,10 @@ def set_allowance(c, args):
     begin(c, org)
     require(schema_version(c) >= ALLOWANCE_SCHEMA_VERSION, "allowance_unsupported")
     lock_organization(c, org, active=True)
+    # Before `before` is read: the second of two concurrent runs waits here and then reads the
+    # first's committed row (READ COMMITTED takes a new snapshot per statement), so its event's
+    # `before` is right and the same value again writes no event.
+    c.execute("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(%s,0))", (ALLOWANCE_LOCK + org + ":" + key,))
     row = c.execute("SELECT value FROM genui.organization_allowances WHERE organization_id=%s AND key=%s FOR UPDATE", (org, key)).fetchone()
     before = None if row is None else row[0]
     result = {"organization_id": org, "key": key, "value": after, "value_before": before, "changed": before != after, "audit_event": None}
@@ -1748,7 +1781,7 @@ def columned_tables(c, column):
     return tables
 
 
-def erase_proofs(c, org, principal, report, siblings=(), lifecycle_27=False):
+def erase_proofs(c, org, principal, report, siblings=(), lifecycle_27=False, live=()):
     """After the definer: no row of any genui table still names the member's former apps, folders,
     sources or removed works (pg_catalog, minus the audit chain), no key column names the member
     outside ERASE_KEEPS, no active entitlement, no name, no role, a tombstoned subject, no pending
@@ -1819,7 +1852,9 @@ def erase_proofs(c, org, principal, report, siblings=(), lifecycle_27=False):
     # in its spec a file that went (a file answer keeps its file_source only there). (2) No
     # single-use code issued for the same person that nobody redeemed (read before the definer,
     # ERASE_SIBLING_CODES) still carries its note or an invitation row, and the definer's own list
-    # of codes covers every one of them.
+    # of codes covers every one of them. (3) PR #193 review MAJOR: no such code was live when the
+    # definer ran (ERASE_LIVE_SIBLING_CODES, read before it), since a live one must refuse
+    # sibling_code_live with nothing written; an erasure past one is incomplete.
     cards = stale_codes = 0
     if lifecycle_27:
         files, codes = report.get("file_ids"), report.get("code_ids")
@@ -1834,7 +1869,7 @@ def erase_proofs(c, org, principal, report, siblings=(), lifecycle_27=False):
     require(member is not None and member[0] == "revoked" and member[1] is None and member[2] == "member" and member[3] == "erased:" + principal
             and all(count == 0 for count in member[4:]) and not remaining
             and own_unstaked == 0 and own_left == kept_works and stray_shares == 0 and titled == 0 and invitations == 0
-            and cards == 0 and stale_codes == 0, "erase_incomplete")
+            and cards == 0 and stale_codes == 0 and not live, "erase_incomplete")
 
 
 def erase_member(c, args):
@@ -1849,7 +1884,9 @@ def erase_member(c, args):
     access log is not scrubbed, or if anyone's row over what went still carries a title;
     the five audit chains must not have moved (erase_audit_changed); a result naming more than
     ERASE_OBJECTS_MAX objects refuses erase_too_many_objects, before the commit, so nothing is
-    deleted; then one `member.erased` event on the operator chain (actor the member, outcome the
+    deleted; a single-use code issued for the same address that nobody redeemed and that is still
+    live (redeemable, or an invitation of it not settled) refuses sibling_code_live with its
+    `code_ids` and nothing written (0027; PR #193 review MAJOR); then one `member.erased` event on the operator chain (actor the member, outcome the
     digest of the principal id under ERASE_DOMAIN). A repeat finds nothing to do and writes no
     event (`changed: false`). The S3 objects of the deleted files and sources are the caller's
     (ops/promotion/admission.py erase-member): the report names every key, and that sweep can be
@@ -1871,12 +1908,20 @@ def erase_member(c, args):
     # statement; the definer deletes the invitation rows that are the only link to them.
     lifecycle_27 = version >= ALLOWANCE_SCHEMA_VERSION
     siblings = [r[0] for r in c.execute(ERASE_SIBLING_CODES, {"o": org, "p": principal}).fetchall()] if lifecycle_27 else []
+    live = [r[0] for r in c.execute(ERASE_LIVE_SIBLING_CODES, {"o": org, "p": principal}).fetchall()] if lifecycle_27 else []
     row = c.execute("SELECT outcome,changed,report FROM genui_private.erase_member(%s,%s)", (org, principal)).fetchone()
     require(row is not None, "scope_refused")
     outcome, changed, report = row
+    if outcome == "sibling_code_live":
+        # Nothing was written (the definer refuses before its first write). The refusal names the
+        # codes, which the definer and this file judged live alike, for the runbook to revoke and
+        # reconcile before the erasure is run again.
+        codes = report.get("code_ids") if isinstance(report, dict) else None
+        require(isinstance(codes, list) and sorted(codes) == live, "erase_report_refused")
+        raise RefusedWith("sibling_code_live", code_ids=live)
     require(outcome in ("erased", "unchanged"), outcome)
     require(isinstance(report, dict) and isinstance(report.get("deleted"), dict), "erase_report_refused")
-    erase_proofs(c, org, principal, report, siblings, lifecycle_27)
+    erase_proofs(c, org, principal, report, siblings, lifecycle_27, live)
     keys, revisions = report.get("object_keys"), report.get("source_revisions")
     require(isinstance(keys, list) and isinstance(revisions, list), "erase_report_refused")
     # Before the commit: the caller sweeps at most this many, and a committed erasure it then
@@ -1904,7 +1949,7 @@ def erase_member(c, args):
             "entitlements_revoked": report.get("entitlements_revoked"), "provider_subject": report.get("provider_subject"),
             "unredeemed_codes_cleared": siblings,
             "kept": ["principals (provider_subject erased:<id>)", "memberships (revoked, no name, role member)", "member_consents", "code_redemptions",
-                     "access_codes (a single-use code's note cleared, also on a code issued for the same address that nobody redeemed; "
+                     "access_codes (a single-use code's note cleared, also on an ended code issued for the same address that nobody redeemed; "
                      "a multi-use code's note names a group and stays; a code issued with no invitation, or to another address, "
                      "is not linked to the member and is the runbook's by-hand step)",
                      "model_usage_org_daily (the organization's day totals; the member's own usage rows are deleted)",
@@ -3057,7 +3102,7 @@ def main(argv=None):
             finally:
                 _close(connection)
     except Refused as refusal:
-        print(json.dumps({"refused": str(refusal)}), file=sys.stderr)
+        print(json.dumps(dict(getattr(refusal, "extra", {}), refused=str(refusal))), file=sys.stderr)
         return 1
     except Exception:
         print(json.dumps({"refused": "admission_operator_refused"}), file=sys.stderr)

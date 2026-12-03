@@ -2576,8 +2576,10 @@ class EraseFollowUpTests(OperatorDatabase, LifecycleFixture, AllowanceFixture, u
         answer over the erased member's work (two works, so no app; the works only in read_apps/read_works) and
         their file answer over the erased member's upload (the file only inside `spec`) are deleted with their text;
         their answer over their own work stays. (3) A single-use code issued for the same address that nobody
-        redeemed loses its note and its invitation rows; an unredeemed code for another address, and a multi-use
-        code for the same address, keep theirs. The proof passes, one member.erased, a repeat is harmless."""
+        redeemed loses its note and its invitation rows once it has ended; while one is live (redeemable, or a
+        revoke not confirmed) the erasure refuses sibling_code_live with nothing written (PR #193 review MAJOR);
+        an unredeemed code for another address, and a multi-use code for the same address, keep theirs. The
+        proof passes, one member.erased, a repeat is harmless."""
         self.ensure_backfill()
         erased, other = self.member(), self.member()
         ids = self.member_world(erased, other)
@@ -2596,17 +2598,47 @@ class EraseFollowUpTests(OperatorDatabase, LifecycleFixture, AllowanceFixture, u
                 c.execute("""INSERT INTO genui.member_cards(organization_id,card_id,principal_id,kind,app_id,work_id,source,address,title,spec,everyone,read_apps,read_works,created_at,updated_at)
                              VALUES (%s,%s,%s,'answer',NULL,NULL,'','','A pinned answer',%s,false,%s::uuid[],%s::uuid[],now(),now())""",
                           (ORG, answers[name], other, body, apps, works))
-            codes = {name: str(uuid.uuid4()) for name in ("lost_first", "another_address", "group_same_address")}
-            for name, most, note, address in (("lost_first", 1, "Alice L. (first code, never used)", "alice@example.test"),
-                                              ("another_address", 1, "Bob M.", "bob@example.test"), ("group_same_address", 5, "Cohort C", "alice@example.test")):
+            # PR #193 review MAJOR: four unredeemed single-use codes for the same address. lost_first is live
+            # (active, five days left, its invitation open at the provider); unsent_live is live only because it
+            # is still redeemable (its create failed); revoked_pending is revoked but its revoke is not yet
+            # confirmed; expired_failed is past its expiry and its create failed (ended).
+            codes = {name: str(uuid.uuid4()) for name in ("lost_first", "unsent_live", "revoked_pending", "expired_failed", "another_address", "group_same_address")}
+            for name, most, note, address, status, expires, created in (
+                    ("lost_first", 1, "Alice L. (first code, never used)", "alice@example.test", "active", "5 days", "confirmed"),
+                    ("unsent_live", 1, "Alice L. (code, invitation failed)", "alice@example.test", "active", "5 days", "failed"),
+                    ("revoked_pending", 1, "Alice L. (second code, revoked)", "alice@example.test", "revoked", "5 days", "confirmed"),
+                    ("expired_failed", 1, "Alice L. (third code, expired)", "alice@example.test", "active", "-1 days", "failed"),
+                    ("another_address", 1, "Bob M.", "bob@example.test", "active", "5 days", "confirmed"),
+                    ("group_same_address", 5, "Cohort C", "alice@example.test", "active", "5 days", "confirmed")):
                 c.execute("""INSERT INTO genui.access_codes(organization_id,code_id,code_digest,kind,status,destination_organization_id,max_redemptions,redeemed_count,
-                             issued_at,expires_at,trial_days,issued_by,note) VALUES (%s,%s,%s,'member_invite','active',%s,%s,0,now()-interval '9 days',now()+interval '5 days',30,'test',%s)""",
-                          (ORG, codes[name], "sha256:" + hashlib.sha256(codes[name].encode()).hexdigest(), ORG, most, note))
-                c.execute("""INSERT INTO genui.provider_invitations(organization_id,invitation_id,issuer,provider_tenant_id,remote_invitation_id,intended_email_digest,
-                             provider_role,delivery_mode,operation,state,code_id,created_at,updated_at) VALUES (%s,%s,%s,%s,%s,%s,'user','server_only','create','confirmed',%s,now(),now())""",
-                          (ORG, str(uuid.uuid4()), ISSUER, TENANT, "inv_" + uuid.uuid4().hex, op.email_digest(address), codes[name]))
+                             issued_at,expires_at,revoked_at,trial_days,issued_by,note) VALUES (%s,%s,%s,'member_invite',%s,%s,%s,0,now()-interval '9 days',now()+%s::interval,
+                             CASE WHEN %s='revoked' THEN now() END,30,'test',%s)""",
+                          (ORG, codes[name], "sha256:" + hashlib.sha256(codes[name].encode()).hexdigest(), status, ORG, most, expires, status, note))
+                remote = None if created == "failed" else "inv_" + uuid.uuid4().hex
+                for operation, state in (("create", created),) + ((("revoke", "pending"),) if status == "revoked" else ()):
+                    c.execute("""INSERT INTO genui.provider_invitations(organization_id,invitation_id,issuer,provider_tenant_id,remote_invitation_id,intended_email_digest,
+                                 provider_role,delivery_mode,operation,state,code_id,created_at,updated_at) VALUES (%s,%s,%s,%s,%s,%s,'user','server_only',%s,%s,%s,now(),now())""",
+                              (ORG, str(uuid.uuid4()), ISSUER, TENANT, remote, op.email_digest(address), operation, state, codes[name]))
         self.cli("revoke-membership", "--organization", ORG, "--principal", erased)
         self.assertEqual(self.admit(erased)[0], "member_inactive")  # no usage row can follow the removal
+        # A live code for the same address refuses with nothing written, naming the live codes: lost_first and
+        # unsent_live are still redeemable, and the invitations of lost_first and revoked_pending may still be
+        # open at the provider.
+        live = sorted([codes["lost_first"], codes["revoked_pending"]])
+        before, events = self.dump(), self.operator_kind_count("member.erased")
+        p = self.cli("erase-member", "--organization", ORG, "--principal", erased, "--confirm", erased, expect=1)
+        self.assertEqual(json.loads(p.stderr), {"refused": "sibling_code_live", "code_ids": sorted(live + [codes["unsent_live"]])})
+        self.assertEqual((self.dump(), self.operator_kind_count("member.erased")), (before, events))
+        # The runbook: revoke each code. With no invitation to revoke (unsent_live) that ends it; with one, a
+        # pending revoke row is recorded, which alone is not enough; then reconcile confirms each revoke
+        # (written here as process_revoke would), and the erasure runs.
+        self.assertEqual(self.cli("revoke", "--organization", ORG, "--code-id", codes["unsent_live"])["provider_revocations_pending"], 0)
+        self.assertEqual(self.cli("revoke", "--organization", ORG, "--code-id", codes["lost_first"])["provider_revocations_pending"], 1)
+        p = self.cli("erase-member", "--organization", ORG, "--principal", erased, "--confirm", erased, expect=1)
+        self.assertEqual(json.loads(p.stderr), {"refused": "sibling_code_live", "code_ids": live})
+        with self.connect("postgres") as c:
+            c.execute("""UPDATE genui.provider_invitations SET state='confirmed',updated_at=now() WHERE organization_id=%s AND operation='revoke'
+                         AND code_id=ANY(%s::uuid[])""", (ORG, live))
         out = self.cli("erase-member", "--organization", ORG, "--principal", erased, "--confirm", erased)
         self.assertEqual((out["status"], out["changed"]), ("erased", True))
         # (1) usage: the member's rows are gone, the other member's and the organization's total are as they were.
@@ -2618,12 +2650,12 @@ class EraseFollowUpTests(OperatorDatabase, LifecycleFixture, AllowanceFixture, u
         self.assertEqual(self.query("SELECT card_id::text FROM genui.member_cards WHERE organization_id=%s AND card_id=ANY(%s::uuid[])", (ORG, list(answers.values()))),
                          [(answers["over_my_own"],)])
         self.assertEqual(self.query("SELECT count(*) FROM genui.member_cards WHERE organization_id=%s AND position('Alice'::bytea IN spec)>0", (ORG,)), [(0,)])
-        # (3) the unredeemed code issued for the same address: no note, no invitation row; the two controls untouched.
-        self.assertEqual(out["unredeemed_codes_cleared"], [codes["lost_first"]])
+        # (3) the ended unredeemed codes issued for the same address: no note, no invitation row; the two controls untouched.
+        self.assertEqual(out["unredeemed_codes_cleared"], sorted([codes["lost_first"], codes["unsent_live"], codes["revoked_pending"], codes["expired_failed"]]))
         self.assertEqual(self.query("""SELECT a.note,(SELECT count(*) FROM genui.provider_invitations i WHERE i.organization_id=a.organization_id AND i.code_id=a.code_id)
                                        FROM genui.access_codes a WHERE a.organization_id=%s AND a.code_id=ANY(%s::uuid[]) ORDER BY a.note NULLS FIRST""",
-                                    (ORG, list(codes.values()))), [(None, 0), ("Bob M.", 1), ("Cohort C", 1)])
-        self.assertEqual(out["code_notes_cleared"], 2)
+                                    (ORG, list(codes.values()))), [(None, 0)] * 4 + [("Bob M.", 1), ("Cohort C", 1)])
+        self.assertEqual(out["code_notes_cleared"], 5)
         self.assertEqual(self.last_operator_event(), ("member.erased", erased, None, None))
         self.assertEqual(self.cli("verify", "--organization", ORG)["verified"], True)
         before, events = self.dump(), self.operator_kind_count("member.erased")
@@ -2746,6 +2778,50 @@ class AllowanceTests(OperatorDatabase, LifecycleFixture, AllowanceFixture, unitt
         self.assertEqual(json.loads(p.stderr), {"refused": "organization_unknown"})
         self.assertEqual(self.dump(), before)
         self.assertEqual(self.cli("verify", "--organization", ORG)["verified"], True)
+
+    def test_set_allowance_twice_at_once_for_a_new_key_writes_one_event(self):
+        """PR #193 review MINOR: two concurrent set-allowance runs with the same value for a key the organization
+        has no row for. The operator head is held from outside until both runs are waiting, so without the
+        per-key lock both would read `default` before either wrote. Exactly one allowance.set, whose digest
+        says `default` to 26, and the other run answers changed false with value_before 26."""
+        import threading
+        from types import SimpleNamespace
+        self.ensure_backfill()
+        key, events = "member_writes_per_hour", self.operator_kind_count("allowance.set")
+        self.assertNotIn(key, dict(self.allowance_rows()))
+        results, errors = [], []
+
+        def run_once():
+            try:
+                with self.connect() as c:
+                    results.append(op.set_allowance(c, SimpleNamespace(organization=ORG, key=key, allowance=26)))
+            except Exception as error:  # noqa: BLE001 - reported below
+                errors.append(repr(error))
+
+        holder = self.connect("postgres")
+        try:
+            holder.execute("SELECT 1 FROM genui.audit_heads WHERE organization_id=%s AND writer_role='operator' FOR UPDATE", (ORG,))
+            threads = [threading.Thread(target=run_once) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and self.query(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname='genui' AND wait_event_type='Lock' AND usename='genui_migration'")[0][0] < 2:
+                time.sleep(0.05)
+        finally:
+            holder.rollback()
+            holder.close()
+        for thread in threads:
+            thread.join(30)
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted((r["changed"], r["value_before"]) for r in results), [(False, 26), (True, None)])
+        self.assertEqual(self.operator_kind_count("allowance.set"), events + 1)
+        written = next(r for r in results if r["changed"])
+        self.assertEqual(self.query("SELECT outcome_digest::text FROM genui.audit_events WHERE organization_id=%s AND event_id=%s", (ORG, written["audit_event"])),
+                         [(op.allowance_digest(key, None, 26),)])
+        self.assertEqual(self.cli("verify", "--organization", ORG)["verified"], True)
+        self.cli("set-allowance", "--organization", ORG, "--key", key, "--default")
+        self.assertNotIn(key, dict(self.allowance_rows()))
 
     def test_list_allowances_never_prints_a_number_it_cannot_know_and_names_the_ceiling(self):
         self.ensure_backfill()
