@@ -3617,7 +3617,7 @@ pub(super) mod readiness_traffic {
 
     /// `(rx_bytes, tx_bytes)` of the container's `eth0`, from `/proc/net/dev`:
     /// what the database received from and transmitted to the service.
-    fn interface_bytes(container: &str) -> (u64, u64) {
+    pub(super) fn interface_bytes(container: &str) -> (u64, u64) {
         let text = docker(
             &["exec", container, "cat", "/proc/net/dev"],
             b"",
@@ -3714,5 +3714,492 @@ pub(super) mod readiness_traffic {
             4 * RUNS as usize,
             "readiness compares every pool on every run"
         );
+    }
+}
+
+pub(super) mod idle_wake {
+    //! APP-161 `idle-wake` probe: a bounded local measurement for the
+    //! sleep/wake spike, not run in CI and not acceptance of any runtime
+    //! sleep/wake. It lives in this file for the reason `refresh_herd` does.
+    //!
+    //! It measures, on the local Docker fixture, what the spike's three
+    //! options would change:
+    //!
+    //! 1. The shared runtime while nobody uses it: a quiet window with the
+    //!    role pools open and nothing calling them, readiness runs back to
+    //!    back for their latency, then two minutes of readiness at the 15 s
+    //!    cadence of the loop (`readiness.rs`), with the database's CPU time,
+    //!    its bytes, the service process's CPU time and the catalog
+    //!    comparisons of each tick.
+    //! 2. A suspended database-facing unit: closing the stores releases every
+    //!    database connection; a wake is new stores and a first readiness
+    //!    (four TLS connections, admission and the catalog comparison).
+    //! 3. A herd of first requests on cold stores, each asking for itself,
+    //!    against the same herd sharing one wake: what "one effective wake
+    //!    per unit" saves, and what bounds the herd without it.
+    //! 4. The readiness helper's fixed cost: one Python interpreter and its
+    //!    database and AWS client imports per run, without any network probe.
+    //!
+    //! Only the bounds are asserted (a quiet window runs no catalog
+    //! comparison, a readiness run compares every pool and pulls no
+    //! document, a suspended unit holds no connection, a herd never holds
+    //! more than the pools allow, a shared wake runs once). Every latency
+    //! and every cost is a record.
+    use super::{
+        docker, fixture_python, readiness_traffic::interface_bytes, Fixture, RunIdentity, Stores,
+        IMAGE,
+    };
+    use crate::storage::{catalog, pool};
+    use serde_json::{json, Value};
+    use std::{
+        collections::BTreeMap,
+        sync::{
+            atomic::{AtomicBool, AtomicI64, Ordering},
+            Arc,
+        },
+        time::{Duration, Instant},
+    };
+
+    /// The quiet window: open pools, no caller.
+    const QUIET: Duration = Duration::from_secs(20);
+    /// Warm readiness runs, back to back.
+    const WARM_RUNS: usize = 60;
+    /// The readiness loop's own cadence (`readiness.rs`, `TICK`).
+    const TICK: Duration = Duration::from_secs(15);
+    /// Readiness runs at that cadence: two minutes of the idle loop.
+    const TICKS: usize = 8;
+    /// Suspend and wake cycles.
+    const WAKES: usize = 20;
+    /// First requests arriving together on cold stores.
+    const HERD: usize = 32;
+    /// Starts of the readiness helper's interpreter.
+    const HELPER_STARTS: usize = 20;
+    /// Four role pools of two connections (`pool.rs`, `max_size(2)`).
+    const POOL_CONNECTIONS: i64 = 8;
+    /// Readiness runs a day at that cadence, for the per-day figures.
+    const READINESS_RUNS_PER_DAY: u64 = 86_400 / TICK.as_secs();
+
+    /// CPU time the database container has used so far, in microseconds,
+    /// from its control group (cgroup v2 `cpu.stat`, else v1 `cpuacct`).
+    fn database_cpu_usec(container: &str) -> u64 {
+        let text = docker(
+            &[
+                "exec",
+                container,
+                "sh",
+                "-c",
+                "cat /sys/fs/cgroup/cpu.stat 2>/dev/null || cat /sys/fs/cgroup/cpuacct/cpuacct.usage",
+            ],
+            b"",
+            "database CPU counter",
+        );
+        for line in text.lines() {
+            if let Some(value) = line.strip_prefix("usage_usec ") {
+                return value.trim().parse().expect("usage_usec");
+            }
+        }
+        text.trim()
+            .parse::<u64>()
+            .expect("cpuacct.usage in nanoseconds")
+            / 1000
+    }
+
+    /// User plus system CPU time of this process (`RUSAGE_SELF`) or of the
+    /// children it has waited for (`RUSAGE_CHILDREN`), in microseconds.
+    fn cpu_usec(who: libc::c_int) -> u64 {
+        let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+        // SAFETY: `getrusage` writes one `rusage` through the valid pointer
+        // and reads nothing else; a zeroed `rusage` is a valid value.
+        let usage = unsafe {
+            assert_eq!(libc::getrusage(who, usage.as_mut_ptr()), 0);
+            usage.assume_init()
+        };
+        let micros = |time: libc::timeval| time.tv_sec as u64 * 1_000_000 + time.tv_usec as u64;
+        micros(usage.ru_utime) + micros(usage.ru_stime)
+    }
+
+    #[derive(Clone, Copy)]
+    struct Counters {
+        database_cpu_usec: u64,
+        database_received: u64,
+        database_transmitted: u64,
+        service_cpu_usec: u64,
+        comparisons: usize,
+        compared_fully: usize,
+    }
+    fn counters(container: &str) -> Counters {
+        let (database_received, database_transmitted) = interface_bytes(container);
+        Counters {
+            database_cpu_usec: database_cpu_usec(container),
+            database_received,
+            database_transmitted,
+            service_cpu_usec: cpu_usec(libc::RUSAGE_SELF),
+            comparisons: catalog::verifications(),
+            compared_fully: catalog::compared_fully(),
+        }
+    }
+    fn spent(before: Counters, after: Counters) -> Value {
+        json!({
+            "database_cpu_usec": after.database_cpu_usec - before.database_cpu_usec,
+            "database_receive_bytes": after.database_received - before.database_received,
+            "database_transmit_bytes": after.database_transmitted - before.database_transmitted,
+            "service_cpu_usec": after.service_cpu_usec - before.service_cpu_usec,
+            "catalog_comparisons": after.comparisons - before.comparisons,
+            "comparisons_pulling_the_document": after.compared_fully - before.compared_fully,
+        })
+    }
+    fn each(spent: &Value, count: usize) -> Value {
+        let per = |name: &str| spent[name].as_u64().unwrap() / count as u64;
+        json!({
+            "database_cpu_usec": per("database_cpu_usec"),
+            "database_receive_bytes": per("database_receive_bytes"),
+            "database_transmit_bytes": per("database_transmit_bytes"),
+            "service_cpu_usec": per("service_cpu_usec"),
+        })
+    }
+
+    /// Milliseconds to one decimal.
+    fn ms(elapsed: Duration) -> f64 {
+        (elapsed.as_micros() as f64 / 100.0).round() / 10.0
+    }
+    /// Nearest-rank percentiles of wall times in milliseconds.
+    fn summary(mut walls: Vec<f64>) -> Value {
+        walls.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let rank = |share: f64| {
+            walls[((share * walls.len() as f64).ceil() as usize).clamp(1, walls.len()) - 1]
+        };
+        json!({
+            "samples": walls.len(),
+            "min_ms": walls[0],
+            "p50_ms": rank(0.50),
+            "p95_ms": rank(0.95),
+            "p99_ms": rank(0.99),
+            "max_ms": walls[walls.len() - 1],
+        })
+    }
+
+    /// The role pools' connections the database holds now (the fixture's
+    /// operator connections are the `postgres` user's and are not counted).
+    async fn connections(operator: &super::Operator) -> i64 {
+        operator
+            .client
+            .query_one(
+                "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' AND usename <> 'postgres'",
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0)
+    }
+    /// Waits until the database holds no role-pool connection; the wait in
+    /// milliseconds, or `None` after two seconds.
+    async fn released(operator: &super::Operator) -> Option<f64> {
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(2) {
+            if connections(operator).await == 0 {
+                return Some(ms(started.elapsed()));
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        None
+    }
+
+    /// `HERD` callers at once on cold stores. `shared` makes them share one
+    /// wake (a once-cell around one readiness run); otherwise each runs its
+    /// own, as `HERD` uncoordinated callers would. No request path runs
+    /// `Stores::readiness` today (only the one background loop does), so the
+    /// unshared herd is a contrast for the rule, not present behaviour, and
+    /// its `Deadline` refusals are the readiness call's own `ACQUIRE` bound.
+    async fn herd(fixture: &Fixture, operator: &super::Operator, shared: bool) -> Value {
+        let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
+        let once = Arc::new(tokio::sync::OnceCell::<()>::new());
+        let peak = Arc::new(AtomicI64::new(0));
+        let done = Arc::new(AtomicBool::new(false));
+        let sampler = {
+            let (watcher, peak, done) = (fixture.operator().await, peak.clone(), done.clone());
+            tokio::spawn(async move {
+                while !done.load(Ordering::SeqCst) {
+                    peak.fetch_max(connections(&watcher).await, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+        };
+        let before = counters(&fixture.name);
+        let started = Instant::now();
+        let callers: Vec<_> = (0..HERD)
+            .map(|_| {
+                let (stores, once) = (stores.clone(), once.clone());
+                tokio::spawn(async move {
+                    let started = Instant::now();
+                    let result = if shared {
+                        once.get_or_try_init(|| stores.readiness())
+                            .await
+                            .map(|_| ())
+                    } else {
+                        stores.readiness().await
+                    };
+                    (
+                        ms(started.elapsed()),
+                        result.map_err(|error| format!("{error:?}")),
+                    )
+                })
+            })
+            .collect();
+        let mut walls = Vec::new();
+        let mut errors = BTreeMap::<String, usize>::new();
+        for caller in callers {
+            let (wall, result) = caller.await.unwrap();
+            walls.push(wall);
+            if let Err(error) = result {
+                *errors.entry(error).or_default() += 1;
+            }
+        }
+        let all_answered_ms = ms(started.elapsed());
+        peak.fetch_max(connections(operator).await, Ordering::SeqCst);
+        done.store(true, Ordering::SeqCst);
+        sampler.await.unwrap();
+        let spent = spent(before, counters(&fixture.name));
+        stores.close().await.unwrap();
+        let released_ms = released(operator).await;
+        let refused: usize = errors.values().sum();
+        let peak = peak.load(Ordering::SeqCst);
+        assert!(
+            peak <= POOL_CONNECTIONS,
+            "a herd never holds more than the pools allow: {peak}"
+        );
+        assert!(
+            released_ms.is_some(),
+            "a suspended unit holds no connection"
+        );
+        let comparisons = spent["catalog_comparisons"].as_u64().unwrap() as usize;
+        if shared {
+            assert_eq!(refused, 0, "a shared wake answers every caller: {errors:?}");
+            // Four new connections compare once each, then readiness does.
+            assert!(comparisons <= 8, "a shared wake runs once: {comparisons}");
+            assert!(
+                peak <= 4,
+                "a shared wake opens one connection a role: {peak}"
+            );
+        } else {
+            assert!(
+                comparisons >= 4 * (HERD - refused),
+                "every answered caller compared four pools: {comparisons}"
+            );
+        }
+        json!({
+            "callers": HERD,
+            "one_shared_wake": shared,
+            "caller_wall": summary(walls),
+            "all_answered_ms": all_answered_ms,
+            "answered": HERD - refused,
+            "refused": errors,
+            "peak_role_connections": peak,
+            "spent": spent,
+            "connections_released_after_ms": released_ms,
+        })
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore]
+    async fn native_idle_wake_probe() {
+        let run = RunIdentity::start();
+        let fixture = Fixture::new();
+        let operator = fixture.operator().await;
+        let mut load = [0f64; 3];
+        // SAFETY: `getloadavg` writes at most three doubles into the array.
+        unsafe { libc::getloadavg(load.as_mut_ptr(), 3) };
+        // What reading the counters itself costs (two `docker exec`).
+        let before = counters(&fixture.name);
+        let reading = spent(before, counters(&fixture.name));
+
+        // 1. The shared runtime, idle: open pools, then the readiness loop.
+        let started = Instant::now();
+        let stores = Stores::new(fixture.settings()).unwrap();
+        stores.readiness().await.unwrap();
+        let first_ms = ms(started.elapsed());
+        let held = connections(&operator).await;
+        let before = counters(&fixture.name);
+        tokio::time::sleep(QUIET).await;
+        let quiet = spent(before, counters(&fixture.name));
+        assert_eq!(
+            quiet["catalog_comparisons"], 0,
+            "open pools with no caller run no catalog comparison"
+        );
+        assert_eq!(connections(&operator).await, held);
+        let mut walls = Vec::new();
+        let before = counters(&fixture.name);
+        for _ in 0..WARM_RUNS {
+            let started = Instant::now();
+            stores.readiness().await.unwrap();
+            walls.push(ms(started.elapsed()));
+        }
+        let warm = spent(before, counters(&fixture.name));
+        // Four are readiness's own; a reused connection adds one whenever
+        // its last comparison is CATALOG_RECHECK old (ADR-004 A5).
+        assert!(
+            warm["catalog_comparisons"].as_u64().unwrap() as usize >= 4 * WARM_RUNS,
+            "readiness compares every pool on every run"
+        );
+        assert_eq!(warm["comparisons_pulling_the_document"], 0);
+        let warm_each = each(&warm, WARM_RUNS);
+        // The idle loop itself: a readiness run, then the tick, as
+        // `Readiness::spawn` does with no request and an unchanged file.
+        let mut tick_walls = Vec::new();
+        let mut tick_comparisons = Vec::new();
+        let before = counters(&fixture.name);
+        let cadence_started = Instant::now();
+        for _ in 0..TICKS {
+            let compared = catalog::verifications();
+            let started = Instant::now();
+            stores.readiness().await.unwrap();
+            tick_walls.push(ms(started.elapsed()));
+            tick_comparisons.push(catalog::verifications() - compared);
+            tokio::time::sleep(TICK).await;
+        }
+        let cadence_seconds = cadence_started.elapsed().as_secs();
+        let cadence = spent(before, counters(&fixture.name));
+        assert!(
+            tick_comparisons.iter().all(|compared| *compared >= 4),
+            "readiness compares every pool on every tick: {tick_comparisons:?}"
+        );
+        assert_eq!(cadence["comparisons_pulling_the_document"], 0);
+        assert_eq!(connections(&operator).await, held);
+        let cadence_each = each(&cadence, TICKS);
+        let per_day = |name: &str| cadence[name].as_u64().unwrap() * 86_400 / cadence_seconds;
+        let quiet_per_day = |name: &str| quiet[name].as_u64().unwrap() * 86_400 / QUIET.as_secs();
+
+        // 2. Suspend: closing the stores releases every connection.
+        stores.close().await.unwrap();
+        let released_ms = released(&operator).await;
+        assert!(
+            released_ms.is_some(),
+            "a suspended unit holds no connection"
+        );
+        // Wake: new stores and a first readiness, then suspend again.
+        let mut wakes = Vec::new();
+        let before = counters(&fixture.name);
+        for _ in 0..WAKES {
+            let started = Instant::now();
+            let stores = Stores::new(fixture.settings()).unwrap();
+            stores.readiness().await.unwrap();
+            wakes.push(ms(started.elapsed()));
+            stores.close().await.unwrap();
+            assert!(released(&operator).await.is_some());
+        }
+        let wake = spent(before, counters(&fixture.name));
+        let wake_each = each(&wake, WAKES);
+
+        // 3. A herd of first requests: each for itself, then one shared wake.
+        let herd_each = herd(&fixture, &operator, false).await;
+        let herd_shared = herd(&fixture, &operator, true).await;
+
+        // 4. The readiness helper's interpreter and imports, no network.
+        let python = fixture_python();
+        let mut starts = Vec::new();
+        let children = cpu_usec(libc::RUSAGE_CHILDREN);
+        for _ in 0..HELPER_STARTS {
+            let started = Instant::now();
+            let status = std::process::Command::new(&python)
+                .args(["-I", "-c", "import psycopg, boto3"])
+                .status()
+                .expect("the runtime venv's interpreter");
+            assert!(status.success(), "the helper's imports load");
+            starts.push(ms(started.elapsed()));
+        }
+        let helper_cpu_usec = (cpu_usec(libc::RUSAGE_CHILDREN) - children) / HELPER_STARTS as u64;
+
+        let report = json!({
+            "schema_version": 1,
+            "scope": "APP-161 spike: idle cost of the shared runtime's database loop and the cost of waking its database-facing part, on the local Docker fixture",
+            "managed_acceptance": false,
+            "run": run.finish(),
+            "environment": {
+                "postgres_image": IMAGE,
+                "server_version": fixture.server_version,
+                "docker_server": docker(&["version", "--format", "{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}"], b"", "docker version").trim(),
+                "host_os": std::env::consts::OS,
+                "host_arch": std::env::consts::ARCH,
+                "host_logical_cpus": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0),
+                "host_load_average_1m_at_start": load[0],
+                "profile": if cfg!(debug_assertions) { "test (unoptimized)" } else { "release" },
+                "database_cpu_limit": "none (Docker default)",
+            },
+            "source_constants": {
+                "readiness_tick_seconds": TICK.as_secs(),
+                "readiness_runs_per_day": READINESS_RUNS_PER_DAY,
+                "catalog_recheck_seconds": pool::CATALOG_RECHECK.as_secs(),
+                "acquire_deadline_ms": pool::ACQUIRE.as_millis() as u64,
+                "role_pools": 4,
+                "connections_per_role_pool": 2,
+                "event_stream_heartbeat_seconds": crate::events::HEARTBEAT.as_secs(),
+                "event_stream_recheck_seconds": crate::events::RECHECK.as_secs(),
+                "event_streams_per_process": crate::events::MAX_STREAMS,
+            },
+            "counter_read_overhead": reading,
+            "shared_runtime_idle": {
+                "first_readiness_ms": first_ms,
+                "role_connections_held": held,
+                "quiet_window": {
+                    "seconds": QUIET.as_secs(),
+                    "spent": quiet,
+                    "per_day": {
+                        "database_cpu_seconds": quiet_per_day("database_cpu_usec") / 1_000_000,
+                        "database_transmit_bytes": quiet_per_day("database_transmit_bytes"),
+                        "service_cpu_seconds": quiet_per_day("service_cpu_usec") / 1_000_000,
+                    },
+                },
+                "warm_readiness_back_to_back": {
+                    "runs": WARM_RUNS,
+                    "wall": summary(walls),
+                    "spent": warm,
+                    "per_run": warm_each,
+                },
+                "readiness_at_cadence": {
+                    "tick_seconds": TICK.as_secs(),
+                    "ticks": TICKS,
+                    "window_seconds": cadence_seconds,
+                    "wall": summary(tick_walls),
+                    "catalog_comparisons_per_tick": tick_comparisons,
+                    "spent": cadence,
+                    "per_tick": cadence_each,
+                    "per_day": {
+                        "database_cpu_seconds": per_day("database_cpu_usec") / 1_000_000,
+                        "database_transmit_bytes": per_day("database_transmit_bytes"),
+                        "database_receive_bytes": per_day("database_receive_bytes"),
+                        "service_cpu_seconds": per_day("service_cpu_usec") / 1_000_000,
+                        "catalog_comparisons": per_day("catalog_comparisons"),
+                    },
+                },
+            },
+            "suspend_and_wake": {
+                "connections_released_after_ms": released_ms,
+                "cycles": WAKES,
+                "wake_wall": summary(wakes),
+                "spent": wake,
+                "per_cycle": wake_each,
+            },
+            "wake_herd": {"each_for_itself": herd_each, "one_shared_wake": herd_shared},
+            "readiness_helper_start": {
+                "command": "python -I -c 'import psycopg, boto3'",
+                "starts": HELPER_STARTS,
+                "wall": summary(starts),
+                "cpu_usec_per_start": helper_cpu_usec,
+                "cpu_seconds_per_day_at_15s": helper_cpu_usec * READINESS_RUNS_PER_DAY / 1_000_000,
+            },
+            "limits": [
+                "A local Docker PostgreSQL on a shared macOS host, not the beta's RDS instance or its Fargate task; no AWS call was made.",
+                "The executable is the unoptimized test profile; a release build spends less service CPU.",
+                "Database CPU is the container's control-group time: every backend, the background writers and the two counter reads of each window (counter_read_overhead).",
+                "Bytes are the container interface's counters: TLS records and protocol framing included.",
+                "Service CPU is this test process's user and system time, the fixture's polling included; it is not the production binary's.",
+                "The helper start imports the database and AWS clients and makes no connection, S3 or KMS call; the helper's four connections and its per-organization probes are not in any number here.",
+                "A wake here is new stores and a first readiness. No process, container or task was started or stopped, so no task start, image pull or balancer registration time is in it.",
+                "No sign-in, page render, query child, event stream or authority poll ran; their idle volume is derived from source constants in the report, not measured here.",
+            ],
+        });
+        println!("APP161 report: {report}");
+        if let Some(path) = std::env::var_os("GENUI_IDLE_WAKE_REPORT") {
+            std::fs::write(path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+        }
     }
 }

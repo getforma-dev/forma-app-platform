@@ -34,6 +34,6 @@ The [composition brief](../planning/app-model/composed-app.md) maps the referenc
 | [APP-158](../../Tickets/0-backlog/APP-158.md) | Admitted record lists and explicit filter scope |
 | [APP-159](../../Tickets/0-backlog/APP-159.md) | Qualified record totals, trends, rankings and progress |
 | [APP-160](../../Tickets/0-backlog/APP-160.md) | Real reference-app and cross-presentation qualification |
-| [APP-161](../../Tickets/0-backlog/APP-161.md) | Measured future idle/wake architecture decision |
+| [APP-161](../../Tickets/3-in-review/APP-161.md) | Measured future idle/wake architecture decision |
 
 APP-032/033/034 retain broad definition, direct composition and immutable editing obligations. These new tickets own narrower extensions and do not declare the broader work complete. APP-150's personal favorites and APP-151's canvas Focus navigation remain separate. No model, schema, runtime, infrastructure or deployed behavior changes merely because this decision is accepted.
