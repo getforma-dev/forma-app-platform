@@ -41,7 +41,7 @@ Desired count zero still provisions a billable ALB, RDS and retained resources; 
 
 The operator scripts work against one AWS account and one database only. Those identifiers are not written in the repository: the scripts read them when they run, and refuse to start when they are missing.
 
-Set them once per machine in the private file `infra/pins.local.json` (Git ignores it). Copy `infra/pins.example.json` and replace each placeholder:
+Set them in the private file `infra/pins.local.json` (Git ignores it). Copy `infra/pins.example.json` and replace each placeholder. The file belongs to one checkout: every clone and every git worktree needs its own copy, because the scripts look for it next to themselves.
 
 ```json
 {
@@ -51,12 +51,12 @@ Set them once per machine in the private file `infra/pins.local.json` (Git ignor
 }
 ```
 
-Instead of the file, you can export `GENUI_AWS_ACCOUNT`, `GENUI_RDS_HOST` and `GENUI_RDS_RESOURCE_ID`, or point `GENUI_PINS_FILE` at a file kept elsewhere. If a value is set both ways, the two must match. The promotion workflow reads the same three names from repository variables.
+Instead of the file, you can export `GENUI_AWS_ACCOUNT`, `GENUI_RDS_HOST` and `GENUI_RDS_RESOURCE_ID`, or point `GENUI_PINS_FILE` at one private file kept outside the repository. Prefer one of these when you work in several worktrees or build from another clone (`just images <sha> --clone <checkout>`): they apply to every checkout. When `--clone` is used and this checkout has `infra/pins.local.json` but the clone has none, `build-images.sh` passes this checkout's file to the clone's checks through `GENUI_PINS_FILE`. If a value is set both ways, the two must match. The promotion workflow reads the same three names from repository variables.
 
 | Pin | Used by | Checked against |
 | --- | --- | --- |
 | `aws_account` | `preflight.py`, `window_requests.py`, `readonly_snapshot.py`, `shared_broker_activation.py`, the promotion runner, the qualification image check and local harness | `aws sts get-caller-identity`, every account-scoped ARN and ECR digest, the deployment input's `account` |
-| `rds_host` | `app/qualification/local_harness.py`, `check_image.py` | the qualification image's own built-in database host (`window_requests.py` refuses a mismatch) |
+| `rds_host` | `app/qualification/local_harness.py`, `check_image.py`, `window_requests.py qualification-manifest` | the qualification image's own built-in database host (`window_requests.py` refuses a mismatch) |
 | `rds_resource_id` | `local_harness.py`, `window_requests.py qualification-manifest` | the live RDS resource id given to `--rds-resource-id` |
 
 A missing pin, a placeholder left in, or two values that disagree stops the script with a message naming the setting to fix. A pinned value that differs from what AWS reports is refused exactly as before. The pins only name the target; they grant nothing.

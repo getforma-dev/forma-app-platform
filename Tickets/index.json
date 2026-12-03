@@ -402,9 +402,10 @@
         "APP-232",
         "APP-233",
         "APP-235",
-        "APP-237"
+        "APP-237",
+        "APP-244"
       ],
-      "ticket_count": 72,
+      "ticket_count": 73,
       "done_count": 24,
       "blocked_count": 0
     }
@@ -7294,6 +7295,34 @@
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
       "dependencies": []
+    },
+    {
+      "id": "APP-244",
+      "title": "Move the AWS account and database pins out of the images and the promotion guard",
+      "path": "0-backlog/APP-244.md",
+      "Field": "Value",
+      "---": "---",
+      "Epic": "OPS",
+      "Status": "Backlog",
+      "Priority": "P3",
+      "Type": "Task",
+      "Sprint": "S15",
+      "Phase": "PH09",
+      "Order": "246",
+      "Size": "M",
+      "Repos": "forma-app-platform",
+      "Decision": "Coordinator, 2026-12-02, from the PR #177 review of APP-237: the in-image and promotion-guard pins were out of A4's scope; record the deferral in an open ticket. How to move them (task-definition environment or build arguments) is still to be decided.",
+      "Requirements": "SR1",
+      "Depends on": "APP-237",
+      "External dependencies": "None",
+      "Assignee": "Unassigned",
+      "Branch / PR": "Not started",
+      "Team": "GenUI",
+      "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
+      "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
+      "dependencies": [
+        "APP-237"
+      ]
     }
   ]
 }

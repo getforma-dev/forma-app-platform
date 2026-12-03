@@ -65,6 +65,17 @@ class HarnessPins(unittest.TestCase):
                 self.assertIn("refused: aws_account is not set", result.stderr, script)
                 self.assertFalse((Path(directory) / "report.json").exists(), script)
 
+    def test_harness_and_image_check_refuse_before_docker_when_only_resource_id_is_unset(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(unset(directory), PATH="/nonexistent", GENUI_AWS_ACCOUNT=PINNED["aws_account"],
+                       GENUI_RDS_HOST=PINNED["rds_host"])
+            for script in ("local_harness.py", "check_image.py"):
+                result = subprocess.run([sys.executable, "-I", str(HERE / script), "--image", "none", "--output",
+                                         str(Path(directory) / "report.json")], capture_output=True, text=True, env=env)
+                self.assertEqual(result.returncode, 2, script + result.stderr)
+                self.assertIn("refused: rds_resource_id is not set", result.stderr, script)
+                self.assertFalse((Path(directory) / "report.json").exists(), script)
+
 
 if __name__ == "__main__":
     unittest.main()
