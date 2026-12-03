@@ -13,6 +13,7 @@ pub mod receipt;
 pub mod record_components;
 pub(crate) mod record_routes;
 pub mod routes;
+pub mod scope;
 pub mod worker;
 
 pub use receipt::QueryReceipt;

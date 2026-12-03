@@ -637,6 +637,8 @@ pub(crate) async fn run_released(
             "rows": result.rows,
             "truncated_page": result.truncated_page,
             "receipt": receipt.document,
+            // APP-025: the scope, units and denominator in words, from the run.
+            "scope": super::scope::scope(&run, &result.columns),
         });
         // C07: the last authorization check, immediately before the body.
         let released = stores.data.release_result(member, &run).await;
