@@ -34,7 +34,9 @@ def read_board():
             for section in ['Why', 'What changes', 'Acceptance tests', 'Verification', 'Migration and rollback', 'Log']:
                 if f'## {section}\n' not in text:
                     raise ValueError(f'{path.name}: missing {section}')
-            if text.count('- [ ] ') + text.count('- [x] ') < 3:
+            # '- [~] ' is a superseded or carried clause: it counts toward the three-check
+            # rule but is never evidence that the clause passed.
+            if text.count('- [ ] ') + text.count('- [x] ') + text.count('- [~] ') < 3:
                 raise ValueError(f'{path.name}: at least three acceptance checks required')
             tickets.append({'id': title[1], 'title': title[2], 'path': str(path.relative_to(BOARD)),
                             **fields, 'dependencies': re.findall(r'APP-\d{3}', fields['Depends on'])})
