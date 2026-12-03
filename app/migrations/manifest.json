@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "database_version": 26,
+  "database_version": 27,
   "migrations": [
     {
       "version": 1,
@@ -131,12 +131,17 @@
       "version": 26,
       "file": "0026_member_lifecycle.sql",
       "sha256": "9d96f5f20e9fbb87971e9545d29e514120ac51319624d4d2576aa763fec4ffc2"
+    },
+    {
+      "version": 27,
+      "file": "0027_plans_and_allowances.sql",
+      "sha256": "a02ad5085b585fe9c6acbdfb3780915b60016202b342d454c76ec392f823721e"
     }
   ],
   "catalog": [
     {
       "file": "catalog-query.json",
-      "sha256": "5e8bf686accd98fa65672e015020b7ce7efa612b699dcf2b1d438e5e52e2ce1b"
+      "sha256": "ec084d43538d162ee75817fa438d663644d44acf720f7cce74a3ec59f46bb67d"
     },
     {
       "file": "catalog-v1.json",
@@ -241,6 +246,10 @@
     {
       "file": "catalog-v26.json",
       "sha256": "314c7f7b3dae86a43b6403e95a8cf9e7cda55f7f2b46d6072c2a008bf6660f25"
+    },
+    {
+      "file": "catalog-v27.json",
+      "sha256": "5716b0903f9bc38529a8cba3c9bb80f230eeaf18a25d3b474b7f422bb7a8c70e"
     }
   ]
 }

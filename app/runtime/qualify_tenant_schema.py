@@ -84,7 +84,23 @@ ADMIT_FUNCTIONS = {
                            'records bigint, uploads bigint, code_status text, code_note text)'),
     'admin_remove_member': ('p_org uuid, p_caller uuid, p_principal uuid', 'TABLE(outcome text, membership_epoch bigint)'),
     'set_member_role': ('p_org uuid, p_caller uuid, p_principal uuid, p_role text', 'TABLE(outcome text, changed boolean, membership_epoch bigint)'),
+    # Migration 0027 (release I: plans and allowances as data; APP-222 part B): the one
+    # allowance resolver and the two usage definers (design D5: genui_admit, no new role).
+    'allowance': ('p_org uuid, p_key text', 'bigint'),
+    'admit_model_call': ('p_org uuid, p_principal uuid, p_source text, p_model text, p_member_default bigint, p_org_default bigint, p_deployment_limit bigint',
+                         'TABLE(outcome text, day date, member_calls bigint, member_limit bigint, organization_calls bigint, organization_limit bigint, '
+                         'member_thresholds integer[], organization_thresholds integer[], deployment_thresholds integer[])'),
+    'record_model_usage': ('p_org uuid, p_principal uuid, p_day date, p_source text, p_model text, p_input_tokens bigint, p_output_tokens bigint', 'boolean'),
 }
+# 0027: `allowance` is the one genui_admit definer that is STABLE (a read; it takes no lock, so it
+# is also outside the organizations-FOR-SHARE rule) and the one that a role other than
+# genui_workspace may execute: genui_owner, for the operator's list-allowances and --plan-length.
+ADMIT_STABLE = ('allowance',)
+ADMIT_EXTRA_EXECUTE = {('allowance','genui_owner')}
+# 0027's relations: three tenant tables and one deployment-wide counter in genui_private.
+USAGE_TABLES = ('model_usage_daily','model_usage_org_daily','organization_allowances')
+USAGE_ORG_COLUMNS = ('organization_id','day','calls','input_tokens','output_tokens')
+USAGE_MEMBER_COLUMNS = ('organization_id','day','principal_id','source','model','calls','input_tokens','output_tokens')
 # ADR-021 (0025): the tables a viewer's member transaction may not write (the
 # RESTRICTIVE viewer_read_only_{insert,update,delete} policies, one expression).
 VIEWER_TABLES = ('apps','definition_revisions','definition_inputs','definition_record_schemas','publications','publication_inputs',
@@ -135,7 +151,9 @@ CHAIN_KINDS = {
                                  'membership.revoked','entitlement.revoked','permission.granted','permission.revoked',
                                  'creator_authority.revoked','provider.invitation.created','provider.invitation.reconciled',
                                  'provider.invitation.revoked','source_revision.registered','work.seeded',
-                                 'provider_tenant.bound','app.seeded','membership.role_changed','entitlement.extended','member.erased')),
+                                 'provider_tenant.bound','app.seeded','membership.role_changed','entitlement.extended','member.erased',
+                                 # 0027 (APP-222 part B): the operator's set-allowance.
+                                 'allowance.set')),
 }
 # Migration 0026 (CLASS-CONTINUATION-PLAN §2.2/§2.3; APP-229, APP-230): the two operator
 # definers, owned by genui_owner (NOLOGIN, the tenant relations' owner, no BYPASSRLS), called
@@ -245,6 +263,22 @@ ADMIT_GRANTS |= set().union(
     _columns('entitlements','SELECT','organization_id','principal_id','entitlement_id','status'),
     _columns('entitlements','UPDATE','status','revoked_at'),
 )
+# Migration 0027 (release I): genui_admit's column grants on the allowance rows and the usage
+# ledger (the definers' reads and writes; no DELETE anywhere), and the workspace's reads of the
+# two tenant usage tables. No application role holds anything on organization_allowances or on
+# the deployment row.
+ADMIT_GRANTS |= set().union(
+    _columns('organization_allowances','SELECT','organization_id','key','value'),
+    _columns('model_usage_org_daily','SELECT',*USAGE_ORG_COLUMNS), _columns('model_usage_org_daily','INSERT','organization_id','day','calls'),
+    _columns('model_usage_org_daily','UPDATE','calls','input_tokens','output_tokens'),
+    _columns('model_usage_daily','SELECT',*USAGE_MEMBER_COLUMNS),
+    _columns('model_usage_daily','INSERT','organization_id','day','principal_id','source','model','calls'),
+    _columns('model_usage_daily','UPDATE','calls','input_tokens','output_tokens'),
+    _columns('model_usage_deployment_daily','SELECT','day','calls','ceiling'), _columns('model_usage_deployment_daily','INSERT','day','calls','ceiling'),
+    _columns('model_usage_deployment_daily','UPDATE','calls','ceiling'),
+)
+USAGE_READS = {('genui_workspace','model_usage_org_daily','SELECT',column) for column in USAGE_ORG_COLUMNS} | {
+    ('genui_workspace','model_usage_daily','SELECT',column) for column in USAGE_MEMBER_COLUMNS}
 # Migration 0004 (ADR-007 D7.3, APP-073 Task 5): the entitlement columns the
 # shared member precheck and fence read, for exactly these three roles.
 ENTITLEMENT_READS = {(role,'entitlements','SELECT',column) for role in ('genui_workspace','genui_control','genui_data')
@@ -574,7 +608,23 @@ def admission_checks(pg, passed, denied):
           (SELECT count(*) FROM pg_policy p WHERE p.polrelid=c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname='genui_private' AND c.relkind='r' ORDER BY c.relname""").fetchall()
         assert rows==[('code_index',False,False,'genui_owner',0),('handle_index',False,False,'genui_owner',0),
-                      ('provider_tenant_index',False,False,'genui_owner',0)],rows
+                      ('model_usage_deployment_daily',False,False,'genui_owner',0),('provider_tenant_index',False,False,'genui_owner',0)],rows
+        # 0027: the allowance rows and the usage ledger are owner-held with ENABLE+FORCE RLS and exactly
+        # the tenant_scope policy; nothing at table level for any role; no role may delete a usage row.
+        rows=c.execute("""SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity,pg_get_userbyid(c.relowner) FROM pg_class c
+          JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='genui' AND c.relname = ANY(%s) AND c.relkind='r' ORDER BY c.relname""",(list(USAGE_TABLES),)).fetchall()
+        assert rows==[(t,True,True,'genui_owner') for t in USAGE_TABLES],rows
+        rows=c.execute("""SELECT tablename,permissive,roles::text[],cmd,qual,with_check FROM pg_policies WHERE schemaname='genui'
+          AND tablename = ANY(%s) ORDER BY tablename,policyname""",(list(USAGE_TABLES),)).fetchall()
+        assert rows==[(t,'PERMISSIVE',['public'],'ALL',policy,policy) for t in USAGE_TABLES],rows
+        assert c.execute("""SELECT count(*) FROM information_schema.role_table_grants WHERE table_schema IN ('genui','genui_private')
+          AND table_name = ANY(%s) AND grantee<>'genui_owner'""",(list(USAGE_TABLES)+['model_usage_deployment_daily'],)).fetchone()==(0,)
+        assert c.execute("""SELECT count(*) FROM information_schema.column_privileges WHERE table_schema IN ('genui','genui_private')
+          AND table_name = ANY(%s) AND grantee<>'genui_owner' AND privilege_type NOT IN ('SELECT','INSERT','UPDATE')""",(list(USAGE_TABLES)+['model_usage_deployment_daily'],)).fetchone()==(0,)
+        # 0027: an allowance is resolved in SQL in one place only (design 4.3, 4.6).
+        named=c.execute("""SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE n.nspname IN ('genui','genui_private') AND p.prosrc ~* 'organization_allowances' ORDER BY 1""").fetchall()
+        assert named==[('allowance',)],named
     passed('0008 work_shares is owner-held with ENABLE+FORCE RLS and the exact tenant_scope policy; genui_admit holds column INSERT (fourteen: 0024 adds role, removed and the revocation columns of a revocation record), SELECT (nine) and UPDATE (the three 0024 revocation columns and removed); the application roles hold column SELECT (nine, never granted) and nothing at table level',
            tables=list(SHARING_TABLES))
     with pg.connect('postgres') as c:
@@ -606,7 +656,7 @@ def admission_checks(pg, passed, denied):
         previous=json.loads((MIGRATIONS/'catalog-v2.json').read_text())
         expected={(r[2],r[1],r[3],None) for r in previous['table_acl'] if r[2] in acl_roles}
         expected|={(r[3],r[1],r[4],r[2]) for r in previous['column_acl'] if r[3] in acl_roles}
-        expected|=ADMIT_GRANTS|ENTITLEMENT_READS|DEFINITION_WORK_GRANTS|SESSION_GRANTS|COMMAND_GRANTS|SLACK_GRANTS|AGENT_GRANTS|BOX_GRANTS|LABEL_GRANTS|CARD_GRANTS|LIVE_SHARING_GRANTS|KIND_GRANTS|ORGANIZATION_SHARE_READS
+        expected|=ADMIT_GRANTS|ENTITLEMENT_READS|DEFINITION_WORK_GRANTS|SESSION_GRANTS|COMMAND_GRANTS|SLACK_GRANTS|AGENT_GRANTS|BOX_GRANTS|LABEL_GRANTS|CARD_GRANTS|LIVE_SHARING_GRANTS|KIND_GRANTS|ORGANIZATION_SHARE_READS|USAGE_READS
         # 0025 (ADR-021) drops organization_permissions: the 0002 table-level SELECT of the application roles goes with it.
         expected={r for r in expected if r[1]!='organization_permissions'}
         assert actual==expected,{'unexpected':sorted(actual-expected,key=str),'missing':sorted(expected-actual,key=str)}
@@ -627,7 +677,7 @@ def admission_checks(pg, passed, denied):
         # Its IMMUTABLE declaration rests on a UTF-8 database (recheck N2).
         assert c.execute("SHOW server_encoding").fetchone()==('UTF8',)
         assert executes=={('lock_member_authority',r) for r in ('genui_workspace','genui_control','genui_data')}|{('lock_work_revision','genui_data')}|{
-            (name,'genui_workspace') for name in ADMIT_FUNCTIONS}|{('canonical_jsonb','genui_workspace')},executes
+            (name,'genui_workspace') for name in ADMIT_FUNCTIONS}|{('canonical_jsonb','genui_workspace')}|ADMIT_EXTRA_EXECUTE,executes
     passed('catalog (role, relation, privilege, column) grant set equals 0002 reads plus D7.1 genui_admit grants plus 0004 entitlement column reads plus 0005 definition/work/audit columns plus 0006 session columns plus 0007 command columns (D7.3); EXECUTE on the admit functions is genui_workspace only',
            admit_grant_count=len(ADMIT_GRANTS),definition_work_grant_count=len(DEFINITION_WORK_GRANTS),session_grant_count=len(SESSION_GRANTS),
            command_grant_count=len(COMMAND_GRANTS))
@@ -647,12 +697,13 @@ def admission_checks(pg, passed, denied):
           p.provolatile::text,p.proconfig,p.prosrc FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
           WHERE n.nspname='genui_private' AND pg_get_userbyid(p.proowner)='genui_admit' ORDER BY p.proname""").fetchall()
         assert {r[0]:(r[1],r[2]) for r in functions}==ADMIT_FUNCTIONS,functions
-        assert all(r[3:7]==(True,True,'v',['search_path=pg_catalog, pg_temp']) for r in functions),functions
+        # 0027: every definer is VOLATILE but the one read, `allowance`, which is STABLE.
+        assert all(r[3:7]==(True,True,'s' if r[0] in ADMIT_STABLE else 'v',['search_path=pg_catalog, pg_temp']) for r in functions),functions
         # A4: organizations.status is lock-enabling only; no body writes the organization.
         writes=[r[0] for r in functions if re.search(r'\b(update|insert\s+into|delete\s+from)\s+genui\.organizations\b',r[7],re.I)]
         assert writes==[] and all(re.search(r'genui\.organizations\s+o\s+where\s+o\.organization_id\s*=\s*p_org\s+for\s+share',r[7],re.I)
-                                  for r in functions if r[0] not in ('resolve_code','resolve_handle','expire_shared_identity')),writes
-    passed('genui_admit is NOLOGIN NOINHERIT with no memberships, only the operator SET grant, no CREATE; sixteen exact STRICT VOLATILE definers (six of D7.1, the 0008 share_work as 0024 replaced it, the 0011 register_box_source, the 0015 steward_card, the 0016 ensure_authoring_shell, the 0024 set_work_everyone and revoke_work_share, the three 0023 name and admin definers and the 0025 set_member_role) with fixed search_path and no organizations write',
+                                  for r in functions if r[0] not in ('resolve_code','resolve_handle','expire_shared_identity')+ADMIT_STABLE),writes
+    passed('genui_admit is NOLOGIN NOINHERIT with no memberships, only the operator SET grant, no CREATE; nineteen exact STRICT definers (six of D7.1, the 0008 share_work as 0024 replaced it, the 0011 register_box_source, the 0015 steward_card, the 0016 ensure_authoring_shell, the 0024 set_work_everyone and revoke_work_share, the three 0023 name and admin definers, the 0025 set_member_role and the three 0027 allowance and usage definers), all VOLATILE but the STABLE read `allowance`, with fixed search_path and no organizations write; 0027 relations are owner-held with FORCE RLS and tenant_scope, and only `allowance` names the allowance table',
            incoming=[list(r) for r in incoming])
 
     # --- RESTRICTIVE audit bindings: INSERT holders equal policy targets (D7.8) ---
@@ -799,7 +850,7 @@ def admission_checks(pg, passed, denied):
         if role!='genui_workspace':
             for name,(arguments,_) in ADMIT_FUNCTIONS.items():
                 # Non-NULL arguments: a STRICT call on NULL constants folds away before the EXECUTE check.
-                values=','.join("'%s'::%s"%(str(uuid.uuid4()) if kind=='uuid' else 'true' if kind=='boolean' else '1' if kind in ('bigint','integer') else '[]' if kind=='jsonb' else 'x',kind) for kind in (a.split()[1] for a in arguments.split(', ') if a))
+                values=','.join("'%s'::%s"%(str(uuid.uuid4()) if kind=='uuid' else 'true' if kind=='boolean' else '1' if kind in ('bigint','integer') else '[]' if kind=='jsonb' else '2026-12-03' if kind=='date' else 'x',kind) for kind in (a.split()[1] for a in arguments.split(', ') if a))
                 denied(role+' cannot execute '+name,role,'SELECT genui_private.%s(%s)'%(name,values))
 
     # --- resolve_code / resolve_handle before any scope ---

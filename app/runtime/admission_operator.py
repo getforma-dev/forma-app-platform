@@ -191,7 +191,32 @@ OPERATOR_KINDS = ("organization.provisioned", "handle.rotated", "code.issued", "
                   "membership.revoked", "entitlement.revoked", "permission.granted", "permission.revoked",
                   "creator_authority.revoked", "provider.invitation.created", "provider.invitation.reconciled",
                   "provider.invitation.revoked", "source_revision.registered", "work.seeded", "provider_tenant.bound",
-                  "app.seeded", "membership.role_changed", "entitlement.extended", "member.erased")
+                  "app.seeded", "membership.role_changed", "entitlement.extended", "member.erased", "allowance.set")
+# Plans and allowances as data (docs/planning/RELEASE-I-PLANS-AND-ALLOWANCES.md, migration 0027;
+# APP-222 part B, APP-231, APP-239): `allowance.set` arrives with 0027, as do
+# genui.organization_allowances and the resolver genui_private.allowance. Below that version
+# set-allowance, list-allowances and extend-entitlement --plan-length refuse allowance_unsupported
+# and write nothing.
+ALLOWANCE_SCHEMA_VERSION = 27
+ALLOWANCE_DOMAIN = b"forma:allowance-set:v1"
+# The closed key list (design D6: the table checks only a key's format). Per key: the least and the
+# greatest value set-allowance accepts, the compiled default when there is one (a number the
+# operator can print), else the service's deployment setting that holds the default (which the
+# operator cannot read and therefore never prints as a number). app/src/http/allowances.rs holds
+# the same list for the service; ALLOWANCE_KEYS and AllowanceKey are compared by a test.
+ALLOWANCE_KEYS = {
+    "ai_calls_per_member_per_day": (0, 100000, None, "GENUI_MODEL_DAILY_CALLS_PER_MEMBER"),
+    "ai_calls_per_day": (0, 1000000, None, "GENUI_MODEL_DAILY_CALLS"),
+    "mcp_calls_per_token_per_hour": (1, 100000, None, "GENUI_LIMIT_MCP_TOKEN_PER_HOUR"),
+    "mcp_calls_per_member_per_hour": (1, 100000, None, "GENUI_LIMIT_MCP_MEMBER_PER_HOUR"),
+    "agent_token_mints_per_member_per_hour": (1, 100000, None, "GENUI_LIMIT_AGENT_TOKEN_MINTS_PER_HOUR"),
+    "agent_tokens_per_member": (0, 100, 10, None),
+    "member_writes_per_hour": (1, 100000, 120, None),
+    "command_writes_per_hour": (1, 100000, 300, None),
+    "membership_days": (1, 400, 30, None),
+}
+# The two keys admit_model_call judges; for these the operator prints the deployment ceiling.
+AI_ALLOWANCE_KEYS = ("ai_calls_per_member_per_day", "ai_calls_per_day")
 # Membership lifecycle (CLASS-CONTINUATION-PLAN §2.2/§2.3, migration 0026; APP-229, APP-230): the two
 # operator kinds above arrive with 0026, as do the genui_owner definers extend_entitlement and
 # erase_member that do the database work. Below that version both commands refuse kind_refused and
@@ -240,6 +265,30 @@ ERASE_KEEPS = frozenset({("principals", "principal_id"), ("memberships", "princi
 # former resources: the audit chain (identifiers and hashes). The agent access log has no such column
 # (its ids are array columns); its labels are scrubbed and proven by erase_proofs.
 ERASE_RESOURCE_KEEPS = frozenset({"audit_events"})
+# 0027 (PR #163 recheck MINOR), restated here independently of the migration's own predicate: the
+# single-use codes nobody redeemed whose invitation went to an address that an invitation of a
+# single-use code the member (%(p)s) redeemed also went to. Read BEFORE the definer runs (it deletes
+# the invitation rows, the only link). PR #193 review MAJOR: such a code is cleared only once it has
+# ended (ERASE_SIBLING_ENDED); afterwards each ended one must carry no note and no invitation row,
+# and while any is live (ERASE_LIVE_SIBLING_CODES) the definer must refuse sibling_code_live.
+ERASE_SIBLINGS = """FROM genui.access_codes a WHERE a.organization_id=%(o)s AND a.max_redemptions=1
+       AND NOT EXISTS (SELECT 1 FROM genui.code_redemptions d WHERE d.organization_id=a.organization_id AND d.code_id=a.code_id)
+       AND EXISTS (SELECT 1 FROM genui.provider_invitations i WHERE i.organization_id=a.organization_id AND i.code_id=a.code_id
+           AND i.intended_email_digest IN (SELECT j.intended_email_digest FROM genui.provider_invitations j
+               JOIN genui.access_codes b ON b.organization_id=j.organization_id AND b.code_id=j.code_id
+               JOIN genui.code_redemptions d ON d.organization_id=j.organization_id AND d.code_id=j.code_id
+               WHERE j.organization_id=%(o)s AND b.max_redemptions=1 AND d.principal_id=%(p)s))"""
+# Ended, here and at the provider: not redeemable (revoked, or past expires_at), and no invitation
+# row of the code still open: every create failed or the code has a confirmed revoke (process_revoke
+# and reconcile confirm one per code), and no revoke is unconfirmed. An open row is the only record
+# through which `revoke` and `reconcile` can still reach the remote invitation.
+ERASE_SIBLING_ENDED = """(a.status<>'active' OR a.expires_at<=now())
+       AND NOT EXISTS (SELECT 1 FROM genui.provider_invitations i WHERE i.organization_id=a.organization_id AND i.code_id=a.code_id
+           AND (i.operation='revoke' AND i.state<>'confirmed'
+                OR i.operation='create' AND i.state<>'failed' AND NOT EXISTS (SELECT 1 FROM genui.provider_invitations r
+                    WHERE r.organization_id=a.organization_id AND r.code_id=a.code_id AND r.operation='revoke' AND r.state='confirmed')))"""
+ERASE_SIBLING_CODES = "SELECT a.code_id::text " + ERASE_SIBLINGS + " AND " + ERASE_SIBLING_ENDED + " ORDER BY 1"
+ERASE_LIVE_SIBLING_CODES = "SELECT a.code_id::text " + ERASE_SIBLINGS + " AND NOT (" + ERASE_SIBLING_ENDED + ") ORDER BY 1"
 # Someone else's stake in a saved work `w` the member (%(p)s) created, restated here independently of
 # migration 0026's own predicate: a record revision another principal created or updated, a
 # work_permissions row of another principal, or an unrevoked work_shares grant to a named other
@@ -302,6 +351,15 @@ SEED_EDITION = "impl-2026-10-28.1"
 
 # A refusal whose message is a fixed reason code, never a value (shared with provider_management).
 Refused = provider.Refused
+
+
+class RefusedWith(Refused):
+    """A refusal whose printed line also carries identifiers the operator acts on (never a name,
+    an address or a note): {"refused": reason, **extra}."""
+
+    def __init__(self, reason, **extra):
+        super().__init__(reason)
+        self.extra = extra
 
 
 def require(condition, reason="refused"):
@@ -472,10 +530,21 @@ def parser():
     # Membership lifecycle (0026; APP-229): one member's, or every active member's, entitlement
     # moved later (never earlier) to --until; one entitlement.extended event per changed member.
     q = sub.add_parser("extend-entitlement")
-    for arg in ("--organization", "--until"):
-        q.add_argument(arg, required=True)
+    q.add_argument("--organization", required=True)
+    # Exactly one of the two: a date, or (0027; APP-239) the organization's plan length from the
+    # database's now(): its `membership_days` allowance, else 30.
+    q.add_argument("--until")
+    q.add_argument("--plan-length", action="store_true")
     q.add_argument("--principal")
     q.add_argument("--all-active", action="store_true")
+    # Plans and allowances (0027; APP-222 part B): one organization's value for one allowance key,
+    # audited (`allowance.set`); --default removes the organization's row. list-allowances is read-only.
+    q = sub.add_parser("set-allowance")
+    for arg in ("--organization", "--key"):
+        q.add_argument(arg, required=True)
+    q.add_argument("--value")
+    q.add_argument("--default", action="store_true")
+    sub.add_parser("list-allowances").add_argument("--organization", required=True)
     # Membership lifecycle (0026; APP-230): deletion on request, for one already revoked member;
     # the principal id typed a second time, as the purge's --confirm.
     q = sub.add_parser("erase-member")
@@ -594,14 +663,28 @@ def validate(args):
         require(args.role in ROLES, "role_refused")
     if args.command == "extend-entitlement":
         require((args.principal is not None) != args.all_active, "target_refused")
-        require(isinstance(args.until, str) and UNTIL.fullmatch(args.until) is not None, "malformed_until")
-        try:
-            args.until_at = datetime.datetime.strptime(args.until, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
-        except ValueError:
-            raise Refused("malformed_until")
-        now = datetime.datetime.now(datetime.timezone.utc)
-        require(args.until_at > now, "until_in_past")
-        require(args.until_at <= now + datetime.timedelta(days=EXTEND_MAX_DAYS), "until_too_far")
+        # A date or the plan's length, never both and never neither (0027; APP-239).
+        require((args.until is not None) != args.plan_length, "until_refused")
+        args.until_at = None
+        if not args.plan_length:
+            require(isinstance(args.until, str) and UNTIL.fullmatch(args.until) is not None, "malformed_until")
+            try:
+                args.until_at = datetime.datetime.strptime(args.until, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+            except ValueError:
+                raise Refused("malformed_until")
+            now = datetime.datetime.now(datetime.timezone.utc)
+            require(args.until_at > now, "until_in_past")
+            require(args.until_at <= now + datetime.timedelta(days=EXTEND_MAX_DAYS), "until_too_far")
+    if args.command == "set-allowance":
+        # Both refusals come before any connection (design section 7).
+        require(args.key in ALLOWANCE_KEYS, "key_refused")
+        require((args.value is not None) != args.default, "value_refused")
+        args.allowance = None
+        if not args.default:
+            low, high = ALLOWANCE_KEYS[args.key][:2]
+            require(isinstance(args.value, str) and re.fullmatch(r"0|[1-9][0-9]{0,15}", args.value) is not None, "value_refused")
+            args.allowance = int(args.value)
+            require(low <= args.allowance <= high, "value_refused")
     if args.command == "erase-member":
         require(args.confirm == args.principal, "confirm_mismatch")
     if args.command == "extend":
@@ -1176,6 +1259,9 @@ STATS_TABLES = ("principals", "memberships", "member_consents", "entitlements", 
                 "code_redemptions", "provider_invitations", "spaces", "apps", "app_permissions", "definition_revisions",
                 "publications", "saved_work", "work_permissions", "work_shares", "live_work_shares", "sources",
                 "source_permissions", "boxes", "box_files", "internal_records", "member_cards", "sessions")
+# 0027's three tenant tables, counted from schema 27 only (stats also runs below it: the restore
+# drill's diff must cover the allowance rows and the usage ledger, design section 9 step 6).
+STATS_TABLES_27 = ("organization_allowances", "model_usage_org_daily", "model_usage_daily")
 
 
 # The end-of-trial purge keeps exactly these: the organization row (suspended), its provider binding,
@@ -1342,7 +1428,7 @@ def stats(c, args):
     lock_organization(c, org, lock=False)
     version = schema_version(c)
     counts = {}
-    for table in STATS_TABLES:
+    for table in STATS_TABLES + (STATS_TABLES_27 if version >= ALLOWANCE_SCHEMA_VERSION else ()):
         counts[table] = c.execute("SELECT count(*) FROM genui." + table + " WHERE organization_id=%s", (org,)).fetchone()[0]
     heads = c.execute("SELECT writer_role,chain_sequence FROM genui.audit_heads WHERE organization_id=%s ORDER BY writer_role", (org,)).fetchall()
     events = c.execute("SELECT count(*) FROM genui.audit_events WHERE organization_id=%s", (org,)).fetchone()[0]
@@ -1522,11 +1608,27 @@ def extend_entitlement(c, args):
     `no_active_entitlement` for one named member, `until_refused` by the database clock) roll the
     whole run back; with --all-active, every active membership in principal order in one transaction,
     a member without an active entitlement reported `changed: false`.
+
+    --plan-length (0027; APP-239) instead of --until: the target is the database's now() plus the
+    organization's `membership_days` allowance (through genui_private.allowance, the one resolver),
+    else ALLOWANCE_KEYS' default of 30 days; the same never-lowering definer and the same events.
+    It refuses `allowance_unsupported` below schema 27 and `allowance_out_of_range` when the stored
+    value is outside the key's range (only something other than set-allowance could have written it).
     """
     org = args.organization
     begin(c, org)
-    require(schema_version(c) >= LIFECYCLE_SCHEMA_VERSION, "kind_refused")
+    version = schema_version(c)
+    require(version >= LIFECYCLE_SCHEMA_VERSION, "kind_refused")
     lock_organization(c, org, active=True)
+    plan_days = None
+    if args.plan_length:
+        require(version >= ALLOWANCE_SCHEMA_VERSION, "allowance_unsupported")
+        low, high, default, _ = ALLOWANCE_KEYS["membership_days"]
+        stored = c.execute("SELECT genui_private.allowance(%s,'membership_days')", (org,)).fetchone()[0]
+        plan_days = default if stored is None else stored
+        require(low <= plan_days <= high, "allowance_out_of_range")
+        args.until_at = c.execute("SELECT date_trunc('second',now()+make_interval(days => %s))", (plan_days,)).fetchone()[0]
+        args.until = timestamp(args.until_at)
     if args.all_active:
         targets = [r[0] for r in c.execute("SELECT principal_id::text FROM genui.memberships WHERE organization_id=%s AND status='active' ORDER BY principal_id",
                                            (org,)).fetchall()]
@@ -1546,8 +1648,114 @@ def extend_entitlement(c, args):
         members.append({"principal_id": principal, "changed": bool(did), "expires_at": None if expires is None else timestamp(expires),
                         "expires_before": None if before is None else timestamp(before)})
     c.commit()
-    return {"organization_id": org, "until": args.until, "members": len(members), "changed": changed, "unchanged": len(members) - changed,
-            "entries": members}
+    result = {"organization_id": org, "until": args.until, "members": len(members), "changed": changed, "unchanged": len(members) - changed,
+              "entries": members}
+    if plan_days is not None:
+        result["plan_length_days"] = plan_days
+    return result
+
+
+def deployment_ceiling(c):
+    """The limit the service passed on the newest day's latest admission (design D3), with its day, or
+    None before the first model call at schema 27. The operator cannot read the service's settings;
+    this row is where it learns the ceiling. Read as the table's owner; never an authority."""
+    row = c.execute("SELECT day::text,ceiling FROM genui_private.model_usage_deployment_daily ORDER BY day DESC LIMIT 1").fetchone()
+    return None if row is None else {"day": row[0], "ceiling": row[1]}
+
+
+# set-allowance's per-organization, per-key transaction advisory lock (the text is hashed by
+# hashtextextended; 'forma:owner-change:' is 0025's, so the prefix keeps the two apart).
+ALLOWANCE_LOCK = "forma:allowance:"
+
+
+def allowance_digest(key, before, after):
+    """sha256(domain 0x00 key 0x00 before 0x00 after); a missing row is the word `default`."""
+    word = lambda value: b"default" if value is None else str(value).encode()
+    return "sha256:" + hashlib.sha256(ALLOWANCE_DOMAIN + b"\x00" + key.encode() + b"\x00" + word(before) + b"\x00" + word(after)).hexdigest()
+
+
+def set_allowance(c, args):
+    """Plans and allowances (0027; APP-222 part B): one organization's value for one allowance key.
+
+    The organization (active) FOR SHARE, a transaction advisory lock on the organization and key
+    (ALLOWANCE_LOCK; PR #193 review MINOR: the row lock alone holds nothing while no row exists, so
+    two runs for a new key both read `default`), the organization's row for the key FOR UPDATE, then the
+    upsert (or, for --default, the delete), one `allowance.set` event on the operator chain whose
+    digest is recomputable from the key and the values before and after (allowance_digest), and the
+    row's set_event_id naming that event, all in one transaction. The same value again, or --default
+    with no row, commits nothing and writes no event (`changed: false`). `key_refused` and
+    `value_refused` come before any connection; `allowance_unsupported` below schema 27.
+
+    The AI limits read the row inside admit_model_call and change at once; the hourly windows follow
+    within 60 seconds (the service's reload). For the two AI keys the result names the deployment
+    ceiling, and warns when ai_calls_per_day is set above it: such a value has no effect, because
+    the ceiling changes only with a release. The warning does not refuse (a later release may raise it).
+    """
+    org, key, after = args.organization, args.key, args.allowance
+    begin(c, org)
+    require(schema_version(c) >= ALLOWANCE_SCHEMA_VERSION, "allowance_unsupported")
+    lock_organization(c, org, active=True)
+    # Before `before` is read: the second of two concurrent runs waits here and then reads the
+    # first's committed row (READ COMMITTED takes a new snapshot per statement), so its event's
+    # `before` is right and the same value again writes no event.
+    c.execute("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(%s,0))", (ALLOWANCE_LOCK + org + ":" + key,))
+    row = c.execute("SELECT value FROM genui.organization_allowances WHERE organization_id=%s AND key=%s FOR UPDATE", (org, key)).fetchone()
+    before = None if row is None else row[0]
+    result = {"organization_id": org, "key": key, "value": after, "value_before": before, "changed": before != after, "audit_event": None}
+    if key in AI_ALLOWANCE_KEYS:
+        ceiling = deployment_ceiling(c)
+        result["deployment_ceiling"] = "not yet recorded" if ceiling is None else ceiling
+        if key == "ai_calls_per_day" and ceiling is not None and after is not None and after > ceiling["ceiling"]:
+            result["warning"] = ("ai_calls_per_day %d is above the deployment ceiling %d and will have no effect; "
+                                 "the ceiling changes only with a release." % (after, ceiling["ceiling"]))
+    if before == after:
+        c.commit()
+        return result
+    event = append(c, org, "allowance.set", outcome=allowance_digest(key, before, after))
+    if after is None:
+        c.execute("DELETE FROM genui.organization_allowances WHERE organization_id=%s AND key=%s", (org, key))
+    else:
+        c.execute("""INSERT INTO genui.organization_allowances(organization_id,key,value,set_event_id,set_at) VALUES (%s,%s,%s,%s,now())
+                     ON CONFLICT (organization_id,key) DO UPDATE SET value=EXCLUDED.value,set_event_id=EXCLUDED.set_event_id,set_at=EXCLUDED.set_at""",
+                  (org, key, after, event))
+    c.commit()
+    result["audit_event"] = event
+    return result
+
+
+def list_allowances(c, args):
+    """Read-only: every allowance key of the closed list for one organization, through
+    genui_private.allowance (the one resolver). For each key: the organization's value when it has
+    one (`source: organization`); else the compiled default as a number (`source: default`); else,
+    for the five keys whose default is a GENUI_* setting of the service, the words
+    `deployment setting` and the setting's name, never a number the operator cannot know. Also the
+    deployment ceiling as set-allowance prints it, any stored key outside the closed list (readers
+    ignore it), and whether every row's set_event_id is an `allowance.set` event of this
+    organization's operator chain (the set check of design 4.1)."""
+    org = args.organization
+    begin(c, org)
+    require(schema_version(c) >= ALLOWANCE_SCHEMA_VERSION, "allowance_unsupported")
+    lock_organization(c, org, lock=False)
+    entries = []
+    for key, (low, high, default, setting) in ALLOWANCE_KEYS.items():
+        stored = c.execute("SELECT genui_private.allowance(%s,%s)", (org, key)).fetchone()[0]
+        entry = {"key": key, "minimum": low, "maximum": high}
+        if stored is not None:
+            entry.update(value=stored, source="organization", in_range=low <= stored <= high)
+        elif default is not None:
+            entry.update(value=default, source="default")
+        else:
+            entry.update(value=None, source="deployment setting", setting=setting)
+        entries.append(entry)
+    rows = c.execute("SELECT key,set_event_id::text FROM genui.organization_allowances WHERE organization_id=%s ORDER BY key", (org,)).fetchall()
+    known = {r[0] for r in c.execute("""SELECT event_id::text FROM genui.audit_events WHERE organization_id=%s AND writer_role='operator'
+                                        AND kind='allowance.set'""", (org,)).fetchall()}
+    ceiling = deployment_ceiling(c)
+    c.commit()
+    return {"organization_id": org, "allowances": entries, "organization_rows": len(rows),
+            "unknown_keys": [key for key, _ in rows if key not in ALLOWANCE_KEYS],
+            "set_events_known": all(event in known for _, event in rows),
+            "deployment_ceiling": "not yet recorded" if ceiling is None else ceiling}
 
 
 def principal_columns(c):
@@ -1573,7 +1781,7 @@ def columned_tables(c, column):
     return tables
 
 
-def erase_proofs(c, org, principal, report):
+def erase_proofs(c, org, principal, report, siblings=(), lifecycle_27=False, live=()):
     """After the definer: no row of any genui table still names the member's former apps, folders,
     sources or removed works (pg_catalog, minus the audit chain), no key column names the member
     outside ERASE_KEEPS, no active entitlement, no name, no role, a tombstoned subject, no pending
@@ -1638,9 +1846,30 @@ def erase_proofs(c, org, principal, report):
           ON a.organization_id=i.organization_id AND a.code_id=i.code_id WHERE i.organization_id=%s AND a.max_redemptions=1
           AND EXISTS (SELECT 1 FROM genui.code_redemptions d WHERE d.organization_id=a.organization_id AND d.code_id=a.code_id AND d.principal_id=%s)""",
                             (org, principal)).fetchone()[0]
+    # 0027 (PR #163 recheck MINORs), judged only where the restated definer exists. (1) No card or
+    # pinned answer of ANYONE still cites one of the member's former apps or a work that went (the
+    # arrays read_apps and read_works, which the scalar walk above never sees), and none still names
+    # in its spec a file that went (a file answer keeps its file_source only there). (2) No
+    # single-use code issued for the same person that nobody redeemed (read before the definer,
+    # ERASE_SIBLING_CODES) still carries its note or an invitation row, and the definer's own list
+    # of codes covers every one of them. (3) PR #193 review MAJOR: no such code was live when the
+    # definer ran (ERASE_LIVE_SIBLING_CODES, read before it), since a live one must refuse
+    # sibling_code_live with nothing written; an erasure past one is incomplete.
+    cards = stale_codes = 0
+    if lifecycle_27:
+        files, codes = report.get("file_ids"), report.get("code_ids")
+        require(all(isinstance(ids, list) and all(isinstance(i, str) and UUID.fullmatch(i) for i in ids) for ids in (files, codes))
+                and set(siblings) <= set(codes), "erase_report_refused")
+        cards = c.execute("""SELECT count(*) FROM genui.member_cards k WHERE k.organization_id=%s AND (k.read_apps && %s::uuid[] OR k.read_works && %s::uuid[]
+              OR EXISTS (SELECT 1 FROM unnest(%s::uuid[]) f WHERE position(convert_to(f::text,'UTF8') IN k.spec)>0))""",
+                          (org, report.get("app_ids") or [], gone, files)).fetchone()[0]
+        stale_codes = c.execute("""SELECT count(*) FROM genui.access_codes a WHERE a.organization_id=%s AND a.code_id=ANY(%s::uuid[])
+              AND (a.note IS NOT NULL OR EXISTS (SELECT 1 FROM genui.provider_invitations i WHERE i.organization_id=a.organization_id AND i.code_id=a.code_id))""",
+                                (org, list(siblings))).fetchone()[0]
     require(member is not None and member[0] == "revoked" and member[1] is None and member[2] == "member" and member[3] == "erased:" + principal
             and all(count == 0 for count in member[4:]) and not remaining
-            and own_unstaked == 0 and own_left == kept_works and stray_shares == 0 and titled == 0 and invitations == 0, "erase_incomplete")
+            and own_unstaked == 0 and own_left == kept_works and stray_shares == 0 and titled == 0 and invitations == 0
+            and cards == 0 and stale_codes == 0 and not live, "erase_incomplete")
 
 
 def erase_member(c, args):
@@ -1655,7 +1884,9 @@ def erase_member(c, args):
     access log is not scrubbed, or if anyone's row over what went still carries a title;
     the five audit chains must not have moved (erase_audit_changed); a result naming more than
     ERASE_OBJECTS_MAX objects refuses erase_too_many_objects, before the commit, so nothing is
-    deleted; then one `member.erased` event on the operator chain (actor the member, outcome the
+    deleted; a single-use code issued for the same address that nobody redeemed and that is still
+    live (redeemable, or an invitation of it not settled) refuses sibling_code_live with its
+    `code_ids` and nothing written (0027; PR #193 review MAJOR); then one `member.erased` event on the operator chain (actor the member, outcome the
     digest of the principal id under ERASE_DOMAIN). A repeat finds nothing to do and writes no
     event (`changed: false`). The S3 objects of the deleted files and sources are the caller's
     (ops/promotion/admission.py erase-member): the report names every key, and that sweep can be
@@ -1663,7 +1894,8 @@ def erase_member(c, args):
     """
     org, principal = args.organization, args.principal
     begin(c, org)
-    require(schema_version(c) >= LIFECYCLE_SCHEMA_VERSION, "kind_refused")
+    version = schema_version(c)
+    require(version >= LIFECYCLE_SCHEMA_VERSION, "kind_refused")
     # The walk is one statement (the definer) under connect()'s 5-second statement timeout, which a
     # member with thousands of entries would outrun: this transaction alone gets ERASE_STATEMENT_TIMEOUT.
     # Bounded, so a runaway statement still ends; the 3-second lock timeout stays, so a row another
@@ -1672,12 +1904,24 @@ def erase_member(c, args):
     lock_organization(c, org)
     events = c.execute("SELECT count(*) FROM genui.audit_events WHERE organization_id=%s", (org,)).fetchone()[0]
     heads = c.execute("SELECT writer_role,chain_sequence,head_hash FROM genui.audit_heads WHERE organization_id=%s ORDER BY 1", (org,)).fetchall()
+    # Before the definer: the unredeemed codes issued for the same person (0027), by the operator's own
+    # statement; the definer deletes the invitation rows that are the only link to them.
+    lifecycle_27 = version >= ALLOWANCE_SCHEMA_VERSION
+    siblings = [r[0] for r in c.execute(ERASE_SIBLING_CODES, {"o": org, "p": principal}).fetchall()] if lifecycle_27 else []
+    live = [r[0] for r in c.execute(ERASE_LIVE_SIBLING_CODES, {"o": org, "p": principal}).fetchall()] if lifecycle_27 else []
     row = c.execute("SELECT outcome,changed,report FROM genui_private.erase_member(%s,%s)", (org, principal)).fetchone()
     require(row is not None, "scope_refused")
     outcome, changed, report = row
+    if outcome == "sibling_code_live":
+        # Nothing was written (the definer refuses before its first write). The refusal names the
+        # codes, which the definer and this file judged live alike, for the runbook to revoke and
+        # reconcile before the erasure is run again.
+        codes = report.get("code_ids") if isinstance(report, dict) else None
+        require(isinstance(codes, list) and sorted(codes) == live, "erase_report_refused")
+        raise RefusedWith("sibling_code_live", code_ids=live)
     require(outcome in ("erased", "unchanged"), outcome)
     require(isinstance(report, dict) and isinstance(report.get("deleted"), dict), "erase_report_refused")
-    erase_proofs(c, org, principal, report)
+    erase_proofs(c, org, principal, report, siblings, lifecycle_27, live)
     keys, revisions = report.get("object_keys"), report.get("source_revisions")
     require(isinstance(keys, list) and isinstance(revisions, list), "erase_report_refused")
     # Before the commit: the caller sweeps at most this many, and a committed erasure it then
@@ -1703,8 +1947,12 @@ def erase_member(c, args):
             "agent_tokens_revoked": report.get("agent_tokens_revoked"), "agent_tokens_kept": report.get("agent_tokens_kept"),
             "agent_log_scrubbed": report.get("agent_log_scrubbed"), "code_notes_cleared": report.get("code_notes_cleared"),
             "entitlements_revoked": report.get("entitlements_revoked"), "provider_subject": report.get("provider_subject"),
+            "unredeemed_codes_cleared": siblings,
             "kept": ["principals (provider_subject erased:<id>)", "memberships (revoked, no name, role member)", "member_consents", "code_redemptions",
-                     "access_codes (a single-use code's note cleared; a multi-use code's note names a group and stays)",
+                     "access_codes (a single-use code's note cleared, also on an ended code issued for the same address that nobody redeemed; "
+                     "a multi-use code's note names a group and stays; a code issued with no invitation, or to another address, "
+                     "is not linked to the member and is the runbook's by-hand step)",
+                     "model_usage_org_daily (the organization's day totals; the member's own usage rows are deleted)",
                      "code_reservations (subject erased)", "entitlements (revoked)", "audit_events",
                      "agent_access_log (scrubbed: ids, tool, outcome, codes, times and hashes; no label, no title; "
                      "another member's row over what went keeps that member's own token label and loses the title)",
@@ -2801,6 +3049,7 @@ def retire_handle(c, args):
 COMMANDS = {"provision": provision, "bind-provider-tenant": bind_provider_tenant, "backfill": backfill, "issue": issue, "list": list_codes, "revoke": revoke,
             "extend": extend, "revoke-entitlement": revoke_entitlement, "revoke-membership": revoke_membership, "set-role": set_role, "verify": verify,
             "extend-entitlement": extend_entitlement, "erase-member": erase_member,
+            "set-allowance": set_allowance, "list-allowances": list_allowances,
             "reconcile": reconcile, "grant-permission": grant_permission, "revoke-permission": revoke_permission,
             "create-app": create_app, "revoke-creator-authority": revoke_creator_authority,
             "issue-handle": issue_handle, "rotate-handle": rotate_handle, "retire-handle": retire_handle,
@@ -2853,7 +3102,7 @@ def main(argv=None):
             finally:
                 _close(connection)
     except Refused as refusal:
-        print(json.dumps({"refused": str(refusal)}), file=sys.stderr)
+        print(json.dumps(dict(getattr(refusal, "extra", {}), refused=str(refusal))), file=sys.stderr)
         return 1
     except Exception:
         print(json.dumps({"refused": "admission_operator_refused"}), file=sys.stderr)

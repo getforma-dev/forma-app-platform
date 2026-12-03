@@ -942,7 +942,7 @@ async fn campaign() {
     static DAILY: crate::composer::model::DailyCap = crate::composer::model::DailyCap::new(1);
     let (endpoint, calls) = messages_stub(router_reply("none", "low", "")).await;
     let client =
-        crate::composer::model::Anthropic::new("sk-ant-synthetic-not-a-real-key", &endpoint)
+        crate::composer::model::Anthropic::test("sk-ant-synthetic-not-a-real-key", &endpoint)
             .unwrap()
             .with_daily_cap(&DAILY);
     let capped = Composer::new(
@@ -996,7 +996,7 @@ async fn campaign() {
     static SPENT: crate::composer::model::DailyCap = crate::composer::model::DailyCap::new(0);
     let spent = Composer::new(
         Some(Arc::new(
-            crate::composer::model::Anthropic::new("sk-ant-synthetic-not-a-real-key", &endpoint)
+            crate::composer::model::Anthropic::test("sk-ant-synthetic-not-a-real-key", &endpoint)
                 .unwrap()
                 .with_daily_cap(&SPENT),
         ) as Arc<dyn Model>),
@@ -1954,7 +1954,7 @@ async fn participation_phase(
         .collect();
     let (endpoint, bodies) = messages_script(replies).await;
     let client =
-        crate::composer::model::Anthropic::new("sk-ant-synthetic-not-a-real-key", &endpoint)
+        crate::composer::model::Anthropic::test("sk-ant-synthetic-not-a-real-key", &endpoint)
             .unwrap()
             .with_daily_cap(&CALLS);
     let composer = Composer::new(

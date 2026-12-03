@@ -195,6 +195,11 @@ fn sha(value: &[u8]) -> String {
             .collect::<String>()
     )
 }
+/// The outcome digest of a live share's audit event at `version`
+/// (`share.updated`, `share.revoked`): one construction for every writer.
+pub(super) fn live_share_outcome(share: &str, version: i64) -> String {
+    sha(format!("forma:live-share:v1\0{share}\0{version}").as_bytes())
+}
 async fn audit_member(
     tx: &Transaction<'_>,
     request: &TrustedRequest,
@@ -204,7 +209,7 @@ async fn audit_member(
     share: &str,
     version: i64,
 ) -> Result<()> {
-    let outcome = sha(format!("forma:live-share:v1\0{share}\0{version}").as_bytes());
+    let outcome = live_share_outcome(share, version);
     append(
         tx,
         Chain::Workspace,

@@ -1712,7 +1712,7 @@ async fn campaign() {
         work: work.clone(),
         composer: composer::Composer::new(
             Some(Arc::new(
-                crate::composer::model::Anthropic::new(
+                crate::composer::model::Anthropic::test(
                     "sk-ant-synthetic-box-campaign-key",
                     &endpoint,
                 )

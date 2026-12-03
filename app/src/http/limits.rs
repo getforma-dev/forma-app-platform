@@ -199,6 +199,10 @@ struct Log {
 pub struct Limiter {
     events: Mutex<HashMap<String, Log>>,
     deployment: Deployment,
+    /// Release I: each organization's own allowance rows (the process's map,
+    /// reloaded every 60 seconds). An organization with no row, and every
+    /// limiter over an empty map, behaves exactly as before.
+    allowances: std::sync::Arc<super::allowances::Allowances>,
 }
 /// A limiter with the process's installed [`Deployment`] (else the defaults).
 impl Default for Limiter {
@@ -210,9 +214,41 @@ impl Limiter {
     /// A limiter whose deployment windows are `deployment`'s (tests set
     /// lowered values here).
     pub fn with_deployment(deployment: Deployment) -> Self {
+        Self::with_allowances(deployment, super::allowances::process())
+    }
+    /// A limiter over its own allowance map (tests).
+    pub fn with_allowances(
+        deployment: Deployment,
+        allowances: std::sync::Arc<super::allowances::Allowances>,
+    ) -> Self {
         Self {
             events: Mutex::default(),
             deployment,
+            allowances,
+        }
+    }
+    /// The organization's own value for `key`, when it has a row in range.
+    pub fn allowance(
+        &self,
+        organization: &str,
+        key: super::allowances::AllowanceKey,
+    ) -> Option<i64> {
+        self.allowances.get(organization, key)
+    }
+    /// The hourly window for `key`: the organization's value, else `fallback`
+    /// (the constant, or the deployment's setting).
+    pub fn hourly(
+        &self,
+        organization: &str,
+        key: super::allowances::AllowanceKey,
+        fallback: &[Window],
+    ) -> Vec<Window> {
+        match self
+            .allowance(organization, key)
+            .and_then(|limit| usize::try_from(limit).ok())
+        {
+            Some(limit) => vec![per(limit, 3600)],
+            None => fallback.to_vec(),
         }
     }
     /// The deployment windows this limiter applies.
@@ -226,15 +262,22 @@ impl Limiter {
     }
     /// One row-creating or row-changing request of a member (`MEMBER_WRITES`).
     pub fn admit_member_write(&self, organization: &str, principal: &str) -> Result<(), u64> {
-        self.admit(&[(&format!("writes:{organization}:{principal}"), MEMBER_WRITES)])
+        let window = self.hourly(
+            organization,
+            super::allowances::AllowanceKey::MemberWritesPerHour,
+            MEMBER_WRITES,
+        );
+        self.admit(&[(&format!("writes:{organization}:{principal}"), &window)])
     }
 
     /// One audited command of a member (`COMMAND_WRITES`).
     pub fn admit_command_write(&self, organization: &str, principal: &str) -> Result<(), u64> {
-        self.admit(&[(
-            &format!("commands:{organization}:{principal}"),
+        let window = self.hourly(
+            organization,
+            super::allowances::AllowanceKey::CommandWritesPerHour,
             COMMAND_WRITES,
-        )])
+        );
+        self.admit(&[(&format!("commands:{organization}:{principal}"), &window)])
     }
     /// `admit`, naming which key and window refused.
     pub fn admit_blocked(&self, checks: &[(&str, &[Window])]) -> Result<(), Blocked> {
@@ -611,6 +654,90 @@ mod tests {
         assert_eq!(
             resend.events.lock().unwrap()["acct"].keep,
             Duration::from_secs(86_400)
+        );
+    }
+
+    /// Release I (design section 5.3): the hourly windows take their limit
+    /// from the organization's allowance. A lowered value refuses sooner; an
+    /// empty map equals today's numbers; another organization keeps its
+    /// default; the guest window (the fixed name `shared`) keeps the constant.
+    #[test]
+    fn an_organizations_allowance_sets_its_hourly_windows() {
+        use super::super::allowances::{AllowanceKey, Allowances};
+        const ORG: &str = "00000000-0000-4000-8000-0000000000a1";
+        const OTHER: &str = "00000000-0000-4000-8000-0000000000a2";
+        let map = std::sync::Arc::new(Allowances::default());
+        let limits = Limiter::with_allowances(Deployment::DEFAULT, map.clone());
+        // An empty map: exactly the constants and the deployment's settings.
+        assert_eq!(
+            limits.hourly(ORG, AllowanceKey::MemberWritesPerHour, MEMBER_WRITES),
+            MEMBER_WRITES
+        );
+        assert_eq!(
+            limits.hourly(ORG, AllowanceKey::CommandWritesPerHour, COMMAND_WRITES),
+            COMMAND_WRITES
+        );
+        assert_eq!(
+            limits.hourly(
+                ORG,
+                AllowanceKey::McpCallsPerMemberPerHour,
+                limits.deployment().mcp_member()
+            ),
+            Deployment::DEFAULT.mcp_member()
+        );
+        assert_eq!(
+            limits.allowance(ORG, AllowanceKey::AgentTokensPerMember),
+            None
+        );
+        let rows = |pairs: &[(&str, i64)]| -> Vec<(String, Option<i64>)> {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), Some(*v)))
+                .collect()
+        };
+        map.replace(
+            ORG,
+            &rows(&[
+                ("member_writes_per_hour", 2),
+                ("command_writes_per_hour", 3),
+                ("mcp_calls_per_member_per_hour", 1),
+                ("agent_tokens_per_member", 4),
+            ]),
+        );
+        // A lowered value refuses sooner, for this organization only.
+        assert!(limits.admit_member_write(ORG, "m").is_ok());
+        assert!(limits.admit_member_write(ORG, "m").is_ok());
+        assert!(limits.admit_member_write(ORG, "m").is_err());
+        for _ in 0..3 {
+            assert!(limits.admit_command_write(ORG, "m").is_ok());
+        }
+        assert!(limits.admit_command_write(ORG, "m").is_err());
+        for _ in 0..MEMBER_WRITES[0].limit {
+            assert!(limits.admit_member_write(OTHER, "m").is_ok());
+        }
+        assert!(limits.admit_member_write(OTHER, "m").is_err());
+        let mcp = limits.hourly(
+            ORG,
+            AllowanceKey::McpCallsPerMemberPerHour,
+            limits.deployment().mcp_member(),
+        );
+        assert_eq!(mcp, [per(1, 3600)]);
+        assert!(limits.admit(&[("mcp-member:a1:m", &mcp)]).is_ok());
+        assert!(limits.admit(&[("mcp-member:a1:m", &mcp)]).is_err());
+        assert_eq!(
+            limits.allowance(ORG, AllowanceKey::AgentTokensPerMember),
+            Some(4)
+        );
+        // The guest write window is keyed by the fixed name `shared`, never an organization.
+        assert_eq!(
+            limits.hourly("shared", AllowanceKey::MemberWritesPerHour, MEMBER_WRITES),
+            MEMBER_WRITES
+        );
+        // A reload that finds no row restores the default at the next request.
+        map.replace(ORG, &[]);
+        assert_eq!(
+            limits.hourly(ORG, AllowanceKey::MemberWritesPerHour, MEMBER_WRITES),
+            MEMBER_WRITES
         );
     }
 }

@@ -49,6 +49,7 @@ app/src/http/**
 # APP-217: the themed error page layer.
 !app/src/http/errors.rs
 !app/src/http/limits.rs
+!app/src/http/allowances.rs
 !app/src/http/mod.rs
 !app/src/http/proxy.rs
 !app/src/auth_qualification.rs
@@ -127,6 +128,7 @@ app/src/composer/**
 !app/src/composer/lineage.rs
 !app/src/composer/matcher.rs
 !app/src/composer/model.rs
+!app/src/composer/ledger.rs
 !app/src/composer/plan.rs
 !app/src/composer/prompt.rs
 !app/src/composer/routes.rs
@@ -624,6 +626,7 @@ app/admin/src/record-components/**
 !app/migrations/catalog-v24.json
 !app/src/auth/notice.rs
 !app/src/storage/org_admin.rs
+!app/src/storage/usage.rs
 !app/runtime/box_record_import.py
 !app/src/actions/assistant.rs
 !app/src/actions/record_search.rs
@@ -634,3 +637,5 @@ app/admin/src/record-components/**
 !app/migrations/catalog-v25.json
 !app/migrations/0026_member_lifecycle.sql
 !app/migrations/catalog-v26.json
+!app/migrations/0027_plans_and_allowances.sql
+!app/migrations/catalog-v27.json

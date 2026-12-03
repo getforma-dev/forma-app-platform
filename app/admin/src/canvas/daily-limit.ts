@@ -12,7 +12,24 @@ const object = (value: unknown): value is Record<string, unknown> => typeof valu
 export function isDailyLimit(body: unknown): boolean {
   return object(body) && body.code === DAILY_LIMIT_CODE;
 }
-/** The daily-limit sentence for a problem body: the member's own when the server scoped it to them, else the workspace's. */
+/**
+ * Release I (design section 6): the member's sentence with the number of
+ * calls their allowance holds, as `composer::model::member_daily_limit_text`
+ * writes it. The number counts model calls, so the words say "calls".
+ */
+export function memberDailyLimitMessage(allowance: number): string {
+  return `You've used today's AI allowance (${allowance} ${allowance === 1 ? 'call' : 'calls'}). Building apps and Ask resume for you at 00:00 UTC; your apps and entries keep working.`;
+}
+/**
+ * The daily-limit sentence for a problem body: the member's own when the
+ * server scoped it to them (with the body's `allowance` when it carries a
+ * whole number, release I), else the workspace's. A body without
+ * `allowance` (a page open across the release) reads as before.
+ */
 export function dailyLimitMessage(body: unknown): string {
-  return object(body) && body.scope === 'member' ? MEMBER_DAILY_LIMIT_MESSAGE : DAILY_LIMIT_MESSAGE;
+  if (!object(body) || body.scope !== 'member') return DAILY_LIMIT_MESSAGE;
+  const allowance = body.allowance;
+  return typeof allowance === 'number' && Number.isSafeInteger(allowance) && allowance >= 0
+    ? memberDailyLimitMessage(allowance)
+    : MEMBER_DAILY_LIMIT_MESSAGE;
 }

@@ -962,7 +962,7 @@ mod tests {
                     .map(|k| k.trim().trim_matches('"').to_owned())
             })
             .expect("an ANTHROPIC_API_KEY line");
-        let client = Anthropic::new(&key, DEFAULT_ENDPOINT).expect("a usable key");
+        let client = Anthropic::test(&key, DEFAULT_ENDPOINT).expect("a usable key");
         drop(text);
         let parser = super::super::Parser::new(
             Some(Arc::new(client) as Arc<dyn Model>),

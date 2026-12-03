@@ -135,6 +135,18 @@ async fn main() {
         names_loaded = load_display_names(stores).await;
     }
     let name_stores = stores.clone();
+    // Release I (design sections 5.2, 5.3): every model client counts against
+    // the durable ledger (migration 0027's `genui_admit` definers), installed
+    // before any client is built; without stores no client is built at all.
+    // The organizations' allowance rows are loaded once here, before the
+    // process can report ready (`/health/ready` also needs one full load),
+    // and reloaded every 60 seconds by the sweep task below.
+    if let Some(stores) = &stores {
+        genui::composer::model::install_ledger(Arc::new(
+            genui::composer::ledger::StoreLedger::new(stores.clone()),
+        ));
+        genui::http::allowances::load(stores).await;
+    }
     // ADR-006 provider routing; absent: sign-in fails neutrally and every
     // protected route stays the uniform 404.
     let auth_config = match std::env::var(auth::CONFIG_ENV) {
@@ -394,6 +406,9 @@ async fn main() {
         loop {
             interval.tick().await;
             sweeper.sweep().await;
+            if let Some(stores) = &name_stores {
+                genui::http::allowances::load(stores).await;
+            }
             if !names_loaded {
                 if let Some(stores) = &name_stores {
                     names_loaded = load_display_names(stores).await;
@@ -441,7 +456,9 @@ fn site(state: Arc<AppState>) -> Router {
             // APP-233: waits briefly for the re-check of refreshed
             // credentials; a 503 here is not logged as a server error.
             get(|State(state): State<Arc<AppState>>| async move {
-                genui::http::readiness(state.readiness.answer().await)
+                genui::http::readiness(
+                    state.readiness.answer().await && genui::http::allowances::loaded(),
+                )
             }),
         )
         .route("/about", get(about))

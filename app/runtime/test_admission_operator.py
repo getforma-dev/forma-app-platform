@@ -11,6 +11,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import importlib.util
 import shutil
@@ -41,6 +42,20 @@ TENANT = "ten_operator_test"
 
 
 class PureTests(unittest.TestCase):
+    def test_the_service_and_the_operator_hold_the_same_keys_and_ranges(self):
+        """Release I (design D6): the service's AllowanceKey (app/src/http/allowances.rs) and the operator's
+        ALLOWANCE_KEYS are one closed list, in the same order, with the same ranges."""
+        source = (Path(__file__).resolve().parents[1] / "src/http/allowances.rs").read_text()
+        names = dict(re.findall(r'Self::(\w+) => "([a-z0-9_]+)"', source))
+        ranges = {}
+        body = source[source.index("pub const fn range(self)"):source.index("pub fn parse(")]
+        for arm, low, high in re.findall(r"((?:\|?\s*Self::\w+\s*)+)=> (\d[\d_]*)\.\.=(\d[\d_]*)", body):
+            for variant in re.findall(r"Self::(\w+)", arm):
+                ranges[names[variant]] = (int(low.replace("_", "")), int(high.replace("_", "")))
+        order = [names[v] for v in re.findall(r"Self::(\w+),", source[source.index("pub const ALL"):source.index("pub const fn as_str")])]
+        self.assertEqual(order, list(op.ALLOWANCE_KEYS))
+        self.assertEqual(ranges, {key: (low, high) for key, (low, high, _, _) in op.ALLOWANCE_KEYS.items()})
+
     def test_code_encoding_digest_and_normalization_vector(self):
         self.assertEqual(op.encode_code(VECTOR_RAW), VECTOR_CODE)
         self.assertEqual(op.code_digest(VECTOR_RAW), VECTOR_DIGEST)
@@ -104,7 +119,7 @@ class PureTests(unittest.TestCase):
         self.assertEqual(op.OPERATOR_KINDS[10:], ("provider.invitation.created", "provider.invitation.reconciled",
                                                   "provider.invitation.revoked", "source_revision.registered", "work.seeded",
                                                   "provider_tenant.bound", "app.seeded", "membership.role_changed",
-                                                  "entitlement.extended", "member.erased"))
+                                                  "entitlement.extended", "member.erased", "allowance.set"))
         for command in ("grant-permission", "revoke-permission"):
             for good in (["--permission", "run", "--app", app], ["--permission", "review_publish", "--app", app],
                          ["--permission", "record_write", "--app", app, "--work", work], ["--permission", "source_read", "--source", source],
@@ -965,7 +980,8 @@ class DatabaseTests(OperatorDatabase, unittest.TestCase):
         self.assertEqual(counted["counts"]["member_consents"], consents)
         self.assertEqual(set(counted), {"organization_id", "schema_version", "counts", "audit_heads", "audit_events"})
         self.assertEqual(counted["audit_events"], self.query("SELECT count(*) FROM genui.audit_events WHERE organization_id=%s", (ORG,))[0][0])
-        self.assertEqual(set(counted["counts"]), set(op.STATS_TABLES))
+        # Release I: at schema 27 the count also covers the allowance rows and the usage ledger.
+        self.assertEqual(set(counted["counts"]), set(op.STATS_TABLES) | set(op.STATS_TABLES_27))
         self.assertEqual(counted["schema_version"], runtime.migration_manifest(runtime.migration_directory())["database_version"])
         self.assertEqual((counted["counts"]["boxes"], counted["counts"]["box_files"]), (2, 4))
         self.assertGreaterEqual(counted["counts"]["memberships"], 3)
@@ -1881,6 +1897,63 @@ class RoleMigrationTests(OperatorDatabase, unittest.TestCase):
             self.assertEqual(c.execute("SELECT relforcerowsecurity FROM pg_class WHERE oid='genui.code_redemptions'::regclass").fetchone(), (True,))
 
 
+class AllowanceFixture:
+    """Release I (migration 0027): what the allowance and usage tests share."""
+
+    def allowance_rows(self, org=ORG):
+        return self.query("SELECT key,value FROM genui.organization_allowances WHERE organization_id=%s ORDER BY key", (org,))
+
+    def second_organization(self):
+        """Another active organization with one active member, written as the seed would."""
+        org, principal = str(uuid.uuid4()), str(uuid.uuid4())
+        with self.connect("postgres") as c:
+            c.execute("INSERT INTO genui.organizations VALUES (%s,'Allowance test second','active')", (org,))
+            c.execute("INSERT INTO genui.provider_tenant_bindings VALUES (%s,%s,%s,true)", (org, ISSUER, "ten_" + org[:8]))
+            c.execute("INSERT INTO genui.principals VALUES (%s,%s,%s,%s,%s)", (org, principal, ISSUER, "ten_" + org[:8], "usr_" + principal))
+            c.execute("INSERT INTO genui.memberships VALUES (%s,%s,'active',1)", (org, principal))
+        return org, principal
+
+    def admit(self, principal, member=80, organization=1000, deployment=1000000, org=ORG, scope=None, source="canvas", model="claude-test-1", lock_timeout=None):
+        """One admission as genui_workspace under organization scope, committed: the definer's row, or None."""
+        with self.connect("genui_workspace") as c:
+            c.execute("SELECT set_config('genui.organization_id',%s,true)", (scope or org,))
+            if lock_timeout:
+                c.execute("SELECT set_config('lock_timeout',%s,true)", (lock_timeout,))
+            row = c.execute("SELECT * FROM genui_private.admit_model_call(%s,%s,%s,%s,%s,%s,%s)", (org, principal, source, model, member, organization, deployment)).fetchone()
+            c.commit()
+            return row
+
+    def record(self, principal, day, tokens=(100, 20), org=ORG, scope=None, source="canvas", model="claude-test-1", lock_timeout=None):
+        with self.connect("genui_workspace") as c:
+            c.execute("SELECT set_config('genui.organization_id',%s,true)", (scope or org,))
+            if lock_timeout:
+                c.execute("SELECT set_config('lock_timeout',%s,true)", (lock_timeout,))
+            row = c.execute("SELECT genui_private.record_model_usage(%s,%s,%s,%s,%s,%s,%s)", (org, principal, day, source, model, *tokens)).fetchone()
+            c.commit()
+            return row[0]
+
+    def usage(self, principal, org=ORG):
+        """(the member's calls, tokens in, tokens out) today, and the organization's row."""
+        member = self.query("""SELECT coalesce(sum(calls),0)::bigint,coalesce(sum(input_tokens),0)::bigint,coalesce(sum(output_tokens),0)::bigint FROM genui.model_usage_daily
+                               WHERE organization_id=%s AND principal_id=%s AND day=(now() AT TIME ZONE 'UTC')::date""", (org, principal))[0]
+        total = self.query("SELECT calls,input_tokens,output_tokens FROM genui.model_usage_org_daily WHERE organization_id=%s AND day=(now() AT TIME ZONE 'UTC')::date", (org,))
+        return member, (total[0] if total else None)
+
+    def redeem(self, context, *extra):
+        """Issue a code and redeem it as a new identity: (principal, entitlement, the entitlement's whole days)."""
+        out = self.issue(*extra)
+        subject = "usr_len_" + uuid.uuid4().hex[:12]
+        outcome, pending, _, _ = self.pending_for(op.code_digest(op.normalize_code(out["code"])), subject, context)
+        self.assertEqual(outcome, "pending")
+        with self.workspace() as c:
+            principal, _, entitlement, _, outcome = c.execute("SELECT * FROM genui_private.admit_redemption(%s,%s,%s,%s,%s,%s)",
+                                                              (ORG, pending, ISSUER, TENANT, subject, "sha256:" + context * 64)).fetchone()
+            c.commit()
+        self.assertEqual(outcome, "admitted")
+        days = self.query("SELECT extract(epoch FROM expires_at-starts_at)/86400 FROM genui.entitlements WHERE organization_id=%s AND entitlement_id=%s", (ORG, entitlement))[0][0]
+        return str(principal), str(entitlement), days
+
+
 class LifecycleFixture:
     """Rows a member accumulates (APP-230's acceptance fixture), inserted as the superuser the way the
     seed and the other tests do; every id is returned so the test can prove what stayed and what went."""
@@ -2492,6 +2565,106 @@ class LifecycleTests(OperatorDatabase, LifecycleFixture, unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("docker") and shutil.which("openssl"), "requires local Docker and OpenSSL")
+class EraseFollowUpTests(OperatorDatabase, LifecycleFixture, AllowanceFixture, unittest.TestCase):
+    """Migration 0027's erase_member on its own database: APP-230's fixture (LifecycleTests.member_world, which
+    one database takes once) plus the rows the final recheck of PR #163 and design D8 are about."""
+    member_world = LifecycleTests.member_world
+
+    def test_erase_member_removes_their_usage_rows_the_answers_others_pinned_over_their_work_and_their_unredeemed_code(self):
+        """Design D8 and the two SQL MINORs of PR #163's final recheck, on 0027's erase_member. (1) The member's
+        per-day usage rows go; the organization's day total stays and names nobody. (2) Another member's pinned Ask
+        answer over the erased member's work (two works, so no app; the works only in read_apps/read_works) and
+        their file answer over the erased member's upload (the file only inside `spec`) are deleted with their text;
+        their answer over their own work stays. (3) A single-use code issued for the same address that nobody
+        redeemed loses its note and its invitation rows once it has ended; while one is live (redeemable, or a
+        revoke not confirmed) the erasure refuses sibling_code_live with nothing written (PR #193 review MAJOR);
+        an unredeemed code for another address, and a multi-use code for the same address, keep theirs. The
+        proof passes, one member.erased, a repeat is harmless."""
+        self.ensure_backfill()
+        erased, other = self.member(), self.member()
+        ids = self.member_world(erased, other)
+        for principal in (erased, erased, other):
+            self.assertEqual(self.admit(principal)[0], "admitted")
+        day = self.query("SELECT (now() AT TIME ZONE 'UTC')::date")[0][0]
+        self.assertTrue(self.record(erased, day, (900, 90)))
+        total_before = self.usage(other)[1]
+        answers = {name: str(uuid.uuid4()) for name in ("over_two_works", "over_their_file", "over_my_own")}
+        spec = lambda question, text, extra=None: json.dumps(dict({"question": question, "text": text}, **(extra or {}))).encode()
+        with self.connect("postgres") as c:
+            for name, apps, works, body in (
+                    ("over_two_works", [ids["mine"]["app"], ids["library"]["app"]], [ids["mine"]["work"], ids["my_notes"]], spec("What did Alice budget?", "Alice budgeted 4,200 for travel.")),
+                    ("over_their_file", [], [], spec("What is in the upload?", "Alice's upload lists 12 vendors.", {"file_source": {"box_id": ids["box"], "file_id": ids["files"][0]}})),
+                    ("over_my_own", [ids["theirs"]["app"]], [ids["theirs"]["work"]], spec("What is the team plan?", "The team plan has three steps."))):
+                c.execute("""INSERT INTO genui.member_cards(organization_id,card_id,principal_id,kind,app_id,work_id,source,address,title,spec,everyone,read_apps,read_works,created_at,updated_at)
+                             VALUES (%s,%s,%s,'answer',NULL,NULL,'','','A pinned answer',%s,false,%s::uuid[],%s::uuid[],now(),now())""",
+                          (ORG, answers[name], other, body, apps, works))
+            # PR #193 review MAJOR: four unredeemed single-use codes for the same address. lost_first is live
+            # (active, five days left, its invitation open at the provider); unsent_live is live only because it
+            # is still redeemable (its create failed); revoked_pending is revoked but its revoke is not yet
+            # confirmed; expired_failed is past its expiry and its create failed (ended).
+            codes = {name: str(uuid.uuid4()) for name in ("lost_first", "unsent_live", "revoked_pending", "expired_failed", "another_address", "group_same_address")}
+            for name, most, note, address, status, expires, created in (
+                    ("lost_first", 1, "Alice L. (first code, never used)", "alice@example.test", "active", "5 days", "confirmed"),
+                    ("unsent_live", 1, "Alice L. (code, invitation failed)", "alice@example.test", "active", "5 days", "failed"),
+                    ("revoked_pending", 1, "Alice L. (second code, revoked)", "alice@example.test", "revoked", "5 days", "confirmed"),
+                    ("expired_failed", 1, "Alice L. (third code, expired)", "alice@example.test", "active", "-1 days", "failed"),
+                    ("another_address", 1, "Bob M.", "bob@example.test", "active", "5 days", "confirmed"),
+                    ("group_same_address", 5, "Cohort C", "alice@example.test", "active", "5 days", "confirmed")):
+                c.execute("""INSERT INTO genui.access_codes(organization_id,code_id,code_digest,kind,status,destination_organization_id,max_redemptions,redeemed_count,
+                             issued_at,expires_at,revoked_at,trial_days,issued_by,note) VALUES (%s,%s,%s,'member_invite',%s,%s,%s,0,now()-interval '9 days',now()+%s::interval,
+                             CASE WHEN %s='revoked' THEN now() END,30,'test',%s)""",
+                          (ORG, codes[name], "sha256:" + hashlib.sha256(codes[name].encode()).hexdigest(), status, ORG, most, expires, status, note))
+                remote = None if created == "failed" else "inv_" + uuid.uuid4().hex
+                for operation, state in (("create", created),) + ((("revoke", "pending"),) if status == "revoked" else ()):
+                    c.execute("""INSERT INTO genui.provider_invitations(organization_id,invitation_id,issuer,provider_tenant_id,remote_invitation_id,intended_email_digest,
+                                 provider_role,delivery_mode,operation,state,code_id,created_at,updated_at) VALUES (%s,%s,%s,%s,%s,%s,'user','server_only',%s,%s,%s,now(),now())""",
+                              (ORG, str(uuid.uuid4()), ISSUER, TENANT, remote, op.email_digest(address), operation, state, codes[name]))
+        self.cli("revoke-membership", "--organization", ORG, "--principal", erased)
+        self.assertEqual(self.admit(erased)[0], "member_inactive")  # no usage row can follow the removal
+        # A live code for the same address refuses with nothing written, naming the live codes: lost_first and
+        # unsent_live are still redeemable, and the invitations of lost_first and revoked_pending may still be
+        # open at the provider.
+        live = sorted([codes["lost_first"], codes["revoked_pending"]])
+        before, events = self.dump(), self.operator_kind_count("member.erased")
+        p = self.cli("erase-member", "--organization", ORG, "--principal", erased, "--confirm", erased, expect=1)
+        self.assertEqual(json.loads(p.stderr), {"refused": "sibling_code_live", "code_ids": sorted(live + [codes["unsent_live"]])})
+        self.assertEqual((self.dump(), self.operator_kind_count("member.erased")), (before, events))
+        # The runbook: revoke each code. With no invitation to revoke (unsent_live) that ends it; with one, a
+        # pending revoke row is recorded, which alone is not enough; then reconcile confirms each revoke
+        # (written here as process_revoke would), and the erasure runs.
+        self.assertEqual(self.cli("revoke", "--organization", ORG, "--code-id", codes["unsent_live"])["provider_revocations_pending"], 0)
+        self.assertEqual(self.cli("revoke", "--organization", ORG, "--code-id", codes["lost_first"])["provider_revocations_pending"], 1)
+        p = self.cli("erase-member", "--organization", ORG, "--principal", erased, "--confirm", erased, expect=1)
+        self.assertEqual(json.loads(p.stderr), {"refused": "sibling_code_live", "code_ids": live})
+        with self.connect("postgres") as c:
+            c.execute("""UPDATE genui.provider_invitations SET state='confirmed',updated_at=now() WHERE organization_id=%s AND operation='revoke'
+                         AND code_id=ANY(%s::uuid[])""", (ORG, live))
+        out = self.cli("erase-member", "--organization", ORG, "--principal", erased, "--confirm", erased)
+        self.assertEqual((out["status"], out["changed"]), ("erased", True))
+        # (1) usage: the member's rows are gone, the other member's and the organization's total are as they were.
+        self.assertEqual(out["deleted"]["model_usage_daily"], 1)
+        self.assertEqual(self.query("SELECT count(*) FROM genui.model_usage_daily WHERE organization_id=%s AND principal_id=%s", (ORG, erased)), [(0,)])
+        self.assertEqual(self.usage(other), ((1, 0, 0), total_before))
+        self.assertGreater(total_before[0], self.query("SELECT sum(calls) FROM genui.model_usage_daily WHERE organization_id=%s AND day=%s", (ORG, day))[0][0])
+        # (2) the other member's answers over what went are gone with their text; the answer over their own work stays.
+        self.assertEqual(self.query("SELECT card_id::text FROM genui.member_cards WHERE organization_id=%s AND card_id=ANY(%s::uuid[])", (ORG, list(answers.values()))),
+                         [(answers["over_my_own"],)])
+        self.assertEqual(self.query("SELECT count(*) FROM genui.member_cards WHERE organization_id=%s AND position('Alice'::bytea IN spec)>0", (ORG,)), [(0,)])
+        # (3) the ended unredeemed codes issued for the same address: no note, no invitation row; the two controls untouched.
+        self.assertEqual(out["unredeemed_codes_cleared"], sorted([codes["lost_first"], codes["unsent_live"], codes["revoked_pending"], codes["expired_failed"]]))
+        self.assertEqual(self.query("""SELECT a.note,(SELECT count(*) FROM genui.provider_invitations i WHERE i.organization_id=a.organization_id AND i.code_id=a.code_id)
+                                       FROM genui.access_codes a WHERE a.organization_id=%s AND a.code_id=ANY(%s::uuid[]) ORDER BY a.note NULLS FIRST""",
+                                    (ORG, list(codes.values()))), [(None, 0)] * 4 + [("Bob M.", 1), ("Cohort C", 1)])
+        self.assertEqual(out["code_notes_cleared"], 5)
+        self.assertEqual(self.last_operator_event(), ("member.erased", erased, None, None))
+        self.assertEqual(self.cli("verify", "--organization", ORG)["verified"], True)
+        before, events = self.dump(), self.operator_kind_count("member.erased")
+        again = self.cli("erase-member", "--organization", ORG, "--principal", erased, "--confirm", erased)
+        self.assertEqual((again["changed"], again["rows_deleted"], again["unredeemed_codes_cleared"]), (False, 0, []))
+        self.assertEqual((self.dump(), self.operator_kind_count("member.erased")), (before, events))
+
+
+@unittest.skipUnless(shutil.which("docker") and shutil.which("openssl"), "requires local Docker and OpenSSL")
 class LifecycleMigrationTests(OperatorDatabase, LifecycleFixture, unittest.TestCase):
     """Migration 0026 on a database stopped at schema 25 and then migrated by the runner: below it both commands
     refuse (the catalog is not the manifest's) and write nothing; after it the kinds, the policy and the two
@@ -2515,7 +2688,9 @@ class LifecycleMigrationTests(OperatorDatabase, LifecycleFixture, unittest.TestC
             c.commit()
         self.ensure_backfill()
         with self.connect("postgres") as c:
-            self.assertEqual(c.execute("SELECT version FROM genui_meta.schema_version").fetchone(), (26,))
+            # The runner applies every pending migration, so a database at 25 ends at the manifest's version
+            # (27 since release I: 0026 and then 0027, which restates erase_member under the same owner).
+            self.assertEqual(c.execute("SELECT version FROM genui_meta.schema_version").fetchone(), (27,))
             functions = c.execute("""SELECT p.proname,pg_get_userbyid(p.proowner),p.prosecdef,p.proisstrict FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
                                      WHERE n.nspname='genui_private' AND p.proname IN ('extend_entitlement','erase_member') ORDER BY 1""").fetchall()
             self.assertEqual(functions, [("erase_member", "genui_owner", True, True), ("extend_entitlement", "genui_owner", True, True)])
@@ -2537,3 +2712,465 @@ class LifecycleMigrationTests(OperatorDatabase, LifecycleFixture, unittest.TestC
         self.assertEqual((revived["changed"], revived["entries"][0]["expires_at"]), (1, until))
         self.assertEqual(self.expires(member)[0][0], "active")
         self.assertEqual(self.cli("verify", "--organization", ORG)["verified"], True)
+
+
+@unittest.skipUnless(shutil.which("docker") and shutil.which("openssl"), "requires local Docker and OpenSSL")
+class AllowanceTests(OperatorDatabase, LifecycleFixture, AllowanceFixture, unittest.TestCase):
+    """Migration 0027 on the latest schema: the operator's allowance commands, the plan length, and the
+    usage definers exercised directly as genui_workspace (docs/planning/RELEASE-I-PLANS-AND-ALLOWANCES.md)."""
+
+    def test_the_key_list_is_closed_and_every_default_is_named_once(self):
+        self.assertEqual(sorted(op.ALLOWANCE_KEYS), sorted(["ai_calls_per_member_per_day", "ai_calls_per_day", "mcp_calls_per_token_per_hour",
+                                                             "mcp_calls_per_member_per_hour", "agent_token_mints_per_member_per_hour", "agent_tokens_per_member",
+                                                             "member_writes_per_hour", "command_writes_per_hour", "membership_days"]))
+        for key, (low, high, default, setting) in op.ALLOWANCE_KEYS.items():
+            self.assertRegex(key, r"^[a-z][a-z0-9_]{2,62}$")
+            self.assertTrue(0 <= low <= high <= 1000000, key)
+            # Exactly one home for the default: a compiled number, or a named setting of the service.
+            self.assertEqual((default is None), (setting is not None), key)
+            self.assertTrue(default is None or low <= default <= high, key)
+        self.assertEqual(op.ALLOWANCE_KEYS["membership_days"], (1, 400, 30, None))
+        self.assertIn("allowance.set", op.OPERATOR_KINDS)
+
+    def test_set_allowance_is_one_audited_event_per_change_and_refuses_before_writing(self):
+        """set, the same value again (nothing written), a new value, --default (the row goes), --default again
+        (nothing written); one allowance.set per change with a digest recomputable from the key and the values;
+        the row names its event; every refusal leaves the dump unchanged; the chain verifies."""
+        self.ensure_backfill()
+        key, events = "ai_calls_per_member_per_day", self.operator_kind_count("allowance.set")
+        self.assertEqual(self.allowance_rows(), [])
+        first = self.cli("set-allowance", "--organization", ORG, "--key", key, "--value", "10")
+        self.assertEqual((first["key"], first["value"], first["value_before"], first["changed"]), (key, 10, None, True))
+        self.assertEqual(self.allowance_rows(), [(key, 10)])
+        self.assertEqual(self.last_operator_event(), ("allowance.set", None, None, None))
+        self.assertEqual(self.query("SELECT outcome_digest::text FROM genui.audit_events WHERE organization_id=%s AND event_id=%s", (ORG, first["audit_event"])),
+                         [("sha256:" + hashlib.sha256(b"forma:allowance-set:v1\x00" + key.encode() + b"\x00default\x0010").hexdigest(),)])
+        self.assertEqual(self.query("SELECT set_event_id::text FROM genui.organization_allowances WHERE organization_id=%s AND key=%s", (ORG, key)), [(first["audit_event"],)])
+        before = self.dump()
+        again = self.cli("set-allowance", "--organization", ORG, "--key", key, "--value", "10")
+        self.assertEqual((again["changed"], again["audit_event"], again["value_before"]), (False, None, 10))
+        self.assertEqual(self.dump(), before)
+        second = self.cli("set-allowance", "--organization", ORG, "--key", key, "--value", "25")
+        self.assertEqual((second["value"], second["value_before"], second["changed"]), (25, 10, True))
+        self.assertEqual(self.query("SELECT outcome_digest::text FROM genui.audit_events WHERE organization_id=%s AND event_id=%s", (ORG, second["audit_event"])),
+                         [(op.allowance_digest(key, 10, 25),)])
+        self.assertEqual(self.query("SELECT set_event_id::text FROM genui.organization_allowances WHERE organization_id=%s AND key=%s", (ORG, key)), [(second["audit_event"],)])
+        undone = self.cli("set-allowance", "--organization", ORG, "--key", key, "--default")
+        self.assertEqual((undone["value"], undone["value_before"], undone["changed"]), (None, 25, True))
+        self.assertEqual(self.query("SELECT outcome_digest::text FROM genui.audit_events WHERE organization_id=%s AND event_id=%s", (ORG, undone["audit_event"])),
+                         [("sha256:" + hashlib.sha256(b"forma:allowance-set:v1\x00" + key.encode() + b"\x0025\x00default").hexdigest(),)])
+        self.assertEqual(self.allowance_rows(), [])
+        before = self.dump()
+        nothing = self.cli("set-allowance", "--organization", ORG, "--key", key, "--default")
+        self.assertEqual((nothing["changed"], nothing["audit_event"]), (False, None))
+        self.assertEqual(self.dump(), before)
+        self.assertEqual(self.operator_kind_count("allowance.set"), events + 3)
+        # Refusals: an unknown key, a value outside the key's range, a malformed value, both or neither of
+        # --value and --default, an unknown and an inactive organization. Nothing is written by any of them.
+        for bad, reason in ((["--key", "ai_calls", "--value", "1"], "key_refused"), (["--key", key, "--value", "100001"], "value_refused"),
+                            (["--key", "membership_days", "--value", "0"], "value_refused"), (["--key", "membership_days", "--value", "401"], "value_refused"),
+                            (["--key", key, "--value", "-1"], "value_refused"), (["--key", key, "--value", "1e3"], "value_refused"),
+                            (["--key", key, "--value", "07"], "value_refused"), (["--key", key], "value_refused"),
+                            (["--key", key, "--value", "5", "--default"], "value_refused")):
+            p = self.cli("set-allowance", "--organization", ORG, *bad, expect=1)
+            self.assertEqual(json.loads(p.stderr), {"refused": reason}, bad)
+        p = self.cli("set-allowance", "--organization", str(uuid.uuid4()), "--key", key, "--value", "5", expect=1)
+        self.assertEqual(json.loads(p.stderr), {"refused": "organization_unknown"})
+        self.assertEqual(self.dump(), before)
+        self.assertEqual(self.cli("verify", "--organization", ORG)["verified"], True)
+
+    def test_set_allowance_twice_at_once_for_a_new_key_writes_one_event(self):
+        """PR #193 review MINOR: two concurrent set-allowance runs with the same value for a key the organization
+        has no row for. The operator head is held from outside until both runs are waiting, so without the
+        per-key lock both would read `default` before either wrote. Exactly one allowance.set, whose digest
+        says `default` to 26, and the other run answers changed false with value_before 26."""
+        import threading
+        from types import SimpleNamespace
+        self.ensure_backfill()
+        key, events = "member_writes_per_hour", self.operator_kind_count("allowance.set")
+        self.assertNotIn(key, dict(self.allowance_rows()))
+        results, errors = [], []
+
+        def run_once():
+            try:
+                with self.connect() as c:
+                    results.append(op.set_allowance(c, SimpleNamespace(organization=ORG, key=key, allowance=26)))
+            except Exception as error:  # noqa: BLE001 - reported below
+                errors.append(repr(error))
+
+        holder = self.connect("postgres")
+        try:
+            holder.execute("SELECT 1 FROM genui.audit_heads WHERE organization_id=%s AND writer_role='operator' FOR UPDATE", (ORG,))
+            threads = [threading.Thread(target=run_once) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and self.query(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname='genui' AND wait_event_type='Lock' AND usename='genui_migration'")[0][0] < 2:
+                time.sleep(0.05)
+        finally:
+            holder.rollback()
+            holder.close()
+        for thread in threads:
+            thread.join(30)
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted((r["changed"], r["value_before"]) for r in results), [(False, 26), (True, None)])
+        self.assertEqual(self.operator_kind_count("allowance.set"), events + 1)
+        written = next(r for r in results if r["changed"])
+        self.assertEqual(self.query("SELECT outcome_digest::text FROM genui.audit_events WHERE organization_id=%s AND event_id=%s", (ORG, written["audit_event"])),
+                         [(op.allowance_digest(key, None, 26),)])
+        self.assertEqual(self.cli("verify", "--organization", ORG)["verified"], True)
+        self.cli("set-allowance", "--organization", ORG, "--key", key, "--default")
+        self.assertNotIn(key, dict(self.allowance_rows()))
+
+    def test_list_allowances_never_prints_a_number_it_cannot_know_and_names_the_ceiling(self):
+        self.ensure_backfill()
+        listed = self.cli("list-allowances", "--organization", ORG)
+        by_key = {entry["key"]: entry for entry in listed["allowances"]}
+        self.assertEqual(sorted(by_key), sorted(op.ALLOWANCE_KEYS))
+        settings = {key: entry["setting"] for key, entry in by_key.items() if entry["source"] == "deployment setting"}
+        self.assertEqual(settings, {"ai_calls_per_member_per_day": "GENUI_MODEL_DAILY_CALLS_PER_MEMBER", "ai_calls_per_day": "GENUI_MODEL_DAILY_CALLS",
+                                    "mcp_calls_per_token_per_hour": "GENUI_LIMIT_MCP_TOKEN_PER_HOUR", "mcp_calls_per_member_per_hour": "GENUI_LIMIT_MCP_MEMBER_PER_HOUR",
+                                    "agent_token_mints_per_member_per_hour": "GENUI_LIMIT_AGENT_TOKEN_MINTS_PER_HOUR"})
+        self.assertTrue(all(by_key[key]["value"] is None for key in settings))
+        self.assertEqual({key: entry["value"] for key, entry in by_key.items() if entry["source"] == "default"},
+                         {"agent_tokens_per_member": 10, "member_writes_per_hour": 120, "command_writes_per_hour": 300, "membership_days": 30})
+        self.assertEqual((listed["organization_rows"], listed["unknown_keys"], listed["set_events_known"]), (0, [], True))
+        self.cli("set-allowance", "--organization", ORG, "--key", "mcp_calls_per_member_per_hour", "--value", "7")
+        listed = self.cli("list-allowances", "--organization", ORG)
+        entry = next(e for e in listed["allowances"] if e["key"] == "mcp_calls_per_member_per_hour")
+        self.assertEqual((entry["value"], entry["source"], entry["in_range"], listed["organization_rows"], listed["set_events_known"]), (7, "organization", True, 1, True))
+        # The ceiling is whatever the service last passed: recorded by an admission, then printed and warned about.
+        member = self.member()
+        ceiling = self.query("SELECT coalesce(max(calls),0)+500 FROM genui_private.model_usage_deployment_daily")[0][0]
+        self.assertEqual(self.admit(member, deployment=ceiling)[0], "admitted")
+        day = self.query("SELECT ((now() AT TIME ZONE 'UTC')::date)::text")[0][0]
+        self.assertEqual(self.cli("list-allowances", "--organization", ORG)["deployment_ceiling"], {"day": day, "ceiling": ceiling})
+        above = self.cli("set-allowance", "--organization", ORG, "--key", "ai_calls_per_day", "--value", str(ceiling + 1))
+        self.assertEqual(above["deployment_ceiling"], {"day": day, "ceiling": ceiling})
+        self.assertEqual(above["warning"], "ai_calls_per_day %d is above the deployment ceiling %d and will have no effect; the ceiling changes only with a release." % (ceiling + 1, ceiling))
+        self.assertTrue(above["changed"])
+        at = self.cli("set-allowance", "--organization", ORG, "--key", "ai_calls_per_day", "--value", str(ceiling))
+        self.assertNotIn("warning", at)
+        self.assertNotIn("warning", self.cli("set-allowance", "--organization", ORG, "--key", "ai_calls_per_member_per_day", "--value", "100000"))
+        for key in ("ai_calls_per_day", "ai_calls_per_member_per_day", "mcp_calls_per_member_per_hour"):
+            self.cli("set-allowance", "--organization", ORG, "--key", key, "--default")
+        # A row written by something other than the operator: an unknown key is named, never resolved as a known one.
+        with self.connect("postgres") as c:
+            c.execute("INSERT INTO genui.organization_allowances VALUES (%s,'seats_total',5,%s,now())", (ORG, str(uuid.uuid4())))
+        listed = self.cli("list-allowances", "--organization", ORG)
+        self.assertEqual((listed["unknown_keys"], listed["set_events_known"]), (["seats_total"], False))
+        with self.connect("postgres") as c:
+            c.execute("DELETE FROM genui.organization_allowances WHERE organization_id=%s AND key='seats_total'", (ORG,))
+
+    def test_a_redemption_takes_the_plan_length_and_keeps_the_codes_role(self):
+        """APP-239: without a row a new membership lasts ALLOWANCE_KEYS' default (30 days, the one SQL literal);
+        with membership_days 45 it lasts 45; a stored value outside 1 to 400 falls back to 30; and the membership
+        still takes the code's role (0025's body: a restatement from 0023 would make the viewer a member)."""
+        self.ensure_backfill()
+        default = op.ALLOWANCE_KEYS["membership_days"][2]
+        principal, _, days = self.redeem("1", "--role", "viewer")
+        self.assertEqual(days, default)
+        self.assertEqual(self.query("SELECT role FROM genui.memberships WHERE organization_id=%s AND principal_id=%s", (ORG, principal)), [("viewer",)])
+        self.cli("set-allowance", "--organization", ORG, "--key", "membership_days", "--value", "45")
+        principal, _, days = self.redeem("2")
+        self.assertEqual(days, 45)
+        self.assertEqual(self.query("SELECT role FROM genui.memberships WHERE organization_id=%s AND principal_id=%s", (ORG, principal)), [("member",)])
+        with self.connect("postgres") as c:
+            c.execute("UPDATE genui.organization_allowances SET value=5000 WHERE organization_id=%s AND key='membership_days'", (ORG,))
+        self.assertEqual(self.redeem("3")[2], 30)
+        with self.connect("postgres") as c:
+            c.execute("UPDATE genui.organization_allowances SET value=0 WHERE organization_id=%s AND key='membership_days'", (ORG,))
+        self.assertEqual(self.redeem("4")[2], 30)
+        # The operator refuses to renew on such a row instead of guessing.
+        member = self.member(); self.entitle(member)
+        p = self.cli("extend-entitlement", "--organization", ORG, "--principal", member, "--plan-length", expect=1)
+        self.assertEqual(json.loads(p.stderr), {"refused": "allowance_out_of_range"})
+        with self.connect("postgres") as c:
+            c.execute("DELETE FROM genui.organization_allowances WHERE organization_id=%s AND key='membership_days'", (ORG,))
+
+    def test_extend_entitlement_plan_length_renews_from_now_by_the_organizations_length(self):
+        """APP-239 (design D9): --plan-length is now() plus membership_days through the never-lowering definer,
+        one entitlement.extended per changed member; --until and --plan-length together, or neither, refuse."""
+        self.ensure_backfill()
+        lapsed, far = self.member(), self.member()
+        self.entitle(lapsed, expires="now()-interval '2 days'")
+        self.entitle(far, expires="now()+interval '200 days'")
+        events = self.operator_kind_count("entitlement.extended")
+        out = self.cli("extend-entitlement", "--organization", ORG, "--principal", lapsed, "--plan-length")
+        self.assertEqual((out["plan_length_days"], out["changed"], out["entries"][0]["expires_at"]), (30, 1, out["until"]))
+        left = self.query("SELECT extract(epoch FROM expires_at-now())/86400 FROM genui.entitlements WHERE organization_id=%s AND principal_id=%s", (ORG, lapsed))[0][0]
+        self.assertTrue(29.9 < float(left) <= 30, left)
+        self.cli("set-allowance", "--organization", ORG, "--key", "membership_days", "--value", "90")
+        out = self.cli("extend-entitlement", "--organization", ORG, "--all-active", "--plan-length")
+        self.assertEqual(out["plan_length_days"], 90)
+        by_member = {e["principal_id"]: e for e in out["entries"]}
+        self.assertEqual((by_member[lapsed]["changed"], by_member[far]["changed"]), (True, False))  # never lowered: 200 days stays
+        self.assertTrue(89.9 < float(self.query("SELECT extract(epoch FROM expires_at-now())/86400 FROM genui.entitlements WHERE organization_id=%s AND principal_id=%s", (ORG, lapsed))[0][0]) <= 90)
+        self.assertTrue(199 < float(self.query("SELECT extract(epoch FROM expires_at-now())/86400 FROM genui.entitlements WHERE organization_id=%s AND principal_id=%s", (ORG, far))[0][0]) <= 200)
+        self.assertEqual(self.operator_kind_count("entitlement.extended"), events + 1 + out["changed"])
+        before = self.dump()
+        for bad in (["--principal", lapsed], ["--principal", lapsed, "--plan-length", "--until", self.until(40)]):
+            p = self.cli("extend-entitlement", "--organization", ORG, *bad, expect=1)
+            self.assertEqual(json.loads(p.stderr), {"refused": "until_refused"})
+        self.assertEqual(self.dump(), before)
+        self.cli("set-allowance", "--organization", ORG, "--key", "membership_days", "--default")
+        self.assertEqual(self.cli("verify", "--organization", ORG)["verified"], True)
+
+    def test_admission_counts_once_judges_the_member_first_and_reports_each_threshold_once(self):
+        """admit_model_call: a member's allowance, the organization's cap and the deployment ceiling in one call;
+        a refusal counts nothing; an organization row overrides the default and a second organization keeps it;
+        a value of 0 refuses the first call; a new UTC day starts at zero; tokens land on both rows under the
+        call's model; record never creates a row and never changes calls."""
+        self.ensure_backfill()
+        member, other = self.member(), self.member()
+        rows = [self.admit(member, member=5, organization=1000) for _ in range(7)]
+        self.assertEqual([r[0] for r in rows], ["admitted"] * 5 + ["member_limit"] * 2)
+        self.assertEqual([(r[2], r[3]) for r in rows], [(n, 5) for n in (1, 2, 3, 4, 5, 5, 5)])
+        # 80 % of 5 is the fourth call, 100 % the fifth: each reported once, on the call that reached it.
+        self.assertEqual([r[6] for r in rows], [[], [], [], [80], [100], [], []])
+        day = rows[0][1]
+        self.assertEqual(self.usage(member)[0], (5, 0, 0))
+        # The organization's cap: judged after the member's allowance, on the organization's total.
+        total = self.usage(member)[1][0]
+        capped = [self.admit(other, member=80, organization=total + 2) for _ in range(3)]
+        self.assertEqual([r[0] for r in capped], ["admitted", "admitted", "organization_limit"])
+        self.assertEqual(capped[1][7], [100] if (total + 1) * 100 >= (total + 2) * 80 else [80, 100])
+        self.assertEqual(self.admit(member, member=5, organization=total + 2)[0], "member_limit")  # a member at their allowance is told it is theirs
+        self.assertEqual(self.usage(other)[0][0], 2)
+        self.assertEqual(self.usage(other)[1][0], total + 2)
+        # The organization's own row wins over the passed default, at once; --default restores the default.
+        self.cli("set-allowance", "--organization", ORG, "--key", "ai_calls_per_member_per_day", "--value", "3")
+        self.assertEqual(self.admit(other, member=80)[0:4], ("admitted", day, 3, 3))
+        self.assertEqual(self.admit(other, member=80)[0], "member_limit")
+        org2, member2 = self.second_organization()
+        self.assertEqual(self.admit(member2, member=80, org=org2)[0:4], ("admitted", day, 1, 80))
+        self.cli("set-allowance", "--organization", ORG, "--key", "ai_calls_per_member_per_day", "--value", "0")
+        fresh = self.member()
+        self.assertEqual(self.admit(fresh, member=80)[0], "member_limit")  # 0 is the pause switch
+        self.assertEqual(self.usage(fresh)[0], (0, 0, 0))
+        self.cli("set-allowance", "--organization", ORG, "--key", "ai_calls_per_member_per_day", "--default")
+        # The deployment ceiling holds across two organizations, and reports its own thresholds.
+        used = self.query("SELECT calls FROM genui_private.model_usage_deployment_daily WHERE day=(now() AT TIME ZONE 'UTC')::date")[0][0]
+        a = self.admit(fresh, deployment=used + 2)
+        b = self.admit(member2, org=org2, deployment=used + 2)
+        self.assertEqual((a[0], b[0], b[8][-1:]), ("admitted", "admitted", [100]))
+        before = self.dump()
+        self.assertEqual(self.admit(fresh, deployment=used + 2)[0], "deployment_limit")
+        self.assertEqual(self.admit(member2, org=org2, deployment=used + 2)[0], "deployment_limit")
+        self.assertEqual(self.admit(fresh, deployment=0)[0], "deployment_limit")
+        self.assertEqual(self.dump(), before)  # a refusal at the ceiling writes nothing
+        # Tokens: on both rows, under the call's source and model; never a new row, never a call.
+        self.assertTrue(self.record(fresh, day, (1200, 340)))
+        self.assertEqual(self.usage(fresh)[0], (1, 1200, 340))
+        self.assertFalse(self.record(fresh, day, (1, 1), model="another-model"))
+        self.assertFalse(self.record(fresh, day, (1, 1), source="slack"))
+        self.assertFalse(self.record(fresh, day, (10000001, 1)))
+        self.assertFalse(self.record(fresh, day, (1, -1)))
+        self.assertFalse(self.record(str(uuid.uuid4()), day, (1, 1)))
+        self.assertEqual(self.usage(fresh)[0], (1, 1200, 340))
+        self.assertEqual(self.query("SELECT model,source,calls,input_tokens FROM genui.model_usage_daily WHERE organization_id=%s AND principal_id=%s", (ORG, fresh)),
+                         [("claude-test-1", "canvas", 1, 1200)])
+        # A second model is its own row; the member's count is the sum over sources and models.
+        self.assertEqual(self.admit(fresh, model="claude-test-2", source="mcp")[2], 2)
+        # A new UTC day starts at zero: yesterday's rows at the limit do not count today.
+        newcomer = self.member()
+        with self.connect("postgres") as c:
+            c.execute("INSERT INTO genui.model_usage_org_daily(organization_id,day,calls) VALUES (%s,(now() AT TIME ZONE 'UTC')::date-1,5) ON CONFLICT DO NOTHING", (ORG,))
+            c.execute("INSERT INTO genui.model_usage_daily(organization_id,day,principal_id,source,model,calls) VALUES (%s,(now() AT TIME ZONE 'UTC')::date-1,%s,'canvas','claude-test-1',5)", (ORG, newcomer))
+        self.assertEqual(self.admit(newcomer, member=5)[0:4], ("admitted", day, 1, 5))
+        # Refusals that are not limits: an inactive member, an unknown one, a suspended organization; nothing counted.
+        gone = self.member("revoked")
+        before = self.dump()
+        self.assertEqual(self.admit(gone)[0], "member_inactive")
+        self.assertEqual(self.admit(str(uuid.uuid4()))[0], "member_inactive")
+        self.assertIsNone(self.admit(member, source="Canvas"))       # a malformed source answers no row
+        self.assertIsNone(self.admit(member, model="bad model"))
+        self.assertIsNone(self.admit(member, member=-1))
+        self.assertEqual(self.dump(), before)
+
+    def test_the_usage_tables_are_tenant_scoped_and_only_the_definers_write_them(self):
+        """Isolation: with another organization's scope a call naming this one returns no row and writes nothing;
+        the workspace role reads its own organization's usage and cannot insert, update or delete a usage row, read
+        an allowance row or the deployment row; the data and control roles hold nothing; only genui_private.allowance
+        names the allowance table."""
+        self.ensure_backfill()
+        member = self.member()
+        org2, member2 = self.second_organization()
+        self.assertEqual(self.admit(member)[0], "admitted")
+        self.assertEqual(self.admit(member2, org=org2)[0], "admitted")
+        before = self.dump()
+        self.assertIsNone(self.admit(member, scope=org2))
+        self.assertIsNone(self.record(member, self.query("SELECT (now() AT TIME ZONE 'UTC')::date")[0][0], scope=org2))
+        with self.connect("genui_workspace") as c:   # no scope at all
+            self.assertIsNone(c.execute("SELECT * FROM genui_private.admit_model_call(%s,%s,'canvas','claude-test-1',80,1000,1000)", (ORG, member)).fetchone())
+            self.assertEqual(c.execute("SELECT genui_private.allowance(%s,'membership_days')", (ORG,)).fetchone(), (None,))
+        self.assertEqual(self.dump(), before)
+        self.cli("set-allowance", "--organization", ORG, "--key", "membership_days", "--value", "60")
+        with self.connect("genui_workspace") as c:
+            c.execute("SELECT set_config('genui.organization_id',%s,true)", (org2,))
+            self.assertEqual(c.execute("SELECT genui_private.allowance(%s,'membership_days'),genui_private.allowance(%s,'membership_days')", (ORG, org2)).fetchone(), (None, None))
+            self.assertEqual(c.execute("SELECT count(*) FROM genui.model_usage_daily WHERE organization_id=%s", (ORG,)).fetchone(), (0,))
+            self.assertEqual(c.execute("SELECT count(*),count(*) FILTER (WHERE organization_id=%s) FROM genui.model_usage_org_daily", (org2,)).fetchone(), (1, 1))
+        with self.connect("genui_workspace") as c:
+            c.execute("SELECT set_config('genui.organization_id',%s,true)", (ORG,))
+            self.assertEqual(c.execute("SELECT genui_private.allowance(%s,'membership_days')", (ORG,)).fetchone(), (60,))
+        self.cli("set-allowance", "--organization", ORG, "--key", "membership_days", "--default")
+        unchanged = self.dump()
+        denied = (("genui_workspace", "INSERT INTO genui.model_usage_org_daily(organization_id,day,calls) VALUES ('%s',current_date-9,1)" % ORG),
+                  ("genui_workspace", "UPDATE genui.model_usage_org_daily SET calls=0"), ("genui_workspace", "DELETE FROM genui.model_usage_org_daily"),
+                  ("genui_workspace", "UPDATE genui.model_usage_daily SET calls=0"), ("genui_workspace", "DELETE FROM genui.model_usage_daily"),
+                  ("genui_workspace", "SELECT * FROM genui.organization_allowances"), ("genui_workspace", "SELECT * FROM genui_private.model_usage_deployment_daily"),
+                  ("genui_workspace", "INSERT INTO genui.organization_allowances VALUES ('%s','membership_days',400,'%s',now())" % (ORG, ORG)),
+                  ("genui_data", "SELECT * FROM genui.model_usage_daily"), ("genui_data", "SELECT * FROM genui.model_usage_org_daily"),
+                  ("genui_control", "SELECT * FROM genui.model_usage_daily"), ("genui_data", "SELECT genui_private.allowance('%s','membership_days')" % ORG),
+                  ("genui_control", "SELECT * FROM genui_private.admit_model_call('%s','%s','canvas','m-1',1,1,1)" % (ORG, member)),
+                  ("genui_data", "SELECT genui_private.record_model_usage('%s','%s',current_date,'canvas','m-1',1,1)" % (ORG, member)))
+        for role, statement in denied:
+            with self.connect(role) as c:
+                c.execute("SELECT set_config('genui.organization_id',%s,true)", (ORG,))
+                with self.assertRaises(self.psycopg.errors.InsufficientPrivilege, msg=role + ": " + statement):
+                    c.execute(statement)
+        self.assertEqual(self.dump(), unchanged)
+        bodies = self.query("""SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('genui','genui_private')
+                               AND p.prosrc ~* 'organization_allowances' ORDER BY 1""")
+        self.assertEqual(bodies, [("allowance",)])
+
+    def test_fifty_concurrent_calls_against_ten_admit_exactly_ten(self):
+        """The organization's day row serializes admissions: 50 calls at once against an allowance of 10 admit
+        exactly 10, the count is exact, and the 80 and 100 % thresholds are each reported by exactly one call."""
+        import threading
+        self.ensure_backfill()
+        member = self.member()
+        barrier, rows, errors = threading.Barrier(50), [], []
+        def call():
+            try:
+                barrier.wait(timeout=20)
+                rows.append(self.admit(member, member=10, lock_timeout="10s"))
+            except BaseException as error:
+                errors.append(repr(error))
+        threads = [threading.Thread(target=call) for _ in range(50)]
+        for thread in threads: thread.start()
+        for thread in threads: thread.join(60)
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted(r[0] for r in rows), ["admitted"] * 10 + ["member_limit"] * 40)
+        self.assertEqual(sorted(r[2] for r in rows if r[0] == "admitted"), list(range(1, 11)))
+        self.assertEqual(sorted(t for r in rows for t in r[6]), [80, 100])
+        self.assertEqual(self.usage(member)[0][0], 10)
+
+    def test_records_beside_admissions_never_deadlock_and_every_count_adds_up(self):
+        """One lock order for every writer: for one member, one source and one model, 50 admissions interleaved
+        with 50 records on separate connections all complete under the pool's one-second lock timeout, with no
+        40P01 and no 55P03, and the calls and tokens add up on both rows."""
+        import threading
+        self.ensure_backfill()
+        member = self.member()
+        first = self.admit(member)
+        day, base = first[1], self.usage(member)[1]
+        # All 100 start together; at most 90 hold a connection at once (the fixture server takes 97).
+        barrier, gate, admitted, recorded, errors = threading.Barrier(100), threading.BoundedSemaphore(90), [], [], []
+        def admit():
+            try:
+                barrier.wait(timeout=20)
+                with gate:
+                    admitted.append(self.admit(member, lock_timeout="1s")[0])
+            except BaseException as error:
+                errors.append(type(error).__name__ + ":" + str(getattr(error, "sqlstate", "")))
+        def record():
+            try:
+                barrier.wait(timeout=20)
+                with gate:
+                    recorded.append(self.record(member, day, (7, 3), lock_timeout="1s"))
+            except BaseException as error:
+                errors.append(type(error).__name__ + ":" + str(getattr(error, "sqlstate", "")))
+        threads = [threading.Thread(target=target) for _ in range(50) for target in (admit, record)]
+        for thread in threads: thread.start()
+        for thread in threads: thread.join(60)
+        self.assertEqual(errors, [])
+        self.assertEqual((admitted, recorded), (["admitted"] * 50, [True] * 50))
+        self.assertEqual(self.usage(member)[0], (51, 350, 150))
+        self.assertEqual(self.usage(member)[1], (base[0] + 50, base[1] + 350, base[2] + 150))
+
+    def test_stats_counts_the_allowance_and_usage_tables(self):
+        self.ensure_backfill()
+        counts = self.cli("stats", "--organization", ORG)["counts"]
+        for table in ("organization_allowances", "model_usage_org_daily", "model_usage_daily"):
+            self.assertIn(table, counts)
+
+
+@unittest.skipUnless(shutil.which("docker") and shutil.which("openssl"), "requires local Docker and OpenSSL")
+class AllowanceMigrationTests(OperatorDatabase, LifecycleFixture, AllowanceFixture, unittest.TestCase):
+    """Migration 0027 on a database stopped at schema 26 (release H's) and then migrated by the runner: below it
+    the allowance commands refuse and write nothing; after it the tables, policies, grants and definers are exact."""
+    migrate_through = 26
+
+    def test_the_runner_takes_26_to_27_and_the_commands_refuse_before_it(self):
+        member = self.member()
+        self.entitle(member, expires="now()-interval '1 day'")
+        with self.connect("postgres") as c:
+            self.assertEqual(c.execute("SELECT version FROM genui_meta.schema_version").fetchone(), (26,))
+            self.assertEqual(c.execute("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('genui','genui_private') AND c.relname LIKE ANY(ARRAY['model_usage%%','organization_allowances'])").fetchone(), (0,))
+            self.assertNotIn("allowance.set", c.execute("SELECT pg_get_expr(polwithcheck,polrelid) FROM pg_policy WHERE polname='operator_chain' AND polrelid='genui.audit_events'::regclass").fetchone()[0])
+            erase_26 = c.execute("SELECT prosrc FROM pg_proc WHERE proname='erase_member'").fetchone()[0]
+        before = self.dump()
+        for command in (["set-allowance", "--organization", ORG, "--key", "ai_calls_per_member_per_day", "--value", "10"], ["list-allowances", "--organization", ORG],
+                        ["extend-entitlement", "--organization", ORG, "--principal", member, "--plan-length"]):
+            self.cli(*command, expect=1)
+        self.assertEqual(self.dump(), before)
+        with self.connect() as c:
+            runtime.apply_migrations(c, runtime.migration_directory())
+            c.commit()
+        self.ensure_backfill()
+        with self.connect("postgres") as c:
+            self.assertEqual(c.execute("SELECT version FROM genui_meta.schema_version").fetchone(), (27,))
+            tables = c.execute("""SELECT n.nspname,c.relname,c.relrowsecurity,c.relforcerowsecurity,pg_get_userbyid(c.relowner),(SELECT count(*) FROM pg_policy p WHERE p.polrelid=c.oid)
+                                  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind='r' AND c.relname LIKE ANY(ARRAY['model_usage%%','organization_allowances']) ORDER BY 2""").fetchall()
+            self.assertEqual(tables, [("genui", "model_usage_daily", True, True, "genui_owner", 1), ("genui_private", "model_usage_deployment_daily", False, False, "genui_owner", 0),
+                                      ("genui", "model_usage_org_daily", True, True, "genui_owner", 1), ("genui", "organization_allowances", True, True, "genui_owner", 1)])
+            scope = "(organization_id = (NULLIF(current_setting('genui.organization_id'::text, true), ''::text))::uuid)"
+            self.assertEqual(c.execute("""SELECT tablename,policyname,permissive,roles::text[],cmd,qual,with_check FROM pg_policies
+                                          WHERE tablename LIKE ANY(ARRAY['model_usage%%','organization_allowances']) ORDER BY 1""").fetchall(),
+                             [(t, "tenant_scope", "PERMISSIVE", ["public"], "ALL", scope, scope) for t in ("model_usage_daily", "model_usage_org_daily", "organization_allowances")])
+            # Nothing at table level; by column: the definers' role writes the ledger, the workspace only reads it,
+            # nobody but the definers' role reads an allowance row, and no role may delete.
+            self.assertEqual(c.execute("""SELECT count(*) FROM information_schema.role_table_grants WHERE table_name LIKE ANY(ARRAY['model_usage%%','organization_allowances'])
+                                          AND grantee<>'genui_owner'""").fetchone(), (0,))
+            grants = c.execute("""SELECT table_name,grantee,privilege_type,count(*) FROM information_schema.column_privileges
+                                  WHERE table_name LIKE ANY(ARRAY['model_usage%%','organization_allowances']) AND grantee<>'genui_owner' GROUP BY 1,2,3 ORDER BY 1,2,3""").fetchall()
+            self.assertEqual(grants, [("model_usage_daily", "genui_admit", "INSERT", 6), ("model_usage_daily", "genui_admit", "SELECT", 8), ("model_usage_daily", "genui_admit", "UPDATE", 3),
+                                      ("model_usage_daily", "genui_workspace", "SELECT", 8),
+                                      ("model_usage_deployment_daily", "genui_admit", "INSERT", 3), ("model_usage_deployment_daily", "genui_admit", "SELECT", 3),
+                                      ("model_usage_deployment_daily", "genui_admit", "UPDATE", 2),
+                                      ("model_usage_org_daily", "genui_admit", "INSERT", 3), ("model_usage_org_daily", "genui_admit", "SELECT", 5), ("model_usage_org_daily", "genui_admit", "UPDATE", 3),
+                                      ("model_usage_org_daily", "genui_workspace", "SELECT", 5), ("organization_allowances", "genui_admit", "SELECT", 3)])
+            functions = c.execute("""SELECT p.proname,pg_get_userbyid(p.proowner),p.prosecdef,p.proisstrict,p.provolatile::text,p.proconfig,
+                                     (SELECT array_agg(pg_get_userbyid(a.grantee)::text ORDER BY pg_get_userbyid(a.grantee)::text) FROM aclexplode(p.proacl) a WHERE a.privilege_type='EXECUTE' AND a.grantee<>p.proowner)
+                                     FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                                     WHERE n.nspname='genui_private' AND p.proname IN ('allowance','admit_model_call','record_model_usage','admit_redemption','erase_member') ORDER BY 1""").fetchall()
+            path = ["search_path=pg_catalog, pg_temp"]
+            self.assertEqual(functions, [("admit_model_call", "genui_admit", True, True, "v", path, ["genui_workspace"]),
+                                         ("admit_redemption", "genui_admit", True, True, "v", path, ["genui_workspace"]),
+                                         ("allowance", "genui_admit", True, True, "s", path, ["genui_owner", "genui_workspace"]),
+                                         ("erase_member", "genui_owner", True, True, "v", path, None),
+                                         ("record_model_usage", "genui_admit", True, True, "v", path, ["genui_workspace"])])
+            self.assertEqual(c.execute("""SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace, LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                                          WHERE n.nspname='genui_private' AND a.grantee=0 AND a.privilege_type='EXECUTE'""").fetchone(), (0,))
+            self.assertEqual(c.execute("SELECT has_schema_privilege('genui_admit','genui_private','CREATE')").fetchone(), (False,))
+            check = c.execute("SELECT pg_get_expr(polwithcheck,polrelid) FROM pg_policy WHERE polname='operator_chain' AND polrelid='genui.audit_events'::regclass").fetchone()[0]
+            for kind in op.OPERATOR_KINDS:
+                self.assertIn("'" + kind + "'", check)
+            self.assertEqual(check.count("::text"), len(op.OPERATOR_KINDS) + 1)
+            # The restated erase_member differs from 0026's body; both restated functions keep their one owner.
+            erase_27 = c.execute("SELECT prosrc FROM pg_proc WHERE proname='erase_member'").fetchone()[0]
+            self.assertNotEqual(erase_26, erase_27)
+            for needle in ("'model_usage_daily'", "read_works&&$12", "code_id=ANY($14)"):
+                self.assertNotIn(needle, erase_26); self.assertIn(needle, erase_27)
+            self.assertEqual(c.execute("SELECT count(*) FROM pg_proc WHERE proname IN ('erase_member','admit_redemption')").fetchone(), (2,))
+        listed = self.cli("list-allowances", "--organization", ORG)
+        self.assertEqual((listed["organization_rows"], listed["deployment_ceiling"]), (0, "not yet recorded"))
+        self.assertEqual(self.cli("set-allowance", "--organization", ORG, "--key", "ai_calls_per_member_per_day", "--value", "10")["deployment_ceiling"], "not yet recorded")
+        self.assertEqual([r[0] for r in (self.admit(member) for _ in range(11))], ["admitted"] * 10 + ["member_limit"])
+        renewed = self.cli("extend-entitlement", "--organization", ORG, "--principal", member, "--plan-length")
+        self.assertEqual((renewed["changed"], renewed["plan_length_days"]), (1, 30))
+        self.assertEqual(self.cli("verify", "--organization", ORG)["verified"], True)
+

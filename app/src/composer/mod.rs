@@ -44,6 +44,7 @@ pub mod ask;
 pub mod cards;
 pub mod commands;
 pub mod labels;
+pub mod ledger;
 pub mod lineage;
 pub mod matcher;
 pub mod model;
@@ -282,20 +283,14 @@ impl Composer {
     pub fn router_model(&self) -> &str {
         &self.router_model
     }
-    /// D10: whether the next model call would be refused by the daily cap.
-    pub fn daily_cap_reached(&self) -> bool {
-        self.model
-            .as_ref()
-            .is_some_and(|model| model.daily_cap_reached())
-    }
-    /// APP-215: whether the next model call for `caller` would be refused,
-    /// by a member's own allowance or by the process cap.
-    pub fn daily_cap_reached_for(&self, caller: &Caller) -> bool {
-        self.daily_cap_reached()
-            || self
-                .model
-                .as_ref()
-                .is_some_and(|model| model.member_daily_cap_reached(caller))
+    /// Whether the next model call for `caller` would be refused by a usage
+    /// limit (their own allowance, the organization's cap or the deployment
+    /// ceiling), counting nothing: one ledger read (release I).
+    pub async fn daily_cap_reached_for(&self, caller: &Caller) -> bool {
+        match &self.model {
+            Some(model) => model.usage_refusal(caller).await.is_some(),
+            None => false,
+        }
     }
     pub fn generation_model(&self) -> &str {
         &self.generation_model

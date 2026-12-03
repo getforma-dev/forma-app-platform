@@ -41,6 +41,10 @@ pub(super) async fn account(stores: &Stores, subject: &str, email: &str) -> (Str
         .unwrap();
     (cookie, resolved)
 }
+async fn scalar(fixture: &Fixture, sql: &str) -> i64 {
+    let op = fixture.operator().await;
+    op.client.query_one(sql, &[]).await.unwrap().get(0)
+}
 async fn footprint(fixture: &Fixture) -> Vec<i64> {
     let op = fixture.operator().await;
     let mut counts = Vec::new();
@@ -420,11 +424,49 @@ async fn campaign() {
     );
     fixture.sql(&format!("UPDATE genui.saved_work SET version=1 WHERE organization_id='{ORG}' AND app_id='{APP}' AND work_id='{WORK}'"),"genui");
     check(&mut checks,"source deletion during query and configuration version change deny release; management reports paused rather than active");
-    // APP-215 (sharing M3): the sponsor signs out everywhere, through the real
-    // sign-out, which advances their membership epoch. The guest still reads,
-    // runs and releases, and management still reports the share active.
+    // APP-215 (sharing M3), amended by release I (APP-238, ADR-014 amendment
+    // 2026-12-03): the sponsor signs out everywhere, through the real
+    // sign-out, which advances their membership epoch and, in the same
+    // transaction, revokes every live share they sponsor. The guest's reads,
+    // queries and releases are refused and management reports the share
+    // revoked. (The full count, the digests, a repeat and another sponsor's
+    // shares are the model-usage campaign's.)
+    let revoked_before = scalar(&fixture, &format!("SELECT count(*) FROM genui.audit_events WHERE organization_id='{ORG}' AND writer_role='workspace' AND kind='share.revoked'")).await;
     let (epoch, _) = stores.workspace.sign_out_all(&owner).await.unwrap();
     assert_eq!(epoch, 2);
+    assert!(matches!(
+        stores.data.guest_work_reads(&view_only).await,
+        Err(Error::Denied)
+    ));
+    assert!(matches!(
+        stores.data.release_guest_access(&view_only).await,
+        Err(Error::Denied)
+    ));
+    assert!(matches!(
+        stores
+            .data
+            .guest_run_query(&view_only, "total", &json!({}))
+            .await,
+        Err(Error::Denied)
+    ));
+    let signed_out_owner = request(&stores, ORG, PRINCIPAL, 2);
+    assert_eq!(
+        stores
+            .workspace
+            .list_live_shares(&signed_out_owner, APP, WORK)
+            .await
+            .unwrap()[0]
+            .status,
+        "revoked"
+    );
+    assert!(
+        scalar(&fixture, &format!("SELECT count(*) FROM genui.audit_events WHERE organization_id='{ORG}' AND writer_role='workspace' AND kind='share.revoked'")).await > revoked_before
+    );
+    // The epoch alone never ended a share (ADR-014's 2026-11-15 amendment):
+    // with the revocation undone by fixture authority (the row as it was,
+    // version included) and the epoch still 2,
+    // the guest reads, runs and releases again and management reports active.
+    fixture.sql(&format!("UPDATE genui.live_work_shares SET revoked_at=NULL,version=version-1 WHERE organization_id='{ORG}' AND sponsor_id='{PRINCIPAL}'"),"genui");
     stores.data.guest_work_reads(&view_only).await.unwrap();
     stores.data.release_guest_access(&view_only).await.unwrap();
     stores
@@ -432,7 +474,6 @@ async fn campaign() {
         .guest_run_query(&view_only, "total", &json!({}))
         .await
         .unwrap();
-    let signed_out_owner = request(&stores, ORG, PRINCIPAL, 2);
     assert_eq!(
         stores
             .workspace
@@ -477,7 +518,7 @@ async fn campaign() {
         .is_err());
     fixture.sql(&format!("UPDATE genui.memberships SET status='active',membership_epoch=1 WHERE organization_id='{ORG}' AND principal_id='{PRINCIPAL}'; UPDATE genui.entitlements SET status='active',revoked_at=NULL WHERE organization_id='{ORG}' AND principal_id='{PRINCIPAL}'; UPDATE genui.memberships SET role='member' WHERE organization_id='{ORG}' AND principal_id='{REVIEWER}'"),"genui");
     stores.data.guest_work_reads(&view_only).await.unwrap();
-    check(&mut checks,"APP-215: the sponsor's sign-out everywhere advances their epoch and the guest still reads, queries and releases while management reports the share active; removing the sponsor through admin_remove_member denies every guest read, release, query and resolution");
+    check(&mut checks,"APP-215 with APP-238: the sponsor's sign-out everywhere advances their epoch and revokes their live shares in the same transaction (the guest's reads, queries and releases are refused, management reports revoked, share.revoked is on the workspace chain); with the revocation undone and the epoch still advanced the guest reads, queries and releases again and management reports active; removing the sponsor through admin_remove_member denies every guest read, release, query and resolution");
     let flow = stores
         .workspace
         .begin_shared_flow(&share.key, OTHER, b"synthetic sealed verifier")

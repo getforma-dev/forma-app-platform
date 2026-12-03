@@ -1665,7 +1665,7 @@ async fn stub_server(statuses: Vec<u16>) -> (String, Arc<Stub>) {
 fn the_client_retries_server_failures_once_each_and_never_a_client_refusal() {
     runtime().block_on(async {
         let (endpoint, stub) = stub_server(vec![503, 200]).await;
-        let client = Anthropic::new("sk-ant-synthetic-test-key", &endpoint).unwrap();
+        let client = Anthropic::test("sk-ant-synthetic-test-key", &endpoint).unwrap();
         let request = ModelRequest {
             model: "stub-model".into(),
             system: "s".into(),
@@ -1695,14 +1695,14 @@ fn the_client_retries_server_failures_once_each_and_never_a_client_refusal() {
             assert_eq!(body["messages"][0]["content"], "u");
         }
         let (endpoint, stub) = stub_server(vec![400]).await;
-        let client = Anthropic::new("sk-ant-synthetic-test-key", &endpoint).unwrap();
+        let client = Anthropic::test("sk-ant-synthetic-test-key", &endpoint).unwrap();
         assert_eq!(
             client.complete(&request).await.unwrap_err(),
             ModelError::Refused
         );
         assert_eq!(stub.calls.load(Ordering::SeqCst), 1);
         let (endpoint, stub) = stub_server(vec![500, 502, 503, 200]).await;
-        let client = Anthropic::new("sk-ant-synthetic-test-key", &endpoint).unwrap();
+        let client = Anthropic::test("sk-ant-synthetic-test-key", &endpoint).unwrap();
         assert_eq!(
             client.complete(&request).await.unwrap_err(),
             ModelError::Unavailable
@@ -1721,7 +1721,7 @@ fn the_client_sends_nothing_once_its_daily_cap_is_reached() {
     runtime().block_on(async {
         static CAP: model::DailyCap = model::DailyCap::new(2);
         let (endpoint, stub) = stub_server(vec![503, 200]).await;
-        let client = Anthropic::new("sk-ant-synthetic-test-key", &endpoint)
+        let client = Anthropic::test("sk-ant-synthetic-test-key", &endpoint)
             .unwrap()
             .with_daily_cap(&CAP);
         let request = ModelRequest {
@@ -1779,17 +1779,16 @@ fn the_client_sends_nothing_once_its_daily_cap_is_reached() {
 #[test]
 fn each_source_logs_one_model_call_with_its_tokens_and_never_the_prompt() {
     static CAP: model::DailyCap = model::DailyCap::new(100);
-    static MEMBERS: model::MemberDailyCap = model::MemberDailyCap::new(100);
     const MARKER: &str = "prompt-marker-7c41";
     let lines = crate::config::logs::testing::Lines::default();
     let caller = model::test_caller();
     tracing::subscriber::with_default(lines.subscriber(), || {
         runtime().block_on(async {
             let (endpoint, stub) = stub_server(Vec::new()).await;
-            let client = Anthropic::new("sk-ant-synthetic-test-key", &endpoint)
+            let client = Anthropic::test("sk-ant-synthetic-test-key", &endpoint)
                 .unwrap()
                 .with_daily_cap(&CAP)
-                .with_member_daily_cap(&MEMBERS);
+                .with_member_default(100);
             for source in model::Source::ALL {
                 let request = ModelRequest {
                     model: "stub-model".into(),
@@ -1857,17 +1856,17 @@ fn a_failed_attempt_logs_the_provider_status_and_its_class() {
         runtime().block_on(async {
             // A 503, then the retry answers.
             let (endpoint, _) = stub_server(vec![503, 200]).await;
-            let client = Anthropic::new("sk-ant-synthetic-test-key", &endpoint).unwrap();
+            let client = Anthropic::test("sk-ant-synthetic-test-key", &endpoint).unwrap();
             client.complete(&request(20_000)).await.unwrap();
             // A 400 is not retried: the call fails.
             let (endpoint, _) = stub_server(vec![400]).await;
-            let client = Anthropic::new("sk-ant-synthetic-test-key", &endpoint).unwrap();
+            let client = Anthropic::test("sk-ant-synthetic-test-key", &endpoint).unwrap();
             assert_eq!(
                 client.complete(&request(20_000)).await.unwrap_err(),
                 ModelError::Refused
             );
             // Nothing listens: a transport failure, then no time to retry.
-            let client = Anthropic::new(
+            let client = Anthropic::test(
                 "sk-ant-synthetic-test-key",
                 "http://127.0.0.1:9/v1/messages",
             )
@@ -1901,13 +1900,11 @@ fn a_failed_attempt_logs_the_provider_status_and_its_class() {
     assert_eq!(outcomes, ["ok", "failed", "failed"]);
 }
 
-/// APP-222: every product model call names a member. The closed list of
-/// [`model::Caller::System`] reasons in product code is empty: any
-/// `Caller::System` outside `composer/model.rs` (where it is defined and
-/// unit-tested) must add its reason here, in review.
+/// APP-222 and release I (design D11): every model call names a member, so
+/// every call has a ledger row. The `System` form of [`model::Caller`] is
+/// removed, and no code line of any source file names it.
 #[test]
 fn no_product_model_call_is_a_system_call() {
-    const PRODUCT_SYSTEM_REASONS: [&str; 0] = [];
     fn walk(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
@@ -1922,43 +1919,21 @@ fn no_product_model_call_is_a_system_call() {
     let mut files = Vec::new();
     walk(&src, &mut files);
     assert!(files.len() > 100, "the whole source tree is read");
-    let named = system_reasons(&files, &src.join("composer/model.rs"));
-    assert_eq!(
-        named, PRODUCT_SYSTEM_REASONS,
-        "system callers in product code"
-    );
-    // The scan sees what it looks for: model.rs's own unit test names one.
-    assert_eq!(system_reasons(&files, &src.join("none.rs")), ["test"]);
-}
-/// Every system caller's reason written in the code (comment lines aside)
-/// of `files` but `except`; a spelling other than `{ reason: "…" }` on the
-/// same line fails the scan rather than hide.
-fn system_reasons(files: &[std::path::PathBuf], except: &std::path::Path) -> Vec<String> {
-    let needle = ["Caller", "::System"].concat();
-    let mut reasons = Vec::new();
-    for file in files.iter().filter(|f| f.as_path() != except) {
-        let text = std::fs::read_to_string(file).unwrap();
-        for line in text.lines().filter(|l| !l.trim_start().starts_with("//")) {
-            let mut rest = line;
-            while let Some(at) = rest.find(&needle) {
-                rest = &rest[at + needle.len()..];
-                let reason = rest
-                    .trim_start()
-                    .strip_prefix('{')
-                    .map(str::trim_start)
-                    .and_then(|a| a.strip_prefix("reason:"))
-                    .map(str::trim_start)
-                    .and_then(|a| a.strip_prefix('"'))
-                    .and_then(|a| a.split_once('"'))
-                    .map(|(reason, _)| reason.to_owned())
-                    .unwrap_or_else(|| {
-                        panic!("{}: a system caller the scan cannot read", file.display())
-                    });
-                reasons.push(reason);
-            }
-        }
-    }
-    reasons
+    let names = |needle: &str| -> Vec<&std::path::PathBuf> {
+        files
+            .iter()
+            .filter(|file| {
+                std::fs::read_to_string(file)
+                    .unwrap()
+                    .lines()
+                    .any(|line| !line.trim_start().starts_with("//") && line.contains(needle))
+            })
+            .collect()
+    };
+    let system = names(&["Caller", "::System"].concat());
+    assert!(system.is_empty(), "system callers: {system:?}");
+    // The scan sees what it looks for: the member form is named in many files.
+    assert!(names(&["Caller", "::member("].concat()).len() > 5);
 }
 
 // --- The route without a store: the refusal order and the composition ---
