@@ -27,3 +27,5 @@ Authenticated principals, tenant boundaries and service authority.
 | 229 | [APP-227: Beta notice v2 and the charter amendment: keep everyone by default](../0-backlog/APP-227.md) | [PH09](../phases/PH09.md) | S15 | IAM | P1 | S | Backlog | APP-223 |
 | 231 | [APP-229: `extend-entitlement`: an audited, bulk, never-lowering operator extension](../0-backlog/APP-229.md) | [PH09](../phases/PH09.md) | S15 | IAM | P1 | M | Backlog | APP-225 |
 | 232 | [APP-230: Per-member deletion on request (`erase-member`)](../0-backlog/APP-230.md) | [PH09](../phases/PH09.md) | S15 | IAM | P1 | L | Backlog | APP-212, APP-229 |
+| 240 | [APP-238: "Sign out everywhere" also revokes the member's live guest shares](../0-backlog/APP-238.md) | [PH09](../phases/PH09.md) | S15 | IAM | P1 | S | Backlog | APP-215 |
+| 242 | [APP-239: Membership length as plan data, a plan-length renewal, and a warning before a lapse](../0-backlog/APP-239.md) | [PH09](../phases/PH09.md) | S15 | IAM | P1 | M | Backlog | APP-222, APP-229 |
