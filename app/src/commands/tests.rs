@@ -1476,3 +1476,327 @@ fn money_forms_use_exact_major_units_while_json_remains_minor_units() {
         "JSON values are never converted by the form boundary; storage separately refuses this noninteger"
     );
 }
+
+// --- APP-030: general generated forms --------------------------------------
+// The vector (`storage::command_qualification::FORM_PARITY`) holds three
+// forms of a general definition as the server renders them and the one
+// `command_request` each must become. Here: the route's form parse of what a
+// browser posts with no script equals its JSON parse of that request, with
+// one payload identity; and the vector's controls are the form the server
+// renders for the definition. `app/admin/test/form-parity.test.ts` holds the
+// canvas client to the same request, and the command campaign commits it
+// both ways on PostgreSQL.
+
+#[test]
+fn a_general_form_is_one_request_posted_natively_or_sent_by_the_activated_page() {
+    use crate::storage::command_qualification::{form_parity, native_pairs};
+    use axum::http::{HeaderMap, HeaderValue};
+    let vector = form_parity();
+    let (app, work) = (
+        vector["app"].as_str().unwrap(),
+        vector["work"].as_str().unwrap(),
+    );
+    let cases = vector["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 3);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let command = case["command"].as_str().unwrap();
+        // The browser's body, through the urlencoded round trip the route reads.
+        let mut body = url::form_urlencoded::Serializer::new(String::new());
+        for (control, value) in native_pairs(&case["controls"]) {
+            body.append_pair(&control, &value);
+        }
+        let posted: Vec<(String, String)> = url::form_urlencoded::parse(body.finish().as_bytes())
+            .into_owned()
+            .collect();
+        let (form, collection) = routes::parse_form_for_tests(&posted, app, work, command)
+            .unwrap_or_else(|| panic!("{name}: the posted form parses"));
+        assert_eq!(collection, "00000000-0000-4000-8000-000000003012");
+        // The activated page's body, its key in the header as commands.ts sends it.
+        let key = case["request"]["idempotency_key"].as_str().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("idempotency-key", HeaderValue::from_str(key).unwrap());
+        let sent = routes::json_request_for_tests(
+            &headers,
+            &serde_json::to_vec(&case["request"]).unwrap(),
+            app,
+            work,
+            command,
+        )
+        .unwrap_or_else(|code| panic!("{name}: {code}"));
+        assert_eq!(form, sent, "{name}");
+        assert!(form.well_formed(), "{name}");
+        let identity = super::payload::digest(&form).expect("a payload digest");
+        assert_eq!(
+            super::payload::digest(&sent).as_deref(),
+            Some(identity.as_str()),
+            "{name}"
+        );
+        // Every typed value is part of that identity: one control changed
+        // is another payload (a conflict under the same key), or no request.
+        let digest_of = |pairs: &[(String, String)]| {
+            routes::parse_form_for_tests(pairs, app, work, command)
+                .and_then(|(request, _)| super::payload::digest(&request))
+        };
+        let mut edits = 0;
+        for index in 0..posted.len() {
+            if !posted[index].0.starts_with("value.") {
+                continue;
+            }
+            let mut edited = posted.clone();
+            edited[index].1 = match posted[index].1.as_str() {
+                "true" => "false",
+                "false" => "true",
+                _ => "changed",
+            }
+            .to_owned();
+            assert_ne!(
+                digest_of(&edited).as_deref(),
+                Some(identity.as_str()),
+                "{name}: {} edited",
+                posted[index].0
+            );
+            edits += 1;
+        }
+        assert!(edits >= 4, "{name}");
+        // The premise is part of it too; the key is not.
+        for premise in [
+            "expected_record_version",
+            "expected_work_version",
+            "schema_version_expected",
+        ] {
+            let mut moved = posted.clone();
+            let slot = moved.iter_mut().find(|(n, _)| n == premise).unwrap();
+            slot.1 = (slot.1.parse::<i64>().unwrap() + 1).to_string();
+            assert_ne!(
+                digest_of(&moved).as_deref(),
+                Some(identity.as_str()),
+                "{name}: {premise}"
+            );
+        }
+        let mut rekeyed = posted.clone();
+        let slot = rekeyed
+            .iter_mut()
+            .find(|(n, _)| n == "idempotency_key")
+            .unwrap();
+        slot.1 = "f".repeat(32);
+        assert_eq!(
+            digest_of(&rekeyed).as_deref(),
+            Some(identity.as_str()),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_parity_vector_is_the_form_the_server_renders_for_the_general_definition() {
+    use crate::storage::command_qualification::{form_parity, general_forms_definition, FORMS_APP};
+    use crate::storage::{RecordCommand, RecordDetail, RecordField, RecordRow, RecordsListing};
+    let definition = general_forms_definition();
+    crate::admission::admit_definition(&serde_json::to_vec(&definition).unwrap())
+        .expect("the general forms definition admits");
+    let content = &definition["content"];
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let entries = content["record_schemas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|schema| schema["id"] == "entries")
+        .unwrap();
+    let fields: Vec<RecordField> = entries["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|field| RecordField {
+            id: text(&field["id"]),
+            value_type: field["value_type"].clone(),
+            nullable: field["nullable"].as_bool().unwrap(),
+            value: json!({"type": "null"}),
+            writable: false,
+        })
+        .collect();
+    let commands: Vec<RecordCommand> = content["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|command| command["record_schema_id"] == "entries")
+        .map(|command| RecordCommand {
+            id: text(&command["id"]),
+            operation: text(&command["operation"]),
+            writable_fields: command["writable_fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(text)
+                .collect(),
+            transitions: command["transitions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| (text(&t["field_id"]), text(&t["from"]), text(&t["to"])))
+                .collect(),
+            rules: crate::storage::rules::Rules {
+                transitions: Vec::new(),
+                initial: command
+                    .get("initial")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(|initial| (text(&initial["field_id"]), text(&initial["value"]), None))
+                    .collect(),
+            },
+        })
+        .collect();
+    let vector = form_parity();
+    assert_eq!(vector["app"], FORMS_APP);
+    let (app, work) = (text(&vector["app"]), text(&vector["work"]));
+    let places = "00000000-0000-4000-8000-000000003014";
+    for case in vector["cases"].as_array().unwrap() {
+        let name = text(&case["name"]);
+        let command = text(&case["command"]);
+        let controls = case["controls"].as_array().unwrap();
+        let hidden = |wanted: &str| {
+            let mut found = controls.iter().filter(|c| c["name"] == wanted);
+            let control = found.next().unwrap_or_else(|| panic!("{name}: {wanted}"));
+            assert!(found.next().is_none() && control["type"] == "hidden");
+            text(&control["value"])
+        };
+        let detail = RecordDetail {
+            record_id: hidden("record_id"),
+            collection: hidden("collection_id"),
+            schema: "entries".into(),
+            schema_version: 1,
+            publication: hidden("publication_id"),
+            definition_digest: format!("sha256:{}", "7".repeat(64)),
+            work_version: 1,
+            version: hidden("expected_record_version").parse().unwrap(),
+            fields: fields.clone(),
+            commands: commands.clone(),
+            can_write: true,
+            bindings: vec![("places".to_owned(), places.to_owned())],
+            own: false,
+        };
+        let mut view = super::view_for_command(
+            &app,
+            &work,
+            &detail,
+            hidden("csrf"),
+            hidden("idempotency_key"),
+            Some(&command),
+        );
+        assert_eq!(
+            (view.command.as_str(), view.can_write),
+            (command.as_str(), true)
+        );
+        assert_eq!(
+            view.action,
+            format!("/v1/work/{app}/{work}/commands/{command}")
+        );
+        // The picker: the vector's place when the case selects one, nothing
+        // to choose when its select is disabled.
+        let picked = controls
+            .iter()
+            .find(|c| c["name"] == "value.place" && c["disabled"] != json!(true))
+            .map(|c| text(&c["value"]));
+        if super::writes_reference(&view) {
+            let listing = RecordsListing {
+                app: app.clone(),
+                work: work.clone(),
+                publication: detail.publication.clone(),
+                definition_digest: String::new(),
+                work_version: 1,
+                can_write: true,
+                collections: Vec::new(),
+                records: picked
+                    .iter()
+                    .map(|record| RecordRow {
+                        record_id: record.clone(),
+                        collection: places.into(),
+                        schema: "places".into(),
+                        version: 1,
+                        commit_sequence: 1,
+                        committed_at: "2026-12-02T15:00:00Z".into(),
+                        creator: String::new(),
+                        updater: String::new(),
+                        values: json!([{"field_id": "name", "value": {"type": "text", "value": "Depot"}}]),
+                    })
+                    .collect(),
+                truncated: false,
+            };
+            super::fill_references(&mut view, &detail.bindings, &listing);
+        }
+        // The hidden premise, in the order every renderer writes it.
+        let premise = [
+            ("csrf", &view.csrf),
+            ("idempotency_key", &view.idempotency_key),
+            ("collection_id", &view.collection),
+            ("publication_id", &view.publication),
+            ("schema_id", &view.schema),
+            ("schema_version_expected", &view.schema_version),
+            ("record_id", &view.record_id),
+            ("expected_record_version", &view.version),
+            ("expected_work_version", &view.work_version),
+        ];
+        for (index, (input, shown)) in premise.iter().enumerate() {
+            assert_eq!(controls[index]["name"], *input, "{name}");
+            assert_eq!(&hidden(input), *shown, "{name}: {input}");
+        }
+        // Then one group per writable row, in row order: its control (the
+        // renderers' choice by kind, `pages.rs` and `query/canvas.rs`), then
+        // its spec echo. A row the command does not write has no control.
+        let mut expected: Vec<(String, String, Value)> = Vec::new();
+        for row in view.fields.iter().filter(|row| row.writable) {
+            let input = |kind: &str, value: Value| (row.input.clone(), kind.to_owned(), value);
+            if row.kind == "multi_enum" {
+                expected.push(input("hidden", json!("")));
+                for choice in &row.choices {
+                    expected.push(input("checkbox", json!(choice.value)));
+                }
+            } else if row.nothing_to_choose {
+                expected.push(input("select", json!("")));
+            } else if let Some(choice) = row.choices.iter().find(|choice| choice.selected) {
+                expected.push(input("select", json!(choice.value)));
+            } else {
+                // A text box: the vector holds what the member typed, except
+                // a declared initial value, which the server fills in.
+                let typed = controls
+                    .iter()
+                    .find(|c| c["name"] == row.input.as_str())
+                    .map(|c| c["value"].clone())
+                    .unwrap_or_default();
+                if row.id == "state" {
+                    assert_eq!((row.value.as_str(), &typed), ("open", &json!("open")));
+                }
+                expected.push(input("text", typed));
+            }
+            expected.push((
+                row.spec_input.clone(),
+                "hidden".to_owned(),
+                serde_json::from_str(&row.spec).unwrap(),
+            ));
+        }
+        let rendered: Vec<(String, String, Value)> = controls[premise.len()..]
+            .iter()
+            .map(|c| {
+                (
+                    text(&c["name"]),
+                    text(&c["type"]),
+                    c.get("json").unwrap_or(&c["value"]).clone(),
+                )
+            })
+            .collect();
+        assert_eq!(rendered, expected, "{name}");
+        let disabled: Vec<&str> = controls
+            .iter()
+            .filter(|c| c["disabled"] == json!(true))
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
+        let nothing: Vec<&str> = view
+            .fields
+            .iter()
+            .filter(|row| row.nothing_to_choose)
+            .map(|row| row.input.as_str())
+            .collect();
+        assert_eq!(disabled, nothing, "{name}");
+    }
+}
