@@ -551,16 +551,18 @@ async fn upload(
     } else {
         Value::Null
     };
+    // `box.file_added` is written by `store_upload` with the row, so a file
+    // stored after its request was dropped is still logged; this line only
+    // carries the timings of an answered upload.
     tracing::info!(
-        event = "box.file_added",
+        event = "box.file_answered",
         organization_id = member.organization(),
         box_id,
         file_id = row.file_id.as_str(),
-        kind = row.kind.as_str(),
         bytes,
         stored_ms,
         total_ms = started.elapsed().as_millis() as u64,
-        "box file added"
+        "box file upload answered"
     );
     document(
         StatusCode::CREATED,
@@ -572,8 +574,9 @@ async fn upload(
 /// APP-019: writes the object and records its row (the upload's one
 /// mutation), discarding an object whose row was definitely not written.
 /// Runs as a spawned task: it finishes even when the request that started
-/// it was dropped. Hands the member back with the stored row (or the
-/// refusal) and the byte count.
+/// it was dropped, and it writes the `box.file_added` log line itself.
+/// Hands the member back with the stored row (or the refusal) and the byte
+/// count.
 async fn store_upload(
     state: Arc<Boxes>,
     member: TrustedRequest,
@@ -619,7 +622,18 @@ async fn store_upload(
     // Review: an object whose row was definitely not written is discarded
     // (an unknown outcome keeps it: the row may exist).
     let row = match stored {
-        Ok(Some(row)) => Ok(row),
+        Ok(Some(row)) => {
+            tracing::info!(
+                event = "box.file_added",
+                organization_id = organization.as_str(),
+                box_id,
+                file_id = row.file_id.as_str(),
+                kind = row.kind.as_str(),
+                bytes,
+                "box file added"
+            );
+            Ok(row)
+        }
         Ok(None) => {
             state.store.discard(&organization, &object_key).await;
             Err(http::problem(StatusCode::CONFLICT, "box_full"))

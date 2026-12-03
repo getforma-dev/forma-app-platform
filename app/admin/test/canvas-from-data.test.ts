@@ -866,6 +866,26 @@ test('uploadFile: a signal cancels the transfer, and sent marks the end of it (A
   xhrs[1]!.respond(201, { file: csvFile(FILE, 'b.csv'), preview: null });
   assert.equal((await finished).file.name, 'b.csv');
   assert.equal(sent, 1, 'sent runs once the whole file has left the browser');
+  // Review fix: progress at 100% is the end of the transfer (some browsers
+  // end the upload only when the answer starts), and it runs sent once.
+  const full = uploadFile(BOX, new File(['a'], 'c.csv'), () => undefined, { sent: () => { sent += 1; } });
+  xhrs[2]!.progress(4, 4);
+  assert.equal(sent, 2, 'progress at 100% withdraws Cancel');
+  xhrs[2]!.sent();
+  assert.equal(sent, 2, 'sent runs only once');
+  xhrs[2]!.respond(201, { file: csvFile(FILE, 'c.csv'), preview: null });
+  await full;
+  // A cancel that may have crossed the end of the transfer is not called certain.
+  for (const [what, steps] of [['before any progress', []], ['after 95%', [[19, 20]]]] as const) {
+    const late = new AbortController();
+    const pendingLate = uploadFile(BOX, new File(['a'], 'd.csv'), () => undefined, { signal: late.signal });
+    const xhr = xhrs[xhrs.length - 1]!;
+    for (const [loaded, total] of steps) xhr.progress(loaded, total);
+    late.abort();
+    const lateError = await pendingLate.catch((caught: unknown) => caught);
+    assert.equal((lateError as { code?: string }).code, 'cancel_unconfirmed', what);
+    assert.equal(refusalText(lateError), 'Upload cancelled. If the file still shows up, it finished uploading before the cancel.');
+  }
 });
 
 test('a folder upload by keyboard alone: limits before transfer, progress, cancel, then pick, sheet and result (APP-019)', async () => {
@@ -929,7 +949,7 @@ test('a folder upload by keyboard alone: limits before transfer, progress, cance
   picker.click('change');
   await settle();
   const second = xhrs[1]!;
-  second.progress(1, 1);
+  second.progress(9, 10);
   tabTo(document_, card, card.all().find((node) => node.getAttribute('aria-label') === 'Cancel uploading q3_metrics.csv'), 'Cancel');
   second.sent();
   assert.equal(document_.activeElement, pick, 'focus leaves the withdrawn Cancel for Add files');
@@ -982,6 +1002,7 @@ test('the empty canvas shows the limits on Bring your files, and its upload noti
   assert.equal(xhrs[0]!.aborted, true);
   assert.equal(xhrs.length, 1, 'the waiting spreadsheet is not sent');
   assert.match(notice.textContent, /q3_metrics\.csv: Upload cancelled\. Nothing was stored\. 1 waiting file was not uploaded\./);
+  assert.equal(document_.activeElement, pick, 'focus leaves the hidden Cancel for Bring your files, not the page');
   assert.equal(document_.created.some((node) => node.classes.has('bx-sheet')), false, 'no file card is placed');
   assert.equal(calls.filter((call) => call.url.includes('/apps') || call.url.endsWith('/data')).length, 0);
 });
@@ -992,4 +1013,108 @@ test('the empty canvas choice carries the upload limits in its own text (APP-019
   const source = await readFile(new URL('../src/canvas/app.tsx', import.meta.url), 'utf8');
   const choice = source.slice(source.indexOf('data-empty-upload-pick'), source.indexOf('</button>', source.indexOf('data-empty-upload-pick')));
   assert.ok(choice.includes(`<span class="cv-choice-limits" data-upload-limits>${UPLOAD_LIMITS}.</span>`), 'Bring your files names the same limits as a folder, inside the button');
+});
+
+// --- APP-019 review fixes (2026-12-02) ---
+
+test('a notice replaced at the end of the transfer keeps keyboard focus inside it (APP-019 review)', async () => {
+  const document_ = freshDocument();
+  xhrs.length = 0;
+  (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = ControlledXHR;
+  fakeFetch(() => ({ status: 201, body: { box: { box_id: BOX, number: 1, name: 'Uploads', kind: 'uploads', owner: true, file_count: 0, created_at: '2026-12-02T00:00:00Z' } } }));
+  const { dropAnywhere } = await import('../src/canvas/boxes.ts');
+  const pending = dropAnywhere(new File(['notes'], 'notes.txt', { type: 'text/plain' }));
+  const notice = document_.getElementById('bx-notice')!;
+  assert.match(notice.textContent, /Uploading notes\.txt…/, 'the drop is answered before Uploads is found');
+  await settle();
+  const cancel = tabTo(document_, document_.body, button(notice, 'Cancel'), 'the notice’s Cancel');
+  xhrs[0]!.progress(5, 5);
+  assert.match(notice.textContent, /Checking notes\.txt…/);
+  assert.equal(button(notice, 'Cancel'), undefined, 'Cancel is withdrawn once the file has left the browser');
+  assert.notEqual(document_.activeElement, cancel);
+  assert.equal(document_.activeElement, notice.all().find((node) => node.getAttribute('aria-label') === 'Dismiss'), 'focus stays in the notice, on Dismiss');
+  xhrs[0]!.respond(201, { file: { ...csvFile(FILE, 'notes.txt'), kind: 'text', media_type: 'text/plain' }, preview: null });
+  assert.equal(await pending, 'stored');
+  assert.ok(button(notice, 'Open Uploads'));
+  assert.equal(document_.activeElement, button(notice, 'Open Uploads'), 'the result notice takes focus on its action');
+});
+
+test('a cancel that may have crossed the end of the transfer does not claim nothing was stored (APP-019 review)', async () => {
+  const document_ = freshDocument();
+  xhrs.length = 0;
+  (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = ControlledXHR;
+  fakeFetch(() => ({ status: 201, body: { box: { box_id: BOX, number: 1, name: 'Uploads', kind: 'uploads', owner: true, file_count: 0, created_at: '2026-12-02T00:00:00Z' } } }));
+  const { dropAnywhere } = await import('../src/canvas/boxes.ts');
+  const pending = dropAnywhere(new File(['amount\n1'], 'late.csv', { type: 'text/csv' }));
+  await settle();
+  xhrs[0]!.progress(19, 20);
+  const notice = document_.getElementById('bx-notice')!;
+  enter(document_, tabTo(document_, document_.body, button(notice, 'Cancel'), 'the notice’s Cancel'));
+  assert.equal(await pending, 'cancelled');
+  assert.match(notice.textContent, /late\.csv: Upload cancelled\. If the file still shows up, it finished uploading before the cancel\./);
+  assert.doesNotMatch(notice.textContent, /Nothing was stored/);
+  assert.ok(button(notice, 'Open Uploads'), 'the customer can look in Uploads');
+});
+
+test('several files dropped on a card upload one at a time, each with its Cancel, and a cancel skips the rest (APP-019 review)', async () => {
+  const document_ = freshDocument();
+  xhrs.length = 0;
+  (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = ControlledXHR;
+  fakeFetch(() => ({ status: 201, body: { box: { box_id: BOX, number: 1, name: 'Uploads', kind: 'uploads', owner: true, file_count: 0, created_at: '2026-12-02T00:00:00Z' } } }));
+  const { dropOnCard } = await import('../src/canvas/boxes.ts');
+  const pending = dropOnCard(['a.txt', 'b.txt', 'c.txt'].map((name) => new File([name], name, { type: 'text/plain' })));
+  await settle();
+  assert.equal(xhrs.length, 1, 'only one file is in transfer');
+  const notice = document_.getElementById('bx-notice')!;
+  assert.match(notice.textContent, /1 of 3: Uploading a\.txt…/);
+  xhrs[0]!.progress(1, 1);
+  xhrs[0]!.respond(201, { file: { ...csvFile(FILE, 'a.txt'), kind: 'text', media_type: 'text/plain' }, preview: null });
+  await settle();
+  assert.equal(xhrs.length, 2, 'the next file starts when the first is done');
+  xhrs[1]!.progress(1, 4);
+  assert.match(notice.textContent, /2 of 3: Uploading b\.txt… 25%/);
+  enter(document_, tabTo(document_, document_.body, button(notice, 'Cancel'), 'the second file’s Cancel'));
+  await pending;
+  assert.equal(xhrs[1]!.aborted, true);
+  assert.equal(xhrs.length, 2, 'the waiting file is not sent');
+  assert.match(notice.textContent, /b\.txt: Upload cancelled\. Nothing was stored\. 1 waiting file was not uploaded\./);
+});
+
+test('a folder cancel that crossed the end of the transfer reads the folder again before answering (APP-019 review)', async () => {
+  const document_ = freshDocument();
+  xhrs.length = 0;
+  (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = ControlledXHR;
+  const stored: ReturnType<typeof csvFile>[] = [];
+  let reads = 0;
+  const box = { box_id: BOX, number: 1, name: 'Q3 board pack', kind: 'box', app_id: null, owner: true, file_count: 0, created_at: '2026-12-02T00:00:00Z' };
+  fakeFetch((call) => {
+    if (call.method === 'GET' && call.url === `/v1/boxes/${BOX}`) {
+      reads += 1;
+      // The server finishes storing the file only after the first read.
+      if (reads === 2) stored.push(csvFile(FILE, 'late.csv'));
+      return { status: 200, body: { box: { ...box, file_count: stored.length }, files: [...stored], apps: [] } };
+    }
+    return { status: 200, body: { boxes: [] } };
+  });
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = ((handler: () => void, ms?: number) => real(handler, ms === 1500 ? 0 : ms)) as typeof setTimeout;
+  try {
+    const { buildBoxCard } = await import('../src/canvas/boxes.ts');
+    const built = buildBoxCard({ box, files: [], apps: [] } as never);
+    const card = built.card as unknown as FakeNode;
+    document_.body.append(card);
+    const status = card.querySelector('.bx-card-status')!;
+    const picker = card.all().find((node) => node.tagName === 'input' && node.attributes.get('type') === 'file')!;
+    picker.files = [new File(['amount\n1'], 'late.csv', { type: 'text/csv' })];
+    picker.click('change');
+    await settle();
+    xhrs[0]!.progress(19, 20);
+    enter(document_, tabTo(document_, card, card.all().find((node) => node.getAttribute('aria-label') === 'Cancel uploading late.csv'), 'Cancel'));
+    for (let n = 0; n < 5; n++) await settle();
+    assert.ok(reads >= 2, 'the folder is read again after a pause');
+    assert.match(status.textContent, /late\.csv finished uploading before the cancel reached the server, so it is in the folder\./);
+    assert.equal(card.querySelectorAll('.bx-tile').length, 1);
+  } finally {
+    globalThis.setTimeout = real;
+  }
 });

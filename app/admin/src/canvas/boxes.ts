@@ -40,7 +40,7 @@
 // and a drop target), which makes a new folder holding the files.
 import {
   ACCEPT, mergeSheetPlacements, contentUrl, createBox, FOLDER_ALIASES, FOLDER_COMMAND, FORMATION_PROMPT, NOUN, noun, NOUN_PLURAL, nouns, renameBox, wantsBrief, fetchPreview, formatBytes, getBox, isDataFile, lineage, idempotencyKey, listBoxes, makeApp, makeCard,
-  BoxError, MAX_BOX_FILES, MAX_FILE_BYTES, refusalText, UPLOAD_LIMITS, uploadFile, uploadsBox,
+  isCancel, MAX_BOX_FILES, MAX_FILE_BYTES, refusalText, UPLOAD_LIMITS, uploadFile, uploadsBox,
   type Box, type BoxContents, type BoxFile, type Preview,
 } from './box-api';
 import { openViewer, setMakeDataHandler } from './box-viewer';
@@ -96,6 +96,29 @@ export function setFolderAsk(handler: ((boxId: string, name: string) => void) | 
 
 // --- The notice (non-blocking status with actions) ---
 
+/**
+ * APP-019: where keyboard focus goes when the notice holding it is hidden:
+ * the control that started the notice's upload while it is still on the
+ * page, else the empty canvas's Bring your files, else the intent bar.
+ */
+let noticeReturn: HTMLElement | null = null;
+function rememberNoticeReturn(): void {
+  const active = document.activeElement as HTMLElement | null;
+  if (active && active !== document.body && !active.closest?.('#bx-notice')) noticeReturn = active;
+}
+function hideNotice(host: HTMLElement): void {
+  if (host.contains(document.activeElement)) {
+    const shown = (node: HTMLElement | null | undefined): node is HTMLElement => {
+      if (!node?.isConnected) return false;
+      for (let at: HTMLElement | null = node; at; at = at.parentElement) if (at.hidden) return false;
+      return true;
+    };
+    [noticeReturn, document.querySelector<HTMLElement>('[data-empty-upload-pick]'), document.getElementById('intent-input')]
+      .find(shown)?.focus();
+  }
+  host.setAttribute('hidden', '');
+}
+
 /** Shows `message` in the canvas notice; returns its text node's element, for progress. */
 function notice(message: string, actions: { label: string; run(): void }[] = [], linger = 12000): HTMLElement {
   announce(message);
@@ -105,23 +128,25 @@ function notice(message: string, actions: { label: string; run(): void }[] = [],
     host = el(document_, 'div', { id: 'bx-notice', class: 'bx-notice', role: 'status', 'aria-live': 'polite' });
     (document_.querySelector('.cv-dock') ?? document_.body).prepend(host);
   }
+  const shown = host;
+  // A replaced notice keeps keyboard focus inside it (its first action, else Dismiss).
+  const hadFocus = shown.contains(document_.activeElement);
   const close = el(document_, 'button', { type: 'button', class: 'bx-notice-close', 'aria-label': 'Dismiss' }, '×');
   const text = el(document_, 'span', { class: 'bx-notice-text' }, message);
-  host.replaceChildren(text,
-    ...actions.map((action) => {
-      const button = el(document_, 'button', { type: 'button', class: 'bx-notice-action' }, action.label);
-      button.addEventListener('click', () => {
-        host?.setAttribute('hidden', '');
-        action.run();
-      });
-      return button;
-    }),
-    close);
-  host.removeAttribute('hidden');
-  close.addEventListener('click', () => host?.setAttribute('hidden', ''));
-  const shown = host;
+  const buttons = actions.map((action) => {
+    const button = el(document_, 'button', { type: 'button', class: 'bx-notice-action' }, action.label);
+    button.addEventListener('click', () => {
+      hideNotice(shown);
+      action.run();
+    });
+    return button;
+  });
+  shown.replaceChildren(text, ...buttons, close);
+  shown.removeAttribute('hidden');
+  close.addEventListener('click', () => hideNotice(shown));
+  if (hadFocus) (buttons[0] ?? close).focus();
   globalThis.clearTimeout(Number(shown.dataset.timer ?? 0));
-  if (linger > 0) shown.dataset.timer = String(globalThis.setTimeout(() => shown.setAttribute('hidden', ''), linger));
+  if (linger > 0) shown.dataset.timer = String(globalThis.setTimeout(() => hideNotice(shown), linger));
   return text;
 }
 
@@ -479,16 +504,29 @@ export function buildBoxCard(initial: BoxContents) {
           say(`${file.name} was stored, but it could not be read as a table.`);
         }
       } catch (error) {
-        if (error instanceof BoxError && error.code === 'cancelled') {
+        if (isCancel(error)) {
           cancelled = true;
           const waiting = list.length - index - 1;
-          // A cancel that crossed the finished transfer: the file is there, and is said to be.
-          await refresh();
-          const late = contents.files.some((entry) => !before.has(entry.file_id) && entry.name === file.name);
+          // A cancel that may have crossed the finished transfer: the server
+          // may still be storing the file, so the folder is read again after
+          // a pause before saying it is not there, and then only softly.
+          const unsure = error.code === 'cancel_unconfirmed';
+          const arrived = async () => {
+            await refresh();
+            return contents.files.some((entry) => !before.has(entry.file_id) && entry.name === file.name);
+          };
+          let late = await arrived();
+          if (!late && unsure) {
+            row.textContent = `${file.name}: upload cancelled. Checking whether it was stored…`;
+            await pause(CANCEL_RECHECK_MS);
+            late = await arrived();
+          }
           if (late) landed += 1;
           const message = `${late
             ? `${file.name} finished uploading before the cancel reached the server, so it is in the ${noun}.`
-            : `${file.name}: upload cancelled. Nothing was stored.`}${waiting ? ` ${waiting} waiting ${waiting === 1 ? 'file was' : 'files were'} not uploaded.` : ''}`;
+            : unsure
+              ? `${file.name}: upload cancelled. If it still shows up in this ${noun}, it finished uploading before the cancel.`
+              : `${file.name}: upload cancelled. Nothing was stored.`}${waiting ? ` ${waiting} waiting ${waiting === 1 ? 'file was' : 'files were'} not uploaded.` : ''}`;
           row.textContent = message;
           say(message);
           break;
@@ -734,6 +772,7 @@ function noticedUpload(boxId: string, file: File, prefix = '') {
   const controller = new AbortController();
   const label = `${prefix}Uploading ${file.name}…`;
   let checking = false;
+  rememberNoticeReturn();
   const text = notice(label, [{ label: 'Cancel', run: () => controller.abort() }], 0);
   return uploadFile(boxId, file, (fraction) => {
     if (!checking) text.textContent = `${label} ${Math.round(fraction * 100)}%`;
@@ -743,26 +782,52 @@ function noticedUpload(boxId: string, file: File, prefix = '') {
   });
 }
 
-/** Store a spreadsheet as a file icon; never implicitly create an app. */
-export async function dropAnywhere(file: File): Promise<void> {
+/** APP-019: how long a cancel that may have crossed the end of a transfer waits before Uploads or the folder is read again. */
+const CANCEL_RECHECK_MS = 1500;
+const pause = (ms: number) => new Promise<void>((resolve) => { globalThis.setTimeout(resolve, ms); });
+const waitingText = (waiting: number) => (waiting ? ` ${waiting} waiting ${waiting === 1 ? 'file was' : 'files were'} not uploaded.` : '');
+/** After a cancel that may have crossed the end of a transfer, Uploads is read again once the server had time to finish. */
+function recheckUploads(boxId: string): void {
+  globalThis.setTimeout(() => {
+    void refreshBoxes();
+    void open.get(boxId)?.refresh();
+  }, CANCEL_RECHECK_MS);
+}
+
+type DropOutcome = 'stored' | 'refused' | 'cancelled';
+/**
+ * Store a spreadsheet as a file icon; never implicitly create an app.
+ * `prefix` numbers it in a batch; `waiting` is how many files of the batch
+ * follow it (a cancel says they were not uploaded).
+ */
+export async function dropAnywhere(file: File, { prefix = '', waiting = 0 }: { prefix?: string; waiting?: number } = {}): Promise<DropOutcome> {
   const data = isDataFile(file);
   if (file.size > MAX_FILE_BYTES) {
-    notice(`${file.name} is over 20 MB. Nothing was stored.`);
-    return;
+    notice(`${prefix}${file.name} is over 20 MB. Nothing was stored.`);
+    return 'refused';
   }
+  rememberNoticeReturn();
+  notice(`${prefix}Uploading ${file.name}…`, [], 0);
   let uploads: Box;
   try {
     uploads = await uploadsBox();
   } catch (error) {
     notice(refusalText(error));
-    return;
+    return 'refused';
   }
   let uploaded;
   try {
-    uploaded = await noticedUpload(uploads.box_id, file);
+    uploaded = await noticedUpload(uploads.box_id, file, prefix);
   } catch (error) {
+    if (isCancel(error)) {
+      const unsure = error.code === 'cancel_unconfirmed';
+      if (unsure) recheckUploads(uploads.box_id);
+      notice(`${file.name}: ${refusalText(error)}${waitingText(waiting)}`,
+        unsure ? [{ label: 'Open Uploads', run: () => void openBox(uploads.box_id).then(announce) }] : []);
+      return 'cancelled';
+    }
     notice(`${file.name}: ${refusalText(error)}`);
-    return;
+    return 'refused';
   }
   void refreshBoxes();
   void open.get(uploads.box_id)?.refresh();
@@ -770,9 +835,22 @@ export async function dropAnywhere(file: File): Promise<void> {
   if (!data) {
     notice(data ? `${file.name} was kept in Uploads, but it could not be read as a table.` : `${file.name} was kept in Uploads.`,
       [{ label: 'Open Uploads', run: () => void openBox(uploads.box_id).then(announce) }]);
-    return;
+    return 'stored';
   }
   offerSheet(uploads.box_id, uploaded.file, found && !('refused' in found) ? found : undefined);
+  return 'stored';
+}
+
+/**
+ * APP-019: files dropped on a card go to Uploads one at a time, so the one
+ * notice always shows the file in transfer and its Cancel, and a cancel
+ * also skips the files still waiting.
+ */
+export async function dropOnCard(files: File[]): Promise<void> {
+  for (const [index, file] of files.entries()) {
+    const prefix = files.length > 1 ? `${index + 1} of ${files.length}: ` : '';
+    if (await dropAnywhere(file, { prefix, waiting: files.length - index - 1 }) === 'cancelled') return;
+  }
 }
 
 /** Store spreadsheets as file icons. A folder is for anything else. */
@@ -796,9 +874,10 @@ async function uploadAsSheets(files: File[], suffix = ''): Promise<string> {
       stored.push({ file: uploaded.file, preview: found && !('refused' in found) ? found : undefined });
     } catch (error) {
       failures.push(`${file.name}: ${refusalText(error)}`);
-      if (error instanceof BoxError && error.code === 'cancelled') {
-        const waiting = files.length - index - 1;
-        if (waiting) failures.push(`${waiting} waiting ${waiting === 1 ? 'file was' : 'files were'} not uploaded.`);
+      if (isCancel(error)) {
+        if (error.code === 'cancel_unconfirmed') recheckUploads(uploads.box_id);
+        const waiting = waitingText(files.length - index - 1);
+        if (waiting) failures.push(waiting.trim());
         break;
       }
     }
@@ -1398,7 +1477,7 @@ export function startBoxes(document_: Document): void {
       const list = Array.from((event as DragEvent).dataTransfer?.files ?? []).slice(0, 20);
       if (!list.length) return;
       // Empty canvas: a new folder holds them. On another card: Uploads, as before.
-      if ((event.target as Element | null)?.closest('.cv-item')) for (const file of list.slice(0, 5)) void dropAnywhere(file);
+      if ((event.target as Element | null)?.closest('.cv-item')) void dropOnCard(list.slice(0, 5));
       else void newUntitled(list).then(announce);
     });
   }

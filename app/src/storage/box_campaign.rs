@@ -235,10 +235,18 @@ async fn try_upload(
     })
 }
 
-/// APP-019: an upload the member cancels mid-transfer. The headers declare
-/// the whole multipart body, half of it is sent, then the connection is
-/// closed, as a browser does when the canvas aborts the request.
-async fn cancelled_upload(stand: &Stand, cookie: &str, box_id: &str, name: &str, bytes: &[u8]) {
+/// APP-019: an upload over a raw socket. The headers declare the whole
+/// multipart body; `whole` sends all of it, otherwise only half. The caller
+/// closes the connection by dropping the socket, as a browser does when the
+/// canvas aborts the request.
+async fn raw_upload(
+    stand: &Stand,
+    cookie: &str,
+    box_id: &str,
+    name: &str,
+    bytes: &[u8],
+    whole: bool,
+) -> tokio::net::TcpStream {
     use tokio::io::AsyncWriteExt;
     let boundary = "----formacampaignboundary7MA4YWxk";
     let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").into_bytes();
@@ -251,10 +259,22 @@ async fn cancelled_upload(stand: &Stand, cookie: &str, box_id: &str, name: &str,
         cookies::SESSION,
         body.len()
     );
+    let sent = if whole { body.len() } else { body.len() / 2 };
     socket.write_all(head.as_bytes()).await.unwrap();
-    socket.write_all(&body[..body.len() / 2]).await.unwrap();
+    socket.write_all(&body[..sent]).await.unwrap();
     socket.flush().await.unwrap();
-    drop(socket);
+    socket
+}
+
+/// Waits (up to 10 s) until `sql` counts `want`.
+async fn until_count(fixture: &Fixture, sql: &str, want: i64, what: &str) {
+    for _ in 0..500 {
+        if scalar(fixture, sql).await == want {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("{what}: `{sql}` never counted {want}");
 }
 
 fn generated_reply() -> String {
@@ -648,14 +668,17 @@ async fn campaign() {
     .await;
     // APP-019: a member cancels mid-transfer (half the declared body, then
     // the connection closes): the server stores nothing.
-    cancelled_upload(
-        &stand,
-        &maya_cookie,
-        &box_id,
-        "cancelled.txt",
-        &vec![b'c'; 64 * 1024],
-    )
-    .await;
+    drop(
+        raw_upload(
+            &stand,
+            &maya_cookie,
+            &box_id,
+            "cancelled.txt",
+            &vec![b'c'; 64 * 1024],
+            false,
+        )
+        .await,
+    );
     let wrong = upload(&stand, &maya_cookie, &box_id, "numbers.csv", &png).await;
     assert_eq!(
         (wrong.status, wrong.json()["code"].clone()),
@@ -688,7 +711,7 @@ async fn campaign() {
         .as_str()
         .unwrap()
         .to_owned();
-    for n in 0..20 {
+    for n in 0..19 {
         let answer = upload(
             &stand,
             &maya_cookie,
@@ -699,6 +722,46 @@ async fn campaign() {
         .await;
         assert_eq!(answer.status, StatusCode::CREATED);
     }
+    // APP-019: the 20th file's request is dropped after its whole body
+    // arrived and its object was written, while the server waits to record
+    // its row (another session holds the folder's row FOR UPDATE, under the
+    // 1 s lock_timeout). The object and its row still land together.
+    let objects_dropped = walk(&objects);
+    let rows_sql = format!("SELECT count(*) FROM genui.box_files WHERE organization_id='{ORG}'");
+    let rows_dropped = scalar(&c.fixture, &rows_sql).await;
+    let holder = c.fixture.operator().await;
+    holder
+        .client
+        .batch_execute(&format!(
+            "BEGIN; SELECT 1 FROM genui.boxes WHERE box_id='{full}' FOR UPDATE"
+        ))
+        .await
+        .unwrap();
+    let socket = raw_upload(&stand, &maya_cookie, &full, "note-19.txt", b"note 19", true).await;
+    until_count(
+        &c.fixture,
+        "SELECT least(count(*), 1) FROM pg_locks WHERE NOT granted",
+        1,
+        "the upload waits on the folder's row",
+    )
+    .await;
+    assert_eq!(
+        walk(&objects),
+        objects_dropped + 1,
+        "the object is written before the row"
+    );
+    drop(socket);
+    // The server sees the closed connection and drops the request.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    holder.client.batch_execute("COMMIT").await.unwrap();
+    until_count(
+        &c.fixture,
+        &rows_sql,
+        rows_dropped + 1,
+        "the dropped request's row is still recorded",
+    )
+    .await;
+    assert_eq!(walk(&objects), objects_dropped + 1);
     let objects_full = walk(&objects);
     let twenty_first = upload(&stand, &maya_cookie, &full, "note-20.txt", b"one too many").await;
     assert_eq!(
@@ -719,7 +782,7 @@ async fn campaign() {
         .await,
         rows_before + 20
     );
-    check(&mut checks, "refusals: a CSV carrying PNG bytes (422 unsupported_file), a 25 MB file (413 file_too_large) and a 21st file (409 box_full) are refused with neutral codes, and a transfer cancelled halfway (APP-019) is dropped; no object and no row is written for any of them");
+    check(&mut checks, "refusals: a CSV carrying PNG bytes (422 unsupported_file), a 25 MB file (413 file_too_large) and a 21st file (409 box_full) are refused with neutral codes, and a transfer cancelled halfway (APP-019) is dropped; no object and no row is written for any of them; a request dropped after its whole body arrived, while its row waits on a lock, still ends with its object and its row (APP-019)");
 
     // --- The viewer route and the uniform 404 ---
     let pdf_path = format!(

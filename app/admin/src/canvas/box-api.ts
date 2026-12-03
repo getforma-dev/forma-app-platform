@@ -34,7 +34,7 @@ export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 export const MAX_BOX_FILES = 20;
 export const ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.csv,.xlsx,.txt,.md';
 /** APP-019: the upload limits, shown before any transfer starts (the server enforces the same). */
-export const UPLOAD_LIMITS = 'Up to 20 files, 20 MB each: PDF, image, CSV, XLSX or text';
+export const UPLOAD_LIMITS = `Up to ${MAX_BOX_FILES} files, ${MAX_FILE_BYTES / (1024 * 1024)} MB each: PDF, image, CSV, XLSX or text`;
 export const COLUMN_TYPES = ['text', 'integer', 'decimal', 'money', 'date', 'timestamp', 'boolean'] as const;
 export type ColumnType = (typeof COLUMN_TYPES)[number];
 export type FileKind = 'pdf' | 'image' | 'csv' | 'xlsx' | 'text';
@@ -143,6 +143,7 @@ const REFUSALS: Record<string, string> = {
   box_full: `This ${noun} already holds 20 files. Nothing was stored.`,
   too_many_requests: 'Too many uploads in a short time. Try again in a moment.',
   cancelled: 'Upload cancelled. Nothing was stored.',
+  cancel_unconfirmed: 'Upload cancelled. If the file still shows up, it finished uploading before the cancel.',
   data_refused: 'Those column types do not fit the file’s values. Nothing was registered.',
   not_a_folder_request: `That did not read as a request about this ${noun}.`,
   could_not_compose: `An app could not be built from this ${noun} right now. Nothing was placed.`,
@@ -327,13 +328,22 @@ export async function getBox(boxId: string): Promise<BoxContents> {
 
 export type Uploaded = { file: BoxFile; preview: Preview | { refused: string } | null };
 /**
- * APP-019: `signal` cancels the transfer (a `cancelled` refusal; the server
- * reads the whole body before it stores anything, so a cancelled transfer
- * stores nothing). `sent` runs once the whole file has left the browser:
- * from then on the server may already be storing it, so callers stop
- * offering Cancel.
+ * APP-019: `signal` cancels the transfer. The server reads the whole body
+ * before it stores anything, so a transfer cut off early stores nothing: a
+ * `cancelled` refusal. Progress is reported in steps, so a cancel after the
+ * last step showed 90% or more, or before any step, may have crossed the
+ * end of the transfer: a `cancel_unconfirmed` refusal, and the caller checks
+ * or says the file may be there. `sent` runs once the whole file has left
+ * the browser (progress at 100%, or the end of the upload, whichever comes
+ * first; some browsers end the upload only when the answer starts): from
+ * then on the server may already be storing it, so callers stop offering
+ * Cancel.
  */
 export type UploadOptions = { signal?: AbortSignal; sent?: () => void };
+/** APP-019: a refusal that is the member's own cancel (certain or not). */
+export function isCancel(error: unknown): error is BoxError {
+  return error instanceof BoxError && (error.code === 'cancelled' || error.code === 'cancel_unconfirmed');
+}
 /** One file, one multipart part named `file`, with progress (0..1). */
 export function uploadFile(boxId: string, file: File, progress: (fraction: number) => void, options: UploadOptions = {}): Promise<Uploaded> {
   return new Promise((resolve, reject) => {
@@ -352,17 +362,28 @@ export function uploadFile(boxId: string, file: File, progress: (fraction: numbe
     xhr.open('POST', `/v1/boxes/${boxId}/files`);
     xhr.responseType = 'text';
     let settled = false;
+    let gone = false;
+    let reached: number | null = null;
     const cancel = () => xhr.abort();
     const done = () => { settled = true; signal?.removeEventListener('abort', cancel); };
+    const leave = () => {
+      if (settled || gone) return;
+      gone = true;
+      sent?.();
+    };
     signal?.addEventListener('abort', cancel, { once: true });
     xhr.upload.addEventListener('progress', (event) => {
-      if (event.lengthComputable) progress(event.loaded / event.total);
+      if (!event.lengthComputable) return;
+      reached = event.loaded / event.total;
+      progress(reached);
+      if (event.loaded >= event.total) leave();
     });
-    xhr.upload.addEventListener('load', () => { if (!settled) sent?.(); });
+    xhr.upload.addEventListener('load', leave);
     xhr.addEventListener('abort', () => {
       if (settled) return;
       done();
-      reject(new BoxError('cancelled', 0));
+      const early = !gone && reached !== null && reached < 0.9;
+      reject(new BoxError(early ? 'cancelled' : 'cancel_unconfirmed', 0));
     });
     xhr.addEventListener('error', () => {
       if (settled) return;
