@@ -12,7 +12,7 @@ The beta has **no availability target, no service guarantee and no support commi
 | --- | --- | --- |
 | Service | One Fargate task, 2 vCPU and 8 GiB (`ServiceDesiredCount` 1) | `infra/src/stack.ts:336`, `:412` |
 | Database | PostgreSQL 16 on `db.t4g.small`, 20 GiB gp3, encrypted, **single-AZ**, 7-day automated backups, deletion protection | `infra/src/stack.ts:214-223` |
-| Data location | The United States (us-east-1) | `app/src/auth/notice.rs:25`; `docs/operations/RELEASE-H-CHECKLIST.md:53` |
+| Data location | The United States (us-east-1) | `app/src/auth/notice.rs:25`; `docs/operations/RELEASE-H-CHECKLIST.md:54` |
 | Sign-in | fAuth on one EC2 host (`FauthBetaHost`), run by FormaStack | `docs/operations/TRIAL-RUNBOOK.md:678` |
 
 ## Planned interruptions
