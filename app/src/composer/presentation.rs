@@ -147,8 +147,9 @@ async fn read(
     {
         return http::not_found();
     }
-    let Some((_, member)) = crate::sharing::session(&auth, request.headers()).await else {
-        return http::not_found();
+    let (_, member) = match crate::sharing::session(&auth, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let Some(stores) = &auth.stores else {
         return http::not_found();
@@ -209,8 +210,9 @@ async fn save(
     {
         return http::not_found();
     }
-    let Some((_, member)) = crate::sharing::session(&auth, &parts.headers).await else {
-        return http::not_found();
+    let (_, member) = match crate::sharing::session(&auth, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     if let Err(retry) = auth
         .limits

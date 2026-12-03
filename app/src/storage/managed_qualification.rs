@@ -30,7 +30,8 @@
 //! # Output (stdout-drain contract)
 //!
 //! stdout carries libtest's own lines, `APP008 check: <name>` progress lines
-//! (the first shares libtest's `test <name> ... ` line) and at most one final
+//! (the first shares libtest's `test <name> ... ` line), `APP008 note: <text>`
+//! lines that are a record and never a check (APP-086), and at most one final
 //! line beginning `APP008_MANAGED_RESULT <json>`, preceded by a newline, whose
 //! JSON is at most 8,192 bytes. Readers select lines by that prefix. The reader (the qualification supervisor or the local
 //! harness) must drain stdout and stderr continuously until EOF: `println!`
@@ -133,12 +134,12 @@ const SEED_INPUTS: [(&str, &str, &str); 6] = [
     (
         "seed_program_sha256",
         "app/runtime/tenant_seed.py",
-        "3f93513b09bb963d22e14d40e1ef2129b901b6f1fc655ad25320df4c00d52f89",
+        "bbe493b4dc694c8fb9aa79ecb89273a2df7feb8a66b7e84bf584bfc832d2af2b",
     ),
     (
         "seed_validator_sha256",
         "contracts/validate.py",
-        "b48509397f574ad54ba30969709e77883db51f03c29d5f189fe073f978b41309",
+        "851c060c7cf0600a7e7e107ef286df401fe7d18b002b819192fe0ea8c612b6d0",
     ),
     // ADR-011 library (APP-094): the catalog pins every library fixture the
     // `seed-library` command places (each entry's `fixture_sha256`).
@@ -158,7 +159,7 @@ const CHECKS: [&str; 6] = [
     "same-backend commit/error-rollback reuse clears poisoned role/settings, listeners and advisory locks",
 ];
 const QUERY: &[u8] = include_bytes!("../../migrations/catalog-query.json");
-const CATALOG: &[u8] = include_bytes!("../../migrations/catalog-v25.json");
+const CATALOG: &[u8] = include_bytes!("../../migrations/catalog-v26.json");
 const MIGRATIONS: &[u8] = include_bytes!("../../migrations/manifest.json");
 const MANIFEST_LIMIT: u64 = 8192;
 const REGISTRY_LIMIT: u64 = 16384;
@@ -179,7 +180,7 @@ const RESULT_LIMIT: usize = 8192;
 /// tests embed). Only the embedded catalog/migration resources are pinned
 /// separately below. This is a binding of compiled inputs, not a whole-image
 /// or Git-revision attestation.
-const SOURCES: [(&str, &[u8]); 238] = [
+const SOURCES: [(&str, &[u8]); 248] = [
     ("Cargo.lock", include_bytes!("../../../Cargo.lock")),
     ("Cargo.toml", include_bytes!("../../../Cargo.toml")),
     ("app/Cargo.toml", include_bytes!("../../Cargo.toml")),
@@ -666,6 +667,10 @@ const SOURCES: [(&str, &[u8]); 238] = [
         "app/src/storage/mcp_campaign.rs",
         include_bytes!("mcp_campaign.rs"),
     ),
+    (
+        "app/src/storage/member_lifecycle_campaign.rs",
+        include_bytes!("member_lifecycle_campaign.rs"),
+    ),
     ("app/src/storage/mod.rs", include_bytes!("mod.rs")),
     (
         "app/src/storage/org_admin.rs",
@@ -928,12 +933,52 @@ const SOURCES: [(&str, &[u8]); 238] = [
         ),
     ),
     (
+        "contracts/fixtures/impl-2026-11-14.2/canonical-vectors.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-11-14.2/canonical-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/command-recovery.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-11-14.2/command-recovery.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/negative-vectors.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-11-14.2/negative-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/northstar.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-11-14.2/northstar.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/participation.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-11-14.2/participation.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/shared-v1/query-receipt.json",
+        include_bytes!(
+            "../../../contracts/fixtures/impl-2026-11-14.2/shared-v1/query-receipt.json"
+        ),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/spend-review.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-11-14.2/spend-review.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/stored/expense-claims-d70710d3.json",
+        include_bytes!(
+            "../../../contracts/fixtures/impl-2026-11-14.2/stored/expense-claims-d70710d3.json"
+        ),
+    ),
+    (
         "contracts/fixtures/library/catalog.json",
         include_bytes!("../../../contracts/fixtures/library/catalog.json"),
     ),
     (
         "contracts/fixtures/library/time-off.json",
         include_bytes!("../../../contracts/fixtures/library/time-off.json"),
+    ),
+    (
+        "contracts/fixtures/locked-entry.json",
+        include_bytes!("../../../contracts/fixtures/locked-entry.json"),
     ),
     (
         "contracts/fixtures/negative-vectors.json",
@@ -1216,8 +1261,16 @@ fn lower_hex_sha256(value: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
+/// APP-008 review F5 (APP-086): the SHA-256 of one compiled-in source, by
+/// its repository path, for the native campaign's run identity.
+pub(super) fn source_sha256(name: &str) -> Option<String> {
+    SOURCES
+        .iter()
+        .find(|(source, _)| *source == name)
+        .map(|(_, raw)| digest(raw))
+}
 /// Name + NUL + lowercase file SHA-256 + newline per file, then SHA-256.
-fn source_bundle_sha256() -> String {
+pub(super) fn source_bundle_sha256() -> String {
     let mut binding = Vec::new();
     for (name, raw) in SOURCES {
         binding.extend_from_slice(name.as_bytes());

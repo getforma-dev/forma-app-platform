@@ -27,6 +27,10 @@ APP-142 local change in `widget-canvas.ts`, marked "Local change (APP-142)" in t
 
 - Public `resizeItem(item, width, height)` writes one item's window size through the same placement path as a move, so a page can be dragged larger and smaller and the navigator stays in step. The page clamps the size. Widgets do not call it.
 
+APP-151 local change in `widget-canvas.ts`, marked "Local change (APP-151)" in the code:
+
+- A middle press released within 4 px and 300 ms (`isMiddleClick`, `MIDDLE_CLICK_MAX_MOVE_PX`, `MIDDLE_CLICK_MAX_MS`) calls the new `onMiddleClick(target, x, y)` option instead of being a stationary pan; the canvas opens focus from it (`../canvas/focus.ts`). A middle drag pans exactly as before, and a cancelled press is never a click.
+
 APP-113 local change in `widget-canvas.ts` (DS-10), marked "Local change (APP-113)" in the code:
 
 - `#bindItemDrag` gives each mounted item its own `AbortController` for its drag-handle listeners (pointer and keyboard), aborted by `removeItem`, `clearItems` and `dispose`. A card header re-adopted by a new item (stacks, unite, focus) no longer keeps one listener per earlier mount on the canvas-wide signal.

@@ -1,0 +1,19 @@
+$ git apply -R evidence/APP-113/reverts/4-view-superseded-in-slot.patch
+$ admin_test 'canvas-cards.test.ts' 'superseded while it waits for a slot'
+TAP version 13
+# Subtest: a view run superseded while it waits for a slot never fetches (APP-113 canvas finding 4)
+ok 1 - a view run superseded while it waits for a slot never fetches (APP-113 canvas finding 4)
+  ---
+  duration_ms: 103.739958
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 228.345333
+exit 0

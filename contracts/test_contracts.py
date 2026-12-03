@@ -15,6 +15,7 @@ RETAINED_TWO = ROOT / "fixtures" / "impl-2026-10-29.2"
 RETAINED_THREE = ROOT / "fixtures" / "impl-2026-10-29.3"
 RETAINED_SIX = ROOT / "fixtures" / "impl-2026-11-01.2"
 RETAINED_SEVEN = ROOT / "fixtures" / "impl-2026-11-14.1"
+RETAINED_EIGHT = ROOT / "fixtures" / "impl-2026-11-14.2"
 LIBRARY = ROOT / "fixtures" / "library"
 # The fixture identities edition impl-2026-11-14.1 locked; edition impl-2026-11-14.2 retains its copies byte-identically
 # under fixtures/impl-2026-11-14.1/ (the same seven files edition impl-2026-11-01.2 retained).
@@ -27,6 +28,26 @@ EDITION_SEVEN_FIXTURES = {
     "shared-v1/query-receipt": "ccca53f58e24f5ce26e63bf057b58aea9292a8bc8c01d4f77877ead39510bc69",
     "stored/expense-claims-d70710d3": "446e5485a97b1a261b4c5ca6ee6836aee99f43e14140e61f3b41a3dfc97bd059",
 }
+# The fixture identities edition impl-2026-11-14.2 locked; edition impl-2026-12-02.1 retains its copies byte-identically
+# under fixtures/impl-2026-11-14.2/ (edition seven's seven files and the participation specimen).
+EDITION_EIGHT_FIXTURES = {
+    "canonical-vectors": "eb9a4501813c8c90d8fbb756179a64074dd2df0a31883f39e995601afa9354f9",
+    "command-recovery": "b2539b15b32c7086576bd42aed824d823e5fa4c8ed2f40ed57637cdf79d14ecf",
+    "negative-vectors": "b56e6e0995d7e25946ec2bbee3079d6f9fccc83098dee3125fa8cd8366328a52",
+    "northstar": "d9acfd8f399d20ea6dbcabc72dca1437c802a1565ca7119c6dd53587b14e1480",
+    "participation": "6bae4550b4ddbbdc5ed092929040fe2420f7352b13de303b88fbe92c968bbe64",
+    "spend-review": "186162da87532f368ed3c74faafc46c04780cc7331c095dc92f729bead0f0851",
+    "shared-v1/query-receipt": "ccca53f58e24f5ce26e63bf057b58aea9292a8bc8c01d4f77877ead39510bc69",
+    "stored/expense-claims-d70710d3": "446e5485a97b1a261b4c5ca6ee6836aee99f43e14140e61f3b41a3dfc97bd059",
+}
+# Edition impl-2026-12-02.1 (APP-236, ADR-020 §17.43): the negative vectors it adds, in order, after the retained list
+# of edition impl-2026-11-14.2; `admission::tests::LOCKED_VECTORS` reproduces every one by name.
+LOCKED_VECTORS = (
+    "locked carrying a recovery view refused",
+    "locked carrying the current revision refused",
+    "locked at another status refused",
+    "locked with Retry-After refused",
+)
 # Edition impl-2026-11-14.2 (ADR-020 §11): the negative vectors it adds, in order, after the retained list. Each
 # refusal rule of the ADR has at least one; `admission::tests` reproduces every one by name.
 RELEASE_C_VECTORS = (
@@ -816,7 +837,9 @@ class ParticipationEditionTests(unittest.TestCase):
                     validate_bundle(loads(path.read_bytes()), new_content=True)
 
     def test_release_c_vectors_extend_the_retained_list_in_order(self):
-        current = json.loads((ROOT / "fixtures" / "negative-vectors.json").read_text())
+        # This edition's own list is retained in fixtures/impl-2026-11-14.2/ (edition impl-2026-12-02.1 extends the
+        # current list again); the current list keeps it as its leading part (LockedEntryEditionTests).
+        current = json.loads((RETAINED_EIGHT / "negative-vectors.json").read_text())
         retained = json.loads((RETAINED_SEVEN / "negative-vectors.json").read_text())
         self.assertEqual(current[:len(retained)], retained)
         added = current[len(retained):]
@@ -918,3 +941,59 @@ class ParticipationEditionTests(unittest.TestCase):
                 broken["digest"] = digest("app-definition", broken["content"])
                 with self.assertRaises(ContractError):
                     validate(broken)
+
+
+class LockedEntryEditionTests(unittest.TestCase):
+    """Edition impl-2026-12-02.1 (APP-236, ADR-020 §17.43): the 422 problem code `locked` over the retained edition
+    impl-2026-11-14.2. A replacing create whose matched entry another command has already changed is refused with its
+    own code instead of the uniform refusal; the body carries the code alone, under the same pairing rules as
+    `requirement_not_met` and `unchanged`. Nothing else changes."""
+
+    def test_edition_retains_edition_eight_byte_identically(self):
+        for name, identity in EDITION_EIGHT_FIXTURES.items():
+            with self.subTest(fixture=name):
+                self.assertEqual(hashlib.sha256((RETAINED_EIGHT / (name + ".json")).read_bytes()).hexdigest(), identity)
+                retained_unchanged_or_leading(self, RETAINED_EIGHT, name)
+        def kept(name):
+            return loads((RETAINED_EIGHT / (name + ".json")).read_bytes())
+        for name in ("northstar", "spend-review", "stored/expense-claims-d70710d3"):
+            with self.subTest(bundle=name):
+                bundle = kept(name)
+                validate_bundle(bundle)
+                self.assertEqual(bundle["definition"]["digest"], digest("app-definition", bundle["definition"]["content"]))
+        run_negative_vectors(self, json.loads((RETAINED_EIGHT / "negative-vectors.json").read_text()), kept)
+        specimen = kept("participation")
+        for member in ("definition", "definition_v1", "multi_select", "publication", "components_receipt"):
+            with self.subTest(member=member):
+                validate(specimen[member])
+        for code in ("requirement_not_met", "unchanged"):
+            self.assertEqual(validate_problem(specimen[code]), {"status": 422, "code": code})
+        for body in kept("command-recovery")["problems"]:
+            validate_problem(body)
+
+    def test_locked_vectors_extend_the_retained_list_in_order(self):
+        current = json.loads((ROOT / "fixtures" / "negative-vectors.json").read_text())
+        retained = json.loads((RETAINED_EIGHT / "negative-vectors.json").read_text())
+        self.assertEqual(current[:len(retained)], retained)
+        added = current[len(retained):]
+        self.assertEqual(tuple(vector["name"] for vector in added), LOCKED_VECTORS)
+        run_negative_vectors(self, added, fixture)
+
+    def test_the_specimen_is_regenerated_byte_for_byte(self):
+        self.assertEqual((ROOT / "fixtures" / "locked-entry.json").read_text(),
+                         json.dumps(make_fixtures.locked_entry(), ensure_ascii=False, indent=2) + "\n")
+
+    def test_locked_is_a_registered_422_carrying_the_code_alone(self):
+        self.assertIn("locked", SCHEMA["$defs"]["problem"]["properties"]["code"]["enum"])
+        self.assertEqual(SCHEMA["$id"], "https://getforma.dev/contracts/impl-2026-12-02.1/schema.json")
+        self.assertEqual(validate_problem(fixture("locked-entry")["locked"]), {"status": 422, "code": "locked"})
+        for status in (400, 404, 409, 412, 413, 429):
+            with self.subTest(status=status), self.assertRaisesRegex(ContractError, "locked is 422|only a 429"):
+                validate_problem({"status": status, "code": "locked"})
+        with self.assertRaisesRegex(ContractError, "only a 429"):
+            validate_problem({"status": 422, "code": "locked", "limit": "task_queue"})
+        # Every earlier problem body and both earlier 422s keep their verdicts.
+        for body in fixture("command-recovery")["problems"]:
+            validate_problem(body)
+        for code in ("requirement_not_met", "unchanged"):
+            self.assertEqual(validate_problem(fixture("participation")[code]), {"status": 422, "code": code})

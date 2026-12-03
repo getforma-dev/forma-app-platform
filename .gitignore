@@ -19,3 +19,4 @@ credentials/
 
 # Playwright MCP browser session logs and screenshots
 .playwright-mcp/
+/infra/pins.local.json

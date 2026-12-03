@@ -442,3 +442,113 @@ test('grouped record evidence has its own column so app windows hide the entire 
   for(const cell of columns.slice(1)) assert.ok(cell.querySelector('.cv-shaped-receipts'),'evidence data stays attached');
   assert.ok(section.querySelectorAll('.num').some(cell=>cell.textContent==='$412.00'),'the data column remains separate');
 });
+
+// --- APP-113 regression tests (canvas review findings 4, 7 and 10), 2026-12-02 ---
+
+const hold = () => {
+  let release: (response: unknown) => void = () => undefined;
+  const promise = new Promise<unknown>((resolve) => { release = resolve; });
+  return { promise, release };
+};
+const refused = { ok: false, status: 500, json: async () => null, headers: { get: () => null } };
+
+test('a view run superseded while it waits for a slot never fetches (APP-113 canvas finding 4)', async () => {
+  const document_ = freshDocument();
+  const { runView } = await import('../src/canvas/queries.ts');
+  const card = (view: string) => {
+    const node = document_.createElement('article');
+    node.dataset.query = `/v1/work/${APP}/${WORK}/queries/${view}`;
+    document_.body.append(node);
+    return node;
+  };
+  const [first, second, third] = [card('a'), card('b'), card('c')];
+  const calls: string[] = [];
+  const held: ReturnType<typeof hold>[] = [];
+  const request = (async (url: string) => { calls.push(url); const next = hold(); held.push(next); return next.promise; }) as never;
+  // The engine admits two runs at a time: the first two cards hold both slots.
+  const runs = [runView(first as never, {}, request), runView(second as never, {}, request)];
+  await settle();
+  // The third card runs twice while both slots are busy; the newer run supersedes the older.
+  runs.push(runView(third as never, {}, request), runView(third as never, {}, request));
+  await settle();
+  assert.equal(calls.length, 2, 'only the two slot holders fetched');
+  held[0]!.release(refused);
+  await settle();
+  held[1]!.release(refused);
+  await settle();
+  for (const next of held.slice(2)) next.release(refused);
+  await Promise.all(runs);
+  assert.equal(calls.filter((url) => url.endsWith('/queries/c')).length, 1, 'the superseded run of the third card did not fetch');
+});
+
+test('a network error shows the failed state, not "Loading…" (APP-113 canvas finding 10)', async () => {
+  const document_ = freshDocument();
+  const { refreshRecords } = await import('../src/canvas/records.ts');
+  const { refreshLedger } = await import('../src/canvas/ledger.ts');
+  const offline = (async () => { throw new TypeError('Failed to fetch'); }) as never;
+  const card = () => {
+    const node = document_.createElement('article');
+    node.dataset.records = `/v1/work/${APP}/${WORK}/records`;
+    node.dataset.state = 'loading';
+    const body = document_.createElement('div');
+    body.setAttribute('data-body', '');
+    body.append('Loading…');
+    node.append(body);
+    return { node, body };
+  };
+  const records = card();
+  await refreshRecords(records.node as never, false, offline);
+  assert.equal(records.node.dataset.state, 'failed');
+  assert.match(records.body.textContent, /The records couldn’t load\.Try again/);
+  const ledger = card();
+  await refreshLedger(ledger.node as never, false, offline);
+  assert.equal(ledger.node.dataset.state, 'failed');
+  assert.match(ledger.body.textContent, /The ledger couldn’t load\.Try again/);
+});
+
+test('a live refresh during a decision keeps the record’s buttons off: one decision, not two (APP-113 canvas finding 7)', async () => {
+  const document_ = freshDocument();
+  const { renderRecords } = await import('../src/canvas/records.ts');
+  const card = document_.createElement('article');
+  card.dataset.collection = COLLECTION;
+  const body = document_.createElement('div');
+  body.setAttribute('data-body', '');
+  card.append(body);
+  document_.body.append(card);
+  const listing = {
+    ...LISTING,
+    collections: [{ ...LISTING.collections[0]!, commands: [{ id: 'decide', operation: 'update', writable_fields: ['status'], transitions: [
+      { field_id: 'status', from: 'submitted', to: 'approved' }, { field_id: 'status', from: 'submitted', to: 'rejected' }] }] }],
+    records: [record(1, 'Nobu', '8600', 'submitted')],
+  };
+  const oldFetch = globalThis.fetch;
+  const oldCss = (globalThis as { CSS?: unknown }).CSS;
+  (globalThis as { CSS?: unknown }).CSS = { escape: (value: string) => value };
+  const posts: string[] = [];
+  const pending = hold();
+  (globalThis as { fetch?: unknown }).fetch = async (url: string) => { posts.push(url); return pending.promise; };
+  try {
+    renderRecords(card as never, listing as never);
+    const approve = button(card, 'Approve')!;
+    assert.equal((approve as unknown as { disabled: boolean }).disabled, false);
+    approve.click();
+    await settle();
+    assert.equal(posts.length, 1, 'the decision asked for its draft');
+    // A live refresh redraws the rows while the decision is in flight.
+    renderRecords(card as never, listing as never);
+    const redrawn = button(card, 'Approve')!;
+    assert.notEqual(redrawn, approve, 'the row was redrawn');
+    assert.equal((redrawn as unknown as { disabled: boolean }).disabled, true, 'the redrawn buttons stay off');
+    redrawn.click();
+    await settle();
+    assert.equal(posts.length, 1, 'a second press during the decision asks for nothing');
+    pending.release(refused);
+    await settle();
+  } finally {
+    globalThis.fetch = oldFetch;
+    (globalThis as { CSS?: unknown }).CSS = oldCss;
+  }
+  // Once the decision settles, a redraw offers the buttons again.
+  renderRecords(card as never, listing as never);
+  assert.equal((button(card, 'Approve') as unknown as { disabled: boolean }).disabled, false);
+});

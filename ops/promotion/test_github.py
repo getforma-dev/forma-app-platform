@@ -1,3 +1,8 @@
+import os
+from pathlib import Path
+# APP-237: these fixtures are written for the deployment pins in infra/test/fixtures/pins.json.
+os.environ.update(GENUI_PINS_FILE=str(Path(__file__).resolve().parents[2] / "infra/test/fixtures/pins.json"),
+                  GENUI_AWS_ACCOUNT="", GENUI_RDS_HOST="", GENUI_RDS_RESOURCE_ID="")
 import copy
 import hashlib
 import json

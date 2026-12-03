@@ -83,6 +83,7 @@ async fn member(auth: &Auth, headers: &HeaderMap) -> Result<TrustedRequest, Resp
             Err(http::not_found())
         }
         Ok(Lookup::Absent) | Err(storage::Error::Denied) => Err(http::not_found()),
+        Ok(Lookup::Busy) => Err(http::busy()),
         Err(_) => Err(http::unavailable()),
     }
 }

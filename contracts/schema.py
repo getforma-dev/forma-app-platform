@@ -196,7 +196,10 @@ PROBLEM_CODES = ("source_deleted", "source_quarantined", "unknown_value_in_aggre
                  "malformed_command", "unknown_outcome",
                  # Edition impl-2026-11-14.2 (ADR-020 C2, C3): 422 refusals of the record command route, carrying no
                  # recovery view, current revision, limit or Retry-After.
-                 "requirement_not_met", "unchanged")
+                 "requirement_not_met", "unchanged",
+                 # Edition impl-2026-12-02.1 (APP-236, ADR-020 §17.43): a 422 refusal of a replacing create whose matched
+                 # entry another command (a reviewer's score or transition) has already changed. Same pairing rules.
+                 "locked")
 RATIO_V2 = tagged("ratio", {**OPERATORS[6]["properties"], "type": {"const": "ratio"},
                             "denominator": {"oneOf": [*OPERATORS[6]["properties"]["denominator"]["oneOf"], tagged("window_minutes", {})]}})
 assert OPERATOR_IDS[6] == "ratio"
@@ -266,7 +269,7 @@ DEFS["record_components_receipt"] = receipt_schema(UUID, DIGEST, ID, INT, POS)
 ENTITIES = ("record_components_receipt", "app_definition", "publication", "saved_work", "source_revision", "query_receipt", "command_request", "command_outcome", "job_state",
             "app_definition_v2", "publication_v2", "source_revision_v2", "query_receipt_v2", "job_state_v2",
             "recovery_view", "command_claim")
-SCHEMA = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://getforma.dev/contracts/impl-2026-11-14.2/schema.json", "$defs": DEFS,
+SCHEMA = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://getforma.dev/contracts/impl-2026-12-02.1/schema.json", "$defs": DEFS,
           "oneOf": [ref(n) for n in ENTITIES]}
 
 if __name__ == "__main__":

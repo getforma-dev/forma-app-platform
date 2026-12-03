@@ -521,7 +521,7 @@ async fn campaign() {
     );
     let engine = Arc::new(real_engine(&python, &root.0));
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let member = request(&stores, ORG, PRINCIPAL, 1);
     let run = stores
         .data
@@ -757,6 +757,82 @@ async fn campaign() {
     assert_eq!(
         stores.data.library_catalog(&reviewer).await.unwrap(),
         Vec::new()
+    );
+    // APP-026: the company home's recent work and suggestions are cut from
+    // this authorized listing. The library entries are flagged as catalog
+    // entries and suggested; the compositions are recent work, newest first.
+    for listed in &workspace {
+        let library = catalog["apps"].as_array().unwrap().iter().any(|entry| {
+            ids(entry["library_id"].as_str().unwrap()) == (listed.app.clone(), listed.work.clone())
+        });
+        assert_eq!(listed.catalog, library, "{}/{}", listed.app, listed.work);
+    }
+    let home = |works: &[OpenableWork]| -> (Vec<String>, Vec<String>) {
+        let items: Vec<_> = works
+            .iter()
+            .map(crate::auth::routes::workspace_item)
+            .collect();
+        let (recent, suggested) = crate::auth::home_sections(&items);
+        let hrefs = |list: Vec<&crate::auth::WorkspaceItem>| {
+            list.into_iter().map(|item| item.href.clone()).collect()
+        };
+        (hrefs(recent), hrefs(suggested))
+    };
+    let (recent, suggested) = home(&workspace);
+    let composed: std::collections::BTreeSet<String> = rows(&fixture, &format!("SELECT work_id::text FROM genui.saved_work WHERE organization_id='{ORG}' AND publication_id='{COMPOSED}'")).await.into_iter().collect();
+    assert_eq!(recent.len(), crate::auth::HOME_RECENT);
+    assert_eq!(
+        recent[0],
+        format!("/w/{}/{}", workspace[0].app, workspace[0].work)
+    );
+    assert!(recent
+        .iter()
+        .all(|href| composed.contains(href.rsplit('/').next().unwrap())));
+    assert_eq!(
+        suggested.len(),
+        library_apps.min(crate::auth::HOME_SUGGESTED)
+    );
+    // Private metadata is filtered before ranking: 150 saved works newer than
+    // every composition, created by the ungranted reviewer (so the member
+    // holds no `record_read` on them), never take a slot of the 100-work
+    // recency cap, never appear, and never change the member's home.
+    const PRIVATE: &str = "00000000-0000-4000-8000-00000000026f";
+    fixture.sql(&format!("INSERT INTO genui.publications(organization_id,app_id,publication_id,definition_revision_id,definition_digest,policy_id,policy_version,policy_kind,author_id,approver_id,approver_epoch,renderer_version,operator_version,admission_digest,published_at,canonical_envelope,publication_sequence) SELECT organization_id,app_id,'{PRIVATE}',definition_revision_id,definition_digest,policy_id,policy_version,policy_kind,author_id,approver_id,approver_epoch,renderer_version,operator_version,admission_digest,now()+interval '2 hours',canonical_envelope,publication_sequence+2000 FROM genui.publications WHERE organization_id='{ORG}' AND app_id='{APP}' AND publication_id<>'{COMPOSED}' ORDER BY publication_sequence DESC LIMIT 1; INSERT INTO genui.saved_work(organization_id,app_id,work_id,publication_id,version,context,created_by) SELECT '{ORG}','{APP}',gen_random_uuid(),'{PRIVATE}',1,'APP-026 private '||g,'{REVIEWER}' FROM generate_series(1,150) g;"), "genui");
+    let private: std::collections::BTreeSet<String> = rows(&fixture, &format!("SELECT work_id::text FROM genui.saved_work WHERE organization_id='{ORG}' AND publication_id='{PRIVATE}'")).await.into_iter().collect();
+    assert_eq!(private.len(), 150);
+    let after = stores.data.openable_works(&member).await.unwrap();
+    assert!(
+        after.iter().all(|w| !private.contains(&w.work)),
+        "no private work is listed"
+    );
+    assert_eq!(
+        after, workspace,
+        "the private works change nothing in the listing"
+    );
+    assert_eq!(
+        after.iter().filter(|w| composed.contains(&w.work)).count(),
+        100,
+        "the recency cap is filled by works the member may open, after the private ones were filtered out"
+    );
+    assert_eq!(home(&after), (recent, suggested), "the home is unchanged");
+    // The ungranted reviewer's own listing: an error is a failure, not an
+    // empty home (review fix 2026-12-02). The reviewer holds no grant, so it
+    // lists nothing, not even the 150 works it created, and its home is empty.
+    let reviewer_works = stores.data.openable_works(&reviewer).await.unwrap();
+    assert_eq!(
+        reviewer_works,
+        Vec::new(),
+        "the ungranted reviewer may open none of the works"
+    );
+    assert_eq!(
+        home(&reviewer_works),
+        (Vec::new(), Vec::new()),
+        "the ungranted reviewer's home is empty"
+    );
+    fixture.sql(&format!("DELETE FROM genui.saved_work WHERE organization_id='{ORG}' AND publication_id='{PRIVATE}'; DELETE FROM genui.publications WHERE organization_id='{ORG}' AND publication_id='{PRIVATE}';"), "genui");
+    check(
+        &mut checks,
+        "APP-026: the company home's recent work (newest first, not Library entries) and suggestions (permitted Library entries) are cut from the authorized listing; 150 newer saved works the member may not open never take a slot of the recency cap, never appear, and leave the listing and the home unchanged",
     );
     fixture.sql(&format!("DELETE FROM genui.saved_work WHERE organization_id='{ORG}' AND publication_id='{COMPOSED}'; DELETE FROM genui.publications WHERE organization_id='{ORG}' AND publication_id='{COMPOSED}';"), "genui");
     check(
@@ -1341,6 +1417,15 @@ fn raw_404(reply: &Raw) -> bool {
         && reply.2 == b"{\"code\":\"not_found\",\"status\":404}"
         && reply.1[axum::http::header::CACHE_CONTROL] == "no-store"
 }
+/// ADR-007 D7.9 (APP-086): the typed busy answer of a session route whose
+/// lookup waited past `lock_timeout` on the member's row, byte for byte.
+fn raw_busy(reply: &Raw) -> bool {
+    reply.0 == axum::http::StatusCode::CONFLICT
+        && reply.2 == b"{\"code\":\"busy\",\"retry_after_seconds\":2,\"status\":409}"
+        && reply.1[axum::http::header::RETRY_AFTER] == "2"
+        && reply.1[axum::http::header::CONTENT_TYPE] == "application/problem+json"
+        && reply.1[axum::http::header::CACHE_CONTROL] == "no-store"
+}
 /// The `name=value` pair of the run cookie a raw reply set.
 fn run_cookie_set(reply: &Raw) -> String {
     reply
@@ -1442,7 +1527,7 @@ async fn route_campaign(
         {"issuer":GATEWASM,"provider_tenant_id":harness::NORTHSTAR_TENANT,"organization_id":ORG},
         {"issuer":GATEWASM,"provider_tenant_id":harness::CANARY_TENANT,"organization_id":OTHER}]}));
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let issuer = Issuer::start(harness::tenants()).await;
     // APP-074: invited signups go through the real `POST /invite/validate`;
     // one loopback management stand-in per tenant, one capability secret
@@ -1936,9 +2021,99 @@ async fn route_campaign(
         crate::auth::csrf::Form::Query,
         &maya.cookie(crate::auth::cookies::SESSION).unwrap(),
     );
+    // APP-086 (review of PR #184): one request for every other helper that
+    // resolves a workspace session, so each busy branch fails without it:
+    // `sharing::session` (the share, event, box, label and agent-token
+    // routes), the `/v1/act`, `/v1/compose`, `/v1/ask` and widget helpers,
+    // sign-out-all, and the Slack link page's own 409 guard. No model is
+    // configured and none is reached: the session is resolved first.
+    let slack = crate::slack::Slack::new(
+        auth.clone(),
+        crate::slack::Config {
+            signing_secret: crate::slack::Secret::new("synthetic-signing-secret".into()).unwrap(),
+            bot_token: crate::slack::Secret::new("xoxb-synthetic-not-a-token".into()).unwrap(),
+            api_base: "http://127.0.0.1:9/api".into(),
+        },
+        crate::actions::Parser::new(None, "stub"),
+    )
+    .unwrap();
+    let slack_link = format!(
+        "{}?t={}",
+        crate::slack::link::PATH,
+        slack
+            .links
+            .mint("T0APP086", "U0APP086", crate::slack::now())
+            .unwrap()
+    );
+    let others = crate::http::uniform(
+        axum::Router::new()
+            .merge(crate::sharing::router(auth.clone()))
+            .merge(crate::actions::routes::router(Arc::new(
+                crate::actions::routes::Act::new(
+                    auth.clone(),
+                    crate::actions::Parser::new(None, "stub"),
+                ),
+            )))
+            .merge(crate::composer::routes::router(Arc::new(
+                crate::composer::routes::Compose::new(
+                    auth.clone(),
+                    crate::composer::Composer::new(None, "stub", "stub"),
+                ),
+            )))
+            .merge(crate::composer::talk::router(Arc::new(
+                crate::composer::talk::Talk::new(
+                    auth.clone(),
+                    crate::composer::Composer::new(None, "stub", "stub"),
+                ),
+            )))
+            .merge(crate::widgets::routes::router(Arc::new(
+                crate::widgets::routes::Widgets::new(
+                    auth.clone(),
+                    crate::widgets::customize::Customizer::new(None, "stub"),
+                    crate::widgets::weather::OpenMeteo::new(),
+                ),
+            )))
+            .merge(crate::slack::router(Some(slack))),
+    );
+    let sign_out_all = auth.csrf.token(
+        crate::auth::csrf::Form::SignOutAll,
+        &maya.cookie(crate::auth::cookies::SESSION).unwrap(),
+    );
     let mut lock_wait = Vec::new();
     for (router, method, uri, body) in [
         (c.app.clone(), "GET", "/workspace".to_owned(), Vec::new()),
+        (
+            c.app.clone(),
+            "POST",
+            "/auth/signout-all".to_owned(),
+            format!("csrf={sign_out_all}").into_bytes(),
+        ),
+        (others.clone(), "GET", "/v1/members".to_owned(), Vec::new()),
+        (
+            others.clone(),
+            "POST",
+            crate::actions::PATH.to_owned(),
+            b"{}".to_vec(),
+        ),
+        (
+            others.clone(),
+            "POST",
+            crate::composer::routes::PATH.to_owned(),
+            b"{}".to_vec(),
+        ),
+        (
+            others.clone(),
+            "POST",
+            crate::composer::talk::ASK_PATH.to_owned(),
+            b"{}".to_vec(),
+        ),
+        (
+            others.clone(),
+            "GET",
+            crate::widgets::WEATHER_PATH.to_owned(),
+            Vec::new(),
+        ),
+        (others.clone(), "GET", slack_link.clone(), Vec::new()),
         (
             routes.clone(),
             "POST",
@@ -1957,7 +2132,7 @@ async fn route_campaign(
         let reply = send_raw(router, raw_request(method, &uri, &jar(&maya), body)).await;
         let elapsed = started.elapsed();
         assert!(
-            raw_404(&reply),
+            raw_busy(&reply),
             "{method} {uri}: {} {}",
             reply.0,
             String::from_utf8_lossy(&reply.2)
@@ -1968,11 +2143,35 @@ async fn route_campaign(
             elapsed >= Duration::from_millis(900) && elapsed < Duration::from_secs(5),
             "{method} {uri}: {elapsed:?}"
         );
-        lock_wait.push(json!({"method": method, "route": uri.replace(APP, "{app}").replace(ROUTE_WORK, "{work}"), "status": 404, "elapsed_ms": elapsed.as_millis()}));
+        // The Slack link's one-time token never reaches the report.
+        let route = uri.split('?').next().unwrap();
+        lock_wait.push(json!({"method": method, "route": route.replace(APP, "{app}").replace(ROUTE_WORK, "{work}"), "status": 409, "code": "busy", "retry_after_seconds": 2, "elapsed_ms": elapsed.as_millis()}));
     }
     holder.client.batch_execute("ROLLBACK").await.unwrap();
     drop(holder);
     assert_eq!(counting.calls(), calls, "no dispatch while the row is held");
+    // Released, the Slack link page is the confirm page again (the token was
+    // not spent by the busy answer), and the member list answers.
+    let shown = send_raw(
+        others.clone(),
+        raw_request("GET", &slack_link, &jar(&maya), Vec::new()),
+    )
+    .await;
+    assert_eq!(
+        shown.0,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&shown.2)
+    );
+    assert_eq!(
+        send_raw(
+            others.clone(),
+            raw_request("GET", "/v1/members", &jar(&maya), Vec::new())
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
     // Released, the same cookie is live again on every route.
     assert_eq!(
         send_raw(
@@ -1995,7 +2194,7 @@ async fn route_campaign(
     assert_eq!(counting.calls(), calls + 2);
     check(
         checks,
-        "D7.9 lock wait during session resolution (review M4, probe P14): while an operator transaction holds the member's row FOR UPDATE, her live cookie on GET /workspace, the JSON route, the page and the run form answers the uniform 404 after lock_timeout (never 503), with no Set-Cookie and no dispatch; once released the same cookie is live again (200) and the run form shows 1,140,000",
+        "D7.9 lock wait during session resolution (review M4, probe P14; APP-086, APP-014 finding F1): while an operator transaction holds the member's row FOR UPDATE, her live cookie on GET /workspace, sign-out-all, the member list (sharing::session), /v1/act, /v1/compose, /v1/ask, the weather widget, the Slack link page, the JSON route, the page and the run form answers 409 busy with Retry-After: 2 after lock_timeout (never 503, no longer the Phase 1 uniform 404), with no Set-Cookie and no dispatch; once released the same cookie is live again (200, so sign-out-all ended nothing), the Slack link page and the member list answer 200 and the run form shows 1,140,000",
     );
 
     // --- Filters travel in bodies only ---

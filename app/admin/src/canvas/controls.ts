@@ -40,7 +40,8 @@ import { focusFromItem, isFocusOpen } from './focus';
 import { isModalOpen } from './box-viewer';
 import { isNoteItem, newNote, removeNoteItem } from './notes';
 import { toggleTimings } from './timing';
-import { dismissPageShare, frameCardsOfItem, isUniteItem, appViewOf, setAppView, shuffleAppView, uniteFromItem } from './unite';
+import { dismissPageShare, frameCardsOfItem, isUniteItem, appViewOf, resizeAppViewBy, setAppView, shuffleAppView, uniteFromItem } from './unite';
+import { PAGE_KEY_STEP, PAGE_KEY_STEP_LARGE } from './page';
 import { primeAsk } from './address-chip';
 
 /** APP-122: what ⋯ → Ask about this and ⋯ → Shape… do with the chosen item (set by `talk.ts`). */
@@ -110,8 +111,8 @@ function setTool(next: 'move' | 'hand'): void {
   announce(next === 'hand' ? 'Hand tool: drag anywhere to pan.' : 'Move tool: drag an item’s header or background. Buttons, fields and scrolling stay interactive.');
 }
 
-/** The toolbar's two menus: zoom (`100% ▾`) and More (`⋯`, APP-112's click paths). */
-const MENUS = { 'zoom-menu': 'cv-zoom-menu', 'more-menu': 'cv-more-menu' } as const;
+/** The toolbar's menus: zoom (`100% ▾`), Favorites (`☆`, APP-150) and More (`⋯`, APP-112's click paths). */
+const MENUS = { 'zoom-menu': 'cv-zoom-menu', 'favorites-menu': 'cv-favorites-menu', 'more-menu': 'cv-more-menu' } as const;
 type MenuTool = keyof typeof MENUS;
 function toggleMenu(tool: MenuTool, open?: boolean): void {
   const menu = documentRef?.getElementById(MENUS[tool]);
@@ -297,6 +298,21 @@ export function onKey(event: KeyboardEvent): void {
     else setTool(key === 'h' ? 'hand' : 'move');
     return;
   }
+  // APP-027: on an Open app's resize corner the arrows resize it (Shift: farther),
+  // the keyboard twin of dragging that corner. They never nudge the app from there.
+  const corner = (event.target as Element | null)?.closest?.<HTMLElement>('[data-unite-resize]');
+  if (corner) {
+    const by = event.shiftKey ? PAGE_KEY_STEP_LARGE : PAGE_KEY_STEP;
+    const grow: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
+    const change = grow[event.key];
+    if (change) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const outcome = resizeAppViewBy(corner.closest<HTMLElement>('.cv-item-unite'), change[0], change[1]);
+      if (outcome) announce(outcome);
+      return;
+    }
+  }
   // Inside the library pane and the toolbar, keys belong to their controls.
   if ((event.target as Element | null)?.closest?.('#cv-library, .cv-tools, .cv-dock')) return;
   // APP-106 / APP-142: F focuses the app, U opens it on the canvas.
@@ -410,6 +426,17 @@ function wirePinch(viewport: HTMLElement): void {
 }
 
 /** Wires the controls once (after the board started). */
+/**
+ * Whether a click landed inside `selector`, read from the press path taken
+ * when the click began: an earlier listener may have re-rendered and detached
+ * the target (the Favorites menu's ×), which must still count as inside.
+ */
+export function pressedInside(event: Event, selector: string): boolean {
+  if ((event.target as Element | null)?.closest?.(selector)) return true;
+  const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+  return path.some((node) => typeof (node as Element).matches === 'function' && (node as Element).matches(selector));
+}
+
 export function startControls(document_: Document): void {
   if (documentRef) return;
   documentRef = document_;
@@ -458,7 +485,7 @@ export function startControls(document_: Document): void {
       if (button.closest('.cv-zoom-menu')) closeMenus();
       return;
     }
-    if (openMenu() && !target?.closest('.cv-zoom')) closeMenus();
+    if (openMenu() && !pressedInside(event, '.cv-zoom')) closeMenus();
   });
   // Selection: a press on a card selects it (Shift adds or removes); a
   // press on the empty canvas clears it.

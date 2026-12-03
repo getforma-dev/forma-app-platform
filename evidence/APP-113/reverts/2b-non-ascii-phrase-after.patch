@@ -1,0 +1,15 @@
+diff --git a/app/src/actions/workflows.rs b/app/src/actions/workflows.rs
+index 91fa2e6d..3296648b 100644
+--- a/app/src/actions/workflows.rs
++++ b/app/src/actions/workflows.rs
+@@ -321,8 +321,8 @@ pub fn working_days(start: &str, end: &str) -> Option<i64> {
+ 
+ /// The text after `marker` up to the first stop word or punctuation.
+ fn phrase_after(text: &str, marker: &str, stops: &[&str]) -> Option<String> {
+-    // Indices of the lowercased text do not address `text` ("İ").
+-    let start = super::rehearsed::find_ignore_ascii_case(text, marker)? + marker.len();
++    let lower = text.to_lowercase();
++    let start = lower.find(marker)? + marker.len();
+     let rest = &text[start..];
+     let mut out = Vec::new();
+     for word in rest.split_whitespace() {

@@ -783,3 +783,338 @@ test('closing during app placement invalidates its callback before it can replac
   assert.equal(calls.filter(call => call.url.endsWith('/apps')).length, 1);
   assert.equal(document_.body.querySelector('.bx-backdrop'), null);
 });
+
+// --- APP-019: cancel, limits before transfer, and the whole flow by keyboard alone ---
+// No pointer event is dispatched below. A control is reached by Tab (the
+// order: enabled, visible buttons, inputs and selects not taken out of it)
+// and activated by Enter, which on a native button is its click.
+const visible = (node: FakeNode) => { for (let at: FakeNode | null = node; at; at = at.parent) if (at.hidden) return false; return true; };
+const tabbable = (root: FakeNode) => root.all().filter((node) => ['button', 'input', 'select', 'textarea'].includes(node.tagName)
+  && !node.disabled && visible(node) && node.getAttribute('tabindex') !== '-1' && (node as { tabIndex?: number }).tabIndex !== -1);
+/** Presses Tab from the current focus until `target` has it; fails when `target` is not in the Tab order. */
+function tabTo(document_: FakeDocument, root: FakeNode, target: FakeNode | undefined, what: string): FakeNode {
+  assert.ok(target, `${what} exists`);
+  const order = tabbable(root);
+  assert.ok(order.includes(target), `${what} is in the Tab order`);
+  let at = order.indexOf(document_.activeElement as FakeNode);
+  for (let presses = 0; document_.activeElement !== target; presses++) {
+    assert.ok(presses <= order.length, `Tab reaches ${what}`);
+    at = (at + 1) % order.length;
+    order[at]!.focus();
+  }
+  return target;
+}
+/** Enter on the focused native button. */
+function enter(document_: FakeDocument, node: FakeNode): void {
+  assert.equal(document_.activeElement, node, 'Enter goes to the focused control');
+  assert.equal(node.tagName, 'button', 'only a native button is activated by Enter here');
+  assert.ok(!node.disabled && visible(node), 'the control is enabled and visible');
+  node.click();
+}
+
+type Progress = { lengthComputable: boolean; loaded: number; total: number };
+const xhrs: ControlledXHR[] = [];
+/** An XHR the test drives: progress, the end of the transfer, the answer, or an abort. */
+class ControlledXHR {
+  status = 0;
+  responseText = '';
+  aborted = false;
+  file: File | null = null;
+  private listeners = new Map<string, (() => void)[]>();
+  private uploadListeners = new Map<string, ((event: Progress) => void)[]>();
+  upload = { addEventListener: (type: string, listener: (event: Progress) => void) => { this.uploadListeners.set(type, [...(this.uploadListeners.get(type) ?? []), listener]); } };
+  open() { /* the URL is fixed by uploadFile */ }
+  addEventListener(type: string, listener: () => void) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
+  send(form: FormData) { this.file = form.get('file') as File; xhrs.push(this); }
+  abort() { this.aborted = true; for (const listener of this.listeners.get('abort') ?? []) listener(); }
+  progress(loaded: number, total: number) { for (const listener of this.uploadListeners.get('progress') ?? []) listener({ lengthComputable: true, loaded, total }); }
+  sent() { for (const listener of this.uploadListeners.get('load') ?? []) listener({ lengthComputable: true, loaded: 1, total: 1 }); }
+  respond(status: number, body: unknown) {
+    this.status = status;
+    this.responseText = JSON.stringify(body);
+    for (const listener of this.listeners.get('load') ?? []) listener();
+  }
+}
+const csvFile = (fileId: string, name: string) => ({
+  file_id: fileId, name, kind: 'csv', media_type: 'text/csv', bytes: 20, sha256: 'sha256:x',
+  created_at: '2026-12-02T00:00:00Z', content_url: `/v1/boxes/${BOX}/files/${fileId}/content`, data: null,
+});
+
+test('uploadFile: a signal cancels the transfer, and sent marks the end of it (APP-019)', async () => {
+  freshDocument();
+  xhrs.length = 0;
+  (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = ControlledXHR;
+  const { uploadFile, refusalText } = await import('../src/canvas/box-api.ts');
+  const before = new AbortController();
+  before.abort();
+  await assert.rejects(uploadFile(BOX, new File(['a'], 'a.csv'), () => undefined, { signal: before.signal }), { code: 'cancelled' });
+  assert.equal(xhrs.length, 0, 'an already cancelled upload sends nothing');
+  const controller = new AbortController();
+  const seen: number[] = [];
+  let sent = 0;
+  const pending = uploadFile(BOX, new File(['a'], 'a.csv'), (fraction) => seen.push(fraction), { signal: controller.signal, sent: () => { sent += 1; } });
+  xhrs[0]!.progress(1, 4);
+  controller.abort();
+  const error = await pending.catch((caught: unknown) => caught);
+  assert.equal((error as { code?: string }).code, 'cancelled');
+  assert.equal(xhrs[0]!.aborted, true, 'the request itself is aborted');
+  assert.deepEqual(seen, [0.25]);
+  assert.equal(sent, 0);
+  assert.equal(refusalText(error), 'Upload cancelled. Nothing was stored.');
+  const finished = uploadFile(BOX, new File(['a'], 'b.csv'), () => undefined, { sent: () => { sent += 1; } });
+  xhrs[1]!.sent();
+  xhrs[1]!.respond(201, { file: csvFile(FILE, 'b.csv'), preview: null });
+  assert.equal((await finished).file.name, 'b.csv');
+  assert.equal(sent, 1, 'sent runs once the whole file has left the browser');
+  // Review fix: progress at 100% is the end of the transfer (some browsers
+  // end the upload only when the answer starts), and it runs sent once.
+  const full = uploadFile(BOX, new File(['a'], 'c.csv'), () => undefined, { sent: () => { sent += 1; } });
+  xhrs[2]!.progress(4, 4);
+  assert.equal(sent, 2, 'progress at 100% withdraws Cancel');
+  xhrs[2]!.sent();
+  assert.equal(sent, 2, 'sent runs only once');
+  xhrs[2]!.respond(201, { file: csvFile(FILE, 'c.csv'), preview: null });
+  await full;
+  // A cancel that may have crossed the end of the transfer is not called certain.
+  for (const [what, steps] of [['before any progress', []], ['after 95%', [[19, 20]]]] as const) {
+    const late = new AbortController();
+    const pendingLate = uploadFile(BOX, new File(['a'], 'd.csv'), () => undefined, { signal: late.signal });
+    const xhr = xhrs[xhrs.length - 1]!;
+    for (const [loaded, total] of steps) xhr.progress(loaded, total);
+    late.abort();
+    const lateError = await pendingLate.catch((caught: unknown) => caught);
+    assert.equal((lateError as { code?: string }).code, 'cancel_unconfirmed', what);
+    assert.equal(refusalText(lateError), 'Upload cancelled. If the file still shows up, it finished uploading before the cancel.');
+  }
+});
+
+test('a folder upload by keyboard alone: limits before transfer, progress, cancel, then pick, sheet and result (APP-019)', async () => {
+  const document_ = freshDocument();
+  const activity = document_.createElement('p');
+  activity.setAttribute('id', 'cv-activity');
+  document_.body.append(activity);
+  xhrs.length = 0;
+  (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = ControlledXHR;
+  // The server's state: only a completed upload adds a file.
+  const stored: ReturnType<typeof csvFile>[] = [];
+  const box = { box_id: BOX, number: 1, name: 'Q3 board pack', kind: 'box', app_id: null, owner: true, file_count: 0, created_at: '2026-12-02T00:00:00Z' };
+  const calls = fakeFetch((call) => {
+    if (call.method === 'GET' && call.url === `/v1/boxes/${BOX}`) return { status: 200, body: { box: { ...box, file_count: stored.length }, files: stored, apps: [] } };
+    if (call.url.endsWith('/data')) return { status: 201, body: { data: { source_id: APP, revision_id: WORK, row_count: 3, fields: [{ id: 'amount' }] }, card: null } };
+    return { status: 200, body: { boxes: [] } };
+  });
+  const { buildBoxCard } = await import('../src/canvas/boxes.ts');
+  const built = buildBoxCard({ box, files: [], apps: [] } as never);
+  const card = built.card as unknown as FakeNode;
+  document_.body.append(card);
+  const status = card.querySelector('.bx-card-status')!;
+  const picker = card.all().find((node) => node.tagName === 'input' && node.attributes.get('type') === 'file')!;
+
+  // Limits before transfer: on the drop zone and in Add files' description.
+  const pick = tabTo(document_, card, button(card, 'Add files'), 'Add files');
+  const limits = card.querySelector('.bx-limits')!;
+  assert.match(limits.textContent, /^Up to 20 files, 20 MB each: PDF, image, CSV, XLSX or text\.$/);
+  assert.equal(pick.getAttribute('aria-describedby'), limits.getAttribute('id'), 'a screen reader hears the limits on Add files');
+  assert.ok(visible(limits));
+  assert.equal(tabbable(card).includes(picker), false, 'the hidden file input is reached through its button');
+  let opened = 0;
+  picker.addEventListener('click', () => { opened += 1; });
+  enter(document_, pick);
+  assert.equal(opened, 1, 'Enter on Add files opens the file chooser');
+  assert.equal(xhrs.length, 0, 'nothing is sent before files are chosen');
+
+  // Pick two files; the first is in transfer with a progress bar and a Cancel button.
+  picker.files = [new File(['amount\n1'], 'q3_metrics.csv', { type: 'text/csv' }), new File(['amount\n2'], 'q4_metrics.csv', { type: 'text/csv' })];
+  picker.click('change');
+  await settle();
+  assert.equal(xhrs.length, 1);
+  xhrs[0]!.progress(1, 2);
+  const bar = card.querySelector('progress')!;
+  assert.equal(bar.getAttribute('aria-label'), 'Uploading q3_metrics.csv');
+  assert.equal((bar as unknown as { value: number }).value, 0.5, 'progress is announced on a native progress bar');
+  const cancel = tabTo(document_, card, card.all().find((node) => node.getAttribute('aria-label') === 'Cancel uploading q3_metrics.csv'), 'Cancel');
+  enter(document_, cancel);
+  await settle();
+  assert.equal(xhrs[0]!.aborted, true, 'Cancel aborts the transfer');
+  assert.equal(xhrs.length, 1, 'the waiting file is not sent after a cancel');
+  assert.equal(stored.length, 0);
+  assert.match(status.textContent, /q3_metrics\.csv: upload cancelled\. Nothing was stored\. 1 waiting file was not uploaded\./);
+  assert.match(card.querySelector('.bx-progress')!.textContent, /upload cancelled/);
+  assert.equal(document_.activeElement, pick, 'focus returns to Add files, not to a removed button');
+  assert.equal(card.querySelectorAll('.bx-tile').length, 0, 'no file appears in the folder');
+
+  // Pick again: progress, the end of the transfer withdraws Cancel, then the column sheet.
+  enter(document_, pick);
+  picker.files = [new File(['amount\n1'], 'q3_metrics.csv', { type: 'text/csv' })];
+  picker.click('change');
+  await settle();
+  const second = xhrs[1]!;
+  second.progress(9, 10);
+  tabTo(document_, card, card.all().find((node) => node.getAttribute('aria-label') === 'Cancel uploading q3_metrics.csv'), 'Cancel');
+  second.sent();
+  assert.equal(document_.activeElement, pick, 'focus leaves the withdrawn Cancel for Add files');
+  assert.equal(card.all().some((node) => node.getAttribute('aria-label') === 'Cancel uploading q3_metrics.csv'), false, 'once the file has left the browser it cannot be cancelled');
+  assert.match(card.querySelector('.bx-progress')!.textContent, /Checking…/);
+  stored.push(csvFile(FILE, 'q3_metrics.csv'));
+  second.respond(201, { file: csvFile(FILE, 'q3_metrics.csv'), preview: { format: 'csv', sheet: null, rows: 3, columns: [{ id: 'amount', header: 'Amount', type: 'decimal', nullable: false }], sample: [['1']] } });
+  await settle();
+  const dialog = document_.body.all().find((node) => node.getAttribute('role') === 'dialog')!;
+  assert.ok(dialog, 'the column sheet opens');
+  const keep = button(dialog, 'Keep as card')!;
+  assert.equal(document_.activeElement, keep, 'the sheet opens with focus on its main action');
+  const type = tabTo(document_, dialog, dialog.all().find((node) => node.getAttribute('aria-label') === 'Type of Amount'), 'the column type');
+  assert.equal(type.tagName, 'select', 'column types are native selects');
+  type.value = 'decimal'; // the arrow keys choose a type on a native select
+  type.click('change');
+  assert.equal(calls.filter((call) => call.url.endsWith('/data')).length, 0, 'nothing is registered before the sheet is confirmed');
+  enter(document_, tabTo(document_, dialog, keep, 'Keep as card'));
+  await settle();
+  assert.deepEqual(calls.filter((call) => call.url.endsWith('/data')).map((call) => call.body), [{ columns: [{ id: 'amount', type: 'decimal', nullable: false, scale: 2 }], card: true }]);
+  assert.match(activity.textContent, /q3_metrics\.csv is registered as data/);
+  assert.equal(dialog.parent!.isConnected, false, 'the sheet closes on its result');
+  assert.equal(card.querySelectorAll('.bx-tile').length, 1, 'the folder shows the one stored file');
+});
+
+test('the empty canvas shows the limits on Bring your files, and its upload notice can be cancelled by keyboard (APP-019)', async () => {
+  const document_ = freshDocument();
+  const pick = document_.createElement('button');
+  pick.setAttribute('data-empty-upload-pick', '');
+  const input = document_.createElement('input');
+  input.setAttribute('data-empty-upload', '');
+  input.setAttribute('type', 'file');
+  document_.body.append(pick, input);
+  xhrs.length = 0;
+  (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = ControlledXHR;
+  const calls = fakeFetch(() => ({ status: 201, body: { box: { box_id: BOX, number: 1, name: 'Uploads', kind: 'uploads', owner: true, file_count: 0, created_at: '2026-12-02T00:00:00Z' } } }));
+  const boxes = await import('../src/canvas/boxes.ts');
+  boxes.startEmptyChoices(document_ as unknown as Document);
+  enter(document_, tabTo(document_, document_.body, pick, 'Bring your files'));
+  assert.equal(tabbable(document_.body).includes(input), false, 'the file input is reached through its button');
+  input.files = [new File(['amount\n1'], 'q3_metrics.csv', { type: 'text/csv' }), new File(['amount\n2'], 'q4_metrics.csv', { type: 'text/csv' })];
+  input.click('change');
+  await settle();
+  assert.equal(xhrs.length, 1);
+  xhrs[0]!.progress(3, 4);
+  const notice = document_.getElementById('bx-notice')!;
+  assert.match(notice.textContent, /1 of 2: Uploading q3_metrics\.csv… 75%/);
+  enter(document_, tabTo(document_, document_.body, button(notice, 'Cancel'), 'the notice’s Cancel'));
+  await settle();
+  assert.equal(xhrs[0]!.aborted, true);
+  assert.equal(xhrs.length, 1, 'the waiting spreadsheet is not sent');
+  assert.match(notice.textContent, /q3_metrics\.csv: Upload cancelled\. Nothing was stored\. 1 waiting file was not uploaded\./);
+  assert.equal(document_.activeElement, pick, 'focus leaves the hidden Cancel for Bring your files, not the page');
+  assert.equal(document_.created.some((node) => node.classes.has('bx-sheet')), false, 'no file card is placed');
+  assert.equal(calls.filter((call) => call.url.includes('/apps') || call.url.endsWith('/data')).length, 0);
+});
+
+test('the empty canvas choice carries the upload limits in its own text (APP-019)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { UPLOAD_LIMITS } = await import('../src/canvas/box-api.ts');
+  const source = await readFile(new URL('../src/canvas/app.tsx', import.meta.url), 'utf8');
+  const choice = source.slice(source.indexOf('data-empty-upload-pick'), source.indexOf('</button>', source.indexOf('data-empty-upload-pick')));
+  assert.ok(choice.includes(`<span class="cv-choice-limits" data-upload-limits>${UPLOAD_LIMITS}.</span>`), 'Bring your files names the same limits as a folder, inside the button');
+});
+
+// --- APP-019 review fixes (2026-12-02) ---
+
+test('a notice replaced at the end of the transfer keeps keyboard focus inside it (APP-019 review)', async () => {
+  const document_ = freshDocument();
+  xhrs.length = 0;
+  (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = ControlledXHR;
+  fakeFetch(() => ({ status: 201, body: { box: { box_id: BOX, number: 1, name: 'Uploads', kind: 'uploads', owner: true, file_count: 0, created_at: '2026-12-02T00:00:00Z' } } }));
+  const { dropAnywhere } = await import('../src/canvas/boxes.ts');
+  const pending = dropAnywhere(new File(['notes'], 'notes.txt', { type: 'text/plain' }));
+  const notice = document_.getElementById('bx-notice')!;
+  assert.match(notice.textContent, /Uploading notes\.txt…/, 'the drop is answered before Uploads is found');
+  await settle();
+  const cancel = tabTo(document_, document_.body, button(notice, 'Cancel'), 'the notice’s Cancel');
+  xhrs[0]!.progress(5, 5);
+  assert.match(notice.textContent, /Checking notes\.txt…/);
+  assert.equal(button(notice, 'Cancel'), undefined, 'Cancel is withdrawn once the file has left the browser');
+  assert.notEqual(document_.activeElement, cancel);
+  assert.equal(document_.activeElement, notice.all().find((node) => node.getAttribute('aria-label') === 'Dismiss'), 'focus stays in the notice, on Dismiss');
+  xhrs[0]!.respond(201, { file: { ...csvFile(FILE, 'notes.txt'), kind: 'text', media_type: 'text/plain' }, preview: null });
+  assert.equal(await pending, 'stored');
+  assert.ok(button(notice, 'Open Uploads'));
+  assert.equal(document_.activeElement, button(notice, 'Open Uploads'), 'the result notice takes focus on its action');
+});
+
+test('a cancel that may have crossed the end of the transfer does not claim nothing was stored (APP-019 review)', async () => {
+  const document_ = freshDocument();
+  xhrs.length = 0;
+  (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = ControlledXHR;
+  fakeFetch(() => ({ status: 201, body: { box: { box_id: BOX, number: 1, name: 'Uploads', kind: 'uploads', owner: true, file_count: 0, created_at: '2026-12-02T00:00:00Z' } } }));
+  const { dropAnywhere } = await import('../src/canvas/boxes.ts');
+  const pending = dropAnywhere(new File(['amount\n1'], 'late.csv', { type: 'text/csv' }));
+  await settle();
+  xhrs[0]!.progress(19, 20);
+  const notice = document_.getElementById('bx-notice')!;
+  enter(document_, tabTo(document_, document_.body, button(notice, 'Cancel'), 'the notice’s Cancel'));
+  assert.equal(await pending, 'cancelled');
+  assert.match(notice.textContent, /late\.csv: Upload cancelled\. If the file still shows up, it finished uploading before the cancel\./);
+  assert.doesNotMatch(notice.textContent, /Nothing was stored/);
+  assert.ok(button(notice, 'Open Uploads'), 'the customer can look in Uploads');
+});
+
+test('several files dropped on a card upload one at a time, each with its Cancel, and a cancel skips the rest (APP-019 review)', async () => {
+  const document_ = freshDocument();
+  xhrs.length = 0;
+  (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = ControlledXHR;
+  fakeFetch(() => ({ status: 201, body: { box: { box_id: BOX, number: 1, name: 'Uploads', kind: 'uploads', owner: true, file_count: 0, created_at: '2026-12-02T00:00:00Z' } } }));
+  const { dropOnCard } = await import('../src/canvas/boxes.ts');
+  const pending = dropOnCard(['a.txt', 'b.txt', 'c.txt'].map((name) => new File([name], name, { type: 'text/plain' })));
+  await settle();
+  assert.equal(xhrs.length, 1, 'only one file is in transfer');
+  const notice = document_.getElementById('bx-notice')!;
+  assert.match(notice.textContent, /1 of 3: Uploading a\.txt…/);
+  xhrs[0]!.progress(1, 1);
+  xhrs[0]!.respond(201, { file: { ...csvFile(FILE, 'a.txt'), kind: 'text', media_type: 'text/plain' }, preview: null });
+  await settle();
+  assert.equal(xhrs.length, 2, 'the next file starts when the first is done');
+  xhrs[1]!.progress(1, 4);
+  assert.match(notice.textContent, /2 of 3: Uploading b\.txt… 25%/);
+  enter(document_, tabTo(document_, document_.body, button(notice, 'Cancel'), 'the second file’s Cancel'));
+  await pending;
+  assert.equal(xhrs[1]!.aborted, true);
+  assert.equal(xhrs.length, 2, 'the waiting file is not sent');
+  assert.match(notice.textContent, /b\.txt: Upload cancelled\. Nothing was stored\. 1 waiting file was not uploaded\./);
+});
+
+test('a folder cancel that crossed the end of the transfer reads the folder again before answering (APP-019 review)', async () => {
+  const document_ = freshDocument();
+  xhrs.length = 0;
+  (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = ControlledXHR;
+  const stored: ReturnType<typeof csvFile>[] = [];
+  let reads = 0;
+  const box = { box_id: BOX, number: 1, name: 'Q3 board pack', kind: 'box', app_id: null, owner: true, file_count: 0, created_at: '2026-12-02T00:00:00Z' };
+  fakeFetch((call) => {
+    if (call.method === 'GET' && call.url === `/v1/boxes/${BOX}`) {
+      reads += 1;
+      // The server finishes storing the file only after the first read.
+      if (reads === 2) stored.push(csvFile(FILE, 'late.csv'));
+      return { status: 200, body: { box: { ...box, file_count: stored.length }, files: [...stored], apps: [] } };
+    }
+    return { status: 200, body: { boxes: [] } };
+  });
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = ((handler: () => void, ms?: number) => real(handler, ms === 1500 ? 0 : ms)) as typeof setTimeout;
+  try {
+    const { buildBoxCard } = await import('../src/canvas/boxes.ts');
+    const built = buildBoxCard({ box, files: [], apps: [] } as never);
+    const card = built.card as unknown as FakeNode;
+    document_.body.append(card);
+    const status = card.querySelector('.bx-card-status')!;
+    const picker = card.all().find((node) => node.tagName === 'input' && node.attributes.get('type') === 'file')!;
+    picker.files = [new File(['amount\n1'], 'late.csv', { type: 'text/csv' })];
+    picker.click('change');
+    await settle();
+    xhrs[0]!.progress(19, 20);
+    enter(document_, tabTo(document_, card, card.all().find((node) => node.getAttribute('aria-label') === 'Cancel uploading late.csv'), 'Cancel'));
+    for (let n = 0; n < 5; n++) await settle();
+    assert.ok(reads >= 2, 'the folder is read again after a pause');
+    assert.match(status.textContent, /late\.csv finished uploading before the cancel reached the server, so it is in the folder\./);
+    assert.equal(card.querySelectorAll('.bx-tile').length, 1);
+  } finally {
+    globalThis.setTimeout = real;
+  }
+});

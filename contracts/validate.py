@@ -159,6 +159,9 @@ def validate_problem(body):
     # Edition impl-2026-11-14.2 (ADR-020 C2, C3): the record command route's two typed refusals are 422 bodies; the
     # rules below already keep the recovery view, the current revision, a limit and Retry-After off them.
     require(code not in ("requirement_not_met", "unchanged") or body["status"] == 422, "requirement_not_met and unchanged are 422")
+    # Edition impl-2026-12-02.1 (APP-236, ADR-020 §17.43): the entry was already changed by another command (a reviewer
+    # acted on it), so a replacing create may not undo that work. A 422 body under the same rules as the two above.
+    require(code != "locked" or body["status"] == 422, "locked is 422")
     names = code == "limit_exceeded" and "limit" in body and "retry_after_seconds" in body
     # Edition impl-2026-10-29.3 (ADR-007 D7.9): in_flight and busy are 409 with Retry-After and no limit.
     waiting = code in ("in_flight", "busy")

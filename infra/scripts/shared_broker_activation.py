@@ -11,8 +11,19 @@ def require(value, message):
         raise ValueError('shared broker: ' + message)
 
 
-def lifecycle(outputs, state, call, account='877573132739', region='us-east-1'):
+def pinned_account():
+    """APP-237: the beta account from the deployment pins (infra/scripts/common.py), read at run time."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location('genui_infra_common', Path(__file__).with_name('common.py'))
+    common = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(common)
+    return common.ACCOUNT
+
+
+def lifecycle(outputs, state, call, account=None, region='us-east-1'):
     """A live read, before migration or release recording; no mutation."""
+    account = pinned_account() if account is None else account
     require(state in ('stopped', 'healthy'), 'unknown lifecycle check')
     require(call('sts', 'get-caller-identity')['Account'] == account, 'AWS account differs')
     require('SharedBrokerServiceName' in outputs and 'CleanTrialOrganization' in outputs, 'clean topology absent')

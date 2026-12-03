@@ -10,7 +10,7 @@ Released framework qualification, typed contracts and reproducible application s
 | 12 | [APP-010: Persist and admit a minimal typed definition and work binding](../4-done/APP-010.md) | [PH01](../phases/PH01.md) | S02 | FND | P0 | L | Done | APP-002, APP-008 |
 | 85 | [APP-085: Close the definition and publication review residuals (APP-010 review)](../2-in-progress/APP-085.md) | [PH07](../phases/PH07.md) | S13 | FND | P2 | S | In progress | APP-010 |
 | 091 | [APP-091: Pitch clone and join plan: canvas, planner and composer on the platform backbone](../4-done/APP-091.md) | [PH08](../phases/PH08.md) | S14 | FND | P0 | M | Done | APP-012, APP-074 |
-| 097 | [APP-097: Post-November 2 revisit: land the pitch and close the deferred work](../0-backlog/APP-097.md) | [PH08](../phases/PH08.md) | S14 | FND | P0 | L | Backlog | APP-076, APP-078, APP-086, APP-089, APP-090, APP-014, APP-084, APP-096 |
+| 097 | [APP-097: Post-November 2 revisit: land the pitch and close the deferred work](../4-done/APP-097.md) | [PH08](../phases/PH08.md) | S14 | FND | P0 | L | Done | APP-014, APP-084, APP-096 |
 | 098 | [APP-098: Demo shortcuts register: every mock, hard-code and pitch limit behind GENUI_DEMO_MODE](../2-in-progress/APP-098.md) | [PH08](../phases/PH08.md) | S14 | FND | P0 | M | In progress | APP-091 |
 | 105 | [APP-105: Ad hoc pitch work of 2026-10-30: deploy fixes, live operations, canvas additions and what remains](../0-backlog/APP-105.md) | [PH08](../phases/PH08.md) | S14 | FND | P0 | M | Backlog | APP-096, APP-099, APP-100, APP-101, APP-102, APP-103, APP-104 |
 | 110 | [APP-110: Pitch scope ledger: what the demo ships, what is deferred, and what needs enterprise refinement](../0-backlog/APP-110.md) | [PH08](../phases/PH08.md) | S14 | FND | P0 | M | Backlog | APP-098, APP-105 |
@@ -27,10 +27,12 @@ Released framework qualification, typed contracts and reproducible application s
 | 199 | [APP-198: A stale record snapshot is never shown as "no access"](../4-done/APP-198.md) | [PH09](../phases/PH09.md) | S15 | FND | P1 | S | Done | APP-191 |
 | 201 | [APP-199: Fewer transactions per read, and a server-advised refresh spread](../0-backlog/APP-199.md) | [PH09](../phases/PH09.md) | S15 | FND | P2 | M | Backlog | APP-191, APP-197 |
 | 202 | [APP-200: Record snapshot capacity follows the query worker's admission](../4-done/APP-200.md) | [PH09](../phases/PH09.md) | S15 | FND | P1 | S | Done | APP-198 |
-| 204 | [APP-202: Contract edition impl-2026-11-14.2: the participation grammar in both validators](../3-in-review/APP-202.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | M | In review | None |
+| 204 | [APP-202: Contract edition impl-2026-11-14.2: the participation grammar in both validators](../4-done/APP-202.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | M | Done | None |
 | 205 | [APP-203: One entry per person per key, and "open while" guards with server time](../0-backlog/APP-203.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | L | Backlog | APP-202 |
-| 206 | [APP-204: Countdown, and a ranking by person scored against a reviewer-only key list](../0-backlog/APP-204.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | M | Backlog | APP-202 |
-| 207 | [APP-205: The reference picker in forms, and read-only stamped fields](../0-backlog/APP-205.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | S | Backlog | APP-202 |
+| 206 | [APP-204: Countdown, and a ranking by person scored against a reviewer-only key list](../4-done/APP-204.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | M | Done | APP-202 |
+| 207 | [APP-205: The reference picker in forms, and read-only stamped fields](../4-done/APP-205.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | S | Done | APP-202 |
 | 210 | [APP-208: Multi-select fields (stretch): checkboxes with per-option counts](../0-backlog/APP-208.md) | [PH09](../phases/PH09.md) | S15 | FND | P2 | S | Backlog | APP-202, APP-203, APP-204, APP-205 |
-| 213 | [APP-211: No misleading score for a viewer who cannot read the key; grading by name in the record chooser](../0-backlog/APP-211.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | S | Backlog | APP-204, APP-205 |
+| 213 | [APP-211: No misleading score for a viewer who cannot read the key; grading by name in the record chooser](../4-done/APP-211.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | S | Done | APP-204, APP-205 |
 | 214 | [APP-213: A replacing entry keeps a reviewer's work; generated answer keys are private](../0-backlog/APP-213.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | S | Backlog | APP-203, APP-207 |
+| 244 | [APP-242: Participation validation rules: matches rankings require one entry per creator; transition creates cannot write key fields](../0-backlog/APP-242.md) | [PH09](../phases/PH09.md) | S15 | FND | P1 | M | Backlog | None |
+| 248 | [APP-236: Already graded: a distinct, plain refusal when a locked entry is changed](../0-backlog/APP-236.md) | [PH09](../phases/PH09.md) | S15 | FND | P1 | M | Backlog | APP-213 |

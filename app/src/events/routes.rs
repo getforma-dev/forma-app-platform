@@ -116,8 +116,9 @@ impl futures_core::Stream for EventStream {
 }
 
 async fn events(State(auth): State<Arc<Auth>>, request: Request) -> Response {
-    let Some((cookie, trusted)) = session(&auth, request.headers()).await else {
-        return http::not_found();
+    let (cookie, trusted) = match session(&auth, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let Some(stores) = auth.stores.clone() else {
         return http::not_found();

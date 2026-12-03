@@ -7,7 +7,7 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 3 | [APP-003: Qualify a 3.2 native canvas with the full required primitive library](../4-done/APP-003.md) | [PH01](../phases/PH01.md) | S01 | UX | P0 | M | Done | APP-001 |
 | 21 | [APP-019: Implement accessible drop/upload source cards](../0-backlog/APP-019.md) | [PH02](../phases/PH02.md) | S03 | UX | P1 | L | Backlog | APP-003, APP-017, APP-018 |
 | 27 | [APP-025: Link views by exact context and filter epoch](../0-backlog/APP-025.md) | [PH02](../phases/PH02.md) | S04 | UX | P1 | L | Backlog | APP-023, APP-024 |
-| 28 | [APP-026: Company home, spaces, catalogs, click/slash navigation](../0-backlog/APP-026.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Backlog | APP-009, APP-010 |
+| 28 | [APP-026: Company home, spaces, catalogs, click/slash navigation](../3-in-review/APP-026.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | In review | APP-009, APP-010 |
 | 29 | [APP-027: Port measured canvas interaction and structured alternative](../0-backlog/APP-027.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Backlog | APP-003, APP-010 |
 | 30 | [APP-028: Complete the trusted native renderer catalog](../0-backlog/APP-028.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Backlog | APP-027 |
 | 31 | [APP-029: Verify accessible component states and equivalent focused workflows](../0-backlog/APP-029.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | M | Backlog | APP-028 |
@@ -25,8 +25,8 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 120 | [APP-120: One canvas model: apps (with cards), widgets, arrangements; one grammar; Library = Apps + Widgets](../4-done/APP-120.md) | [PH08](../phases/PH08.md) | S14 | UX | P1 | M | Done | APP-119 |
 | 121 | [APP-121: User naming: app and card names, addresses, descriptions (owner) and personal aliases (member)](../4-done/APP-121.md) | [PH08](../phases/PH08.md) | S14 | UX | P1 | L | Done | APP-120 |
 | 122 | [APP-122: Two AI jobs: Ask (read-only conversation about the data) and Shape (change the look or view of a card, an app or a widget), separated by where you type](../4-done/APP-122.md) | [PH08](../phases/PH08.md) | S14 | UX | P1 | M | Done | APP-121 |
-| 123 | [APP-123: Ask and Shape, after the demo: Make it a card, personal cards, @ mentions, /forma, /<folder> words](../0-backlog/APP-123.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | M | Backlog | APP-122, APP-097 |
-| 124 | [APP-124: Start from your data: drop files, Ask the folder, Make a card, Make an app](../0-backlog/APP-124.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | M | Backlog | APP-108, APP-122, APP-123 |
+| 123 | [APP-123: Ask and Shape, after the demo: Make it a card, personal cards, @ mentions, /forma, /<folder> words](../4-done/APP-123.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | M | Done | APP-122, APP-097 |
+| 124 | [APP-124: Start from your data: drop files, Ask the folder, Make a card, Make an app](../4-done/APP-124.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | M | Done | APP-108, APP-122, APP-123 |
 | 132 | [APP-132: Clean slate: a sentence builds a first governed records app (generation refused as not_runnable without a library or sources)](../4-done/APP-132.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | M | Done | APP-128 |
 | 135 | [APP-135: MVP overbuild and hard-code audit: everything that only works because of the seeded library, the demo organization or fixed data](../2-in-progress/APP-135.md) | [PH08](../phases/PH08.md) | S14 | UX | P1 | M | In progress | APP-132 |
 | 138 | [APP-138: Forma Canvas — shared Forma brand and application design](../4-done/APP-138.md) | [PH08](../phases/PH08.md) | S14 | UX | P1 | M | Done | None |
@@ -38,8 +38,8 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 148 | [APP-147: Spike — what a component of an app is](../4-done/APP-147.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | S | Done | APP-120 |
 | 149 | [APP-148: Spike — what a widget is](../4-done/APP-148.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | S | Done | APP-103, APP-120 |
 | 150 | [APP-149: Spike — what a box is, and where it sits](../4-done/APP-149.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | S | Done | APP-108, APP-120 |
-| 151 | [APP-150: Favorite sections, and a way to go to one](../0-backlog/APP-150.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | S | Backlog | APP-142 |
-| 152 | [APP-151: Middle-click zooms into focus, then Tab moves through the app](../0-backlog/APP-151.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | S | Backlog | APP-106, APP-142 |
+| 151 | [APP-150: Favorite sections, and a way to go to one](../3-in-review/APP-150.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | S | In review | APP-142 |
+| 152 | [APP-151: Middle-click zooms into focus, then Tab moves through the app](../3-in-review/APP-151.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | S | In review | APP-106, APP-142 |
 | 154 | [APP-153: Spike — why the library pane has four tabs](../4-done/APP-153.md) | [PH08](../phases/PH08.md) | S14 | UX | P1 | S | Done | APP-112, APP-122 |
 | 155 | [APP-155: One coherent app presentation on the canvas and at its own URL](../0-backlog/APP-155.md) | [PH09](../phases/PH09.md) | S15 | UX | P1 | L | Backlog | APP-139, APP-140, APP-142, APP-144, APP-146, APP-147, APP-154 |
 | 157 | [APP-157: Persisted bounded app appearance across all presentations](../0-backlog/APP-157.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Backlog | APP-155, APP-122 |
@@ -53,7 +53,8 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 176 | [APP-176: Classify existing ambiguous works with owner review and retire legacy app placement](../0-backlog/APP-176.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Backlog | APP-169 |
 | 177 | [APP-177: Decide and, if kept, build canvas fences for whole apps](../4-done/APP-177.md) | [PH09](../phases/PH09.md) | S15 | UX | P3 | S | Done | APP-104 |
 | 179 | [APP-179: Correct the Shortcuts sheet and guides after whole-app views, and test note privacy](../4-done/APP-179.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | S | Done | APP-112, APP-120 |
-| 225 | [APP-223: Site footer and a public Beta terms page](../0-backlog/APP-223.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Backlog | APP-217 |
-| 226 | [APP-224: Canvas top bar fits at every width](../0-backlog/APP-224.md) | [PH09](../phases/PH09.md) | S15 | UX | P1 | S | Backlog | APP-223 |
+| 225 | [APP-223: Site footer and a public Beta terms page](../4-done/APP-223.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Done | APP-217 |
+| 226 | [APP-224: Canvas top bar fits at every width](../4-done/APP-224.md) | [PH09](../phases/PH09.md) | S15 | UX | P1 | S | Done | APP-223 |
 | 236 | [APP-234: Hosted recipient journey: verify, accept, live updates and a recording](../0-backlog/APP-234.md) | [PH08](../phases/PH08.md) | S14 | UX | P1 | M | Backlog | None |
 | 237 | [APP-235: Victor's beta browser QA checklist](../0-backlog/APP-235.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | S | Backlog | None |
+| 245 | [APP-243: Canvas leftovers carried from APP-105](../0-backlog/APP-243.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | M | Backlog | None |

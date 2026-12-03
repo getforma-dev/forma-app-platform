@@ -63,7 +63,8 @@ async fn lookup(auth: &Auth, cookie: &str, failed: impl FnOnce()) -> Option<PreA
             failed();
             None
         }
-        Err(_) => None,
+        // A pre-access lookup takes no member fence and is never busy.
+        Ok(Lookup::Busy) | Err(_) => None,
     }
 }
 async fn live(auth: &Auth, cookie: &str) -> Option<PreAccess> {

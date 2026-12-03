@@ -1469,7 +1469,8 @@ body.is-library-dragging { cursor: grabbing; user-select: none; }
 .bx-modal-actions button:disabled, .bx-create button:disabled { opacity: 0.55; cursor: progress; }
 .bx-progress { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
 .bx-progress:empty { display: none; }
-.bx-upload { display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 0.5rem; font-size: 0.78rem; }
+.bx-upload { display: grid; grid-template-columns: minmax(0, 1fr) 120px auto; align-items: center; gap: 0.5rem; font-size: 0.78rem; }
+.bx-upload-cancel { padding: 0.1rem 0.45rem; font-size: 0.74rem; }
 .bx-upload progress { width: 100%; height: 6px; accent-color: var(--cv-accent); }
 .bx-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 .bx-tile { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
@@ -2177,6 +2178,14 @@ body:has(.is-focus-open) .bx-backdrop { background: rgb(10 13 19 / 25%); }
 .cv-more-button { min-width: 34px; }
 .cv-more-button svg { fill: currentColor; stroke: none; }
 .cv-more-menu { left: auto; right: -0.3rem; min-width: 17rem; transform: none; }
+/* APP-150: the Favorites menu (☆): one row per favorite, go on the left and × on the right. */
+.cv-favorites-menu { max-height: min(60vh, 28rem); overflow: auto; }
+.cv-favorites-list { display: grid; }
+.cv-favorites-row { display: flex; align-items: stretch; gap: 0.15rem; }
+.cv-favorites-row > [data-section-go] { flex: 1; min-width: 0; }
+.cv-favorites-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-zoom-menu .cv-favorites-remove { flex: none; justify-content: center; width: 2rem; padding-inline: 0; color: var(--cv-faint); }
+.cv-favorites-empty { max-width: 17rem; margin: 0.2rem 0.6rem 0.4rem; color: var(--cv-muted); font-size: 0.8rem; line-height: 1.4; }
 .cv-menu-label { margin: 0.35rem 0.6rem 0.15rem; color: var(--cv-faint); font-size: 0.68rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; }
 .cv-menu-check {
   width: 28px;
@@ -2636,6 +2645,7 @@ button.cv-addr-chip:hover, button.cv-addr-chip:focus-visible { border-color: var
 .cv-choice-arrow { margin-left: auto; font-size: 19px; font-weight: 400; }
 .cv-choice-title { font-size: 17px; font-weight: 500; letter-spacing: -.025em; }
 .cv-choice-copy { max-width: 245px; margin-top: 7px; color: var(--cv-muted); font-size: 12px; font-weight: 400; line-height: 1.6; }
+.cv-choice-limits { display: block; max-width: 245px; margin-top: 6px; color: var(--cv-faint); font-size: 11px; font-weight: 500; line-height: 1.5; }
 .cv-empty-library-count { margin: 10px 0 0; color: var(--cv-accent); font: 10px/1.5 var(--cv-mono); }
 .cv-suggestions { justify-content: flex-start; align-items: center; gap: 5px 18px; max-width: none; margin-top: 20px; }
 .cv-suggestions-label { color: var(--cv-faint); font: 10px/1.6 var(--cv-mono); }

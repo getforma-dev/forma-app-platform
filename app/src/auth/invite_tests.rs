@@ -1162,7 +1162,13 @@ async fn campaign() {
         let reply = c.validate(&mut probe, raw).await;
         assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{label}");
         assert!(reply.headers.get(header::SET_COOKIE).is_none(), "{label}");
-        bodies.push((reply.body, format!("{:?}", reply.headers)));
+        // APP-219: each answer's own request id is fresh, like `Date`, and
+        // does not tell the cases apart; it is checked present, single and
+        // well-formed, then fixed, and every other header is compared.
+        bodies.push((
+            reply.body,
+            format!("{:?}", http::fixed_request_id(&reply.headers)),
+        ));
     }
     assert!(bodies.windows(2).all(|w| w[0] == w[1]), "{bodies:?}");
     assert_eq!(bodies[0].0, NEUTRAL);
@@ -1171,7 +1177,7 @@ async fn campaign() {
         before,
         "no PAR, reservation or flow for any refused code"
     );
-    c.record("item 1 (honest states): unknown, malformed, expired, revoked, exhausted codes and a code without a provider invitation receive the same neutral 400 page, headers and body included (\"could not be used\"), consume nothing and make no provider call; the code is never shown back");
+    c.record("item 1 (honest states): unknown, malformed, expired, revoked, exhausted codes and a code without a provider invitation receive the same neutral 400 page, headers and body included (\"could not be used\"; each answer's own well-formed x-request-id apart), consume nothing and make no provider call; the code is never shown back");
 
     // --- 4. The limits: honest 429, forged hops, per-code reservation bound --
     c.auth.limits.clear();
@@ -1813,7 +1819,10 @@ async fn campaign() {
                 assert!(
                     reply.uniform_404()
                         && reply.body == fallback.body
-                        && reply.headers == fallback.headers,
+                        // APP-219: the request id is fresh per answer; each
+                        // is checked well-formed, then fixed.
+                        && http::fixed_request_id(&reply.headers)
+                            == http::fixed_request_id(&fallback.headers),
                     "{who} {family} {method} {path} answered {} {}: it is mounted at this tip, so set its ROUTE_FAMILIES entry to mounted and re-run the seven-principal probe before item 2 is claimed for {family}",
                     reply.status,
                     reply.body

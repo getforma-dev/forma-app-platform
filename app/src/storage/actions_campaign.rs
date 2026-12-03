@@ -475,7 +475,7 @@ async fn campaign() {
     demo::configure_for_tests(true, &[ORG]);
 
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let employee = request(&stores, ORG, EMPLOYEE, 1);
     let before = footprint(&fixture).await;
     assert!(stores

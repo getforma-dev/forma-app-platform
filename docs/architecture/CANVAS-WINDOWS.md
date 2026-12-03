@@ -41,3 +41,18 @@ Each view cancels/invalidates pending reads when hidden or removed, reauthorizes
 ## Component receipts
 
 App-owned components keep their query receipts, digests and source metadata for validation and AI context. Their technical Verified footer is hidden in app views and Focus; incomplete, partial or truncated result notices remain visible next to the data. Verified described a traceable execution receipt, not a guarantee that uploaded facts are correct. Original files are reached from the app assistant. Independent cards retain their existing receipt affordance.
+
+## Amendment 2026-12-02: APP-124's first acceptance clause follows the File Card decision
+
+Decided by the coordinator (Claude) under Victor's 2026-11-28 delegation of product and design calls.
+
+[APP-124](../../Tickets/4-done/APP-124.md) was written on 2026-10-31, two days before the file cards above were decided. Its first acceptance clause read: "The empty canvas shows "Drop files or upload"; picked or dropped files make a new folder holding them." Victor's direction of 2026-11-02 replaced that for spreadsheets: a CSV or XLSX uploaded onto the canvas becomes its own File Card, with no folder made for it ([CANVAS-RULES](../pitch/CANVAS-RULES.md), "Upload → File Card → App Card"). The clause was never updated, so it described behaviour the product stopped having on purpose.
+
+The clause now reads: "The empty canvas shows "Drop files or upload"; a picked or dropped CSV or XLSX file becomes its own File Card, and any other picked or dropped files make a new folder holding them."
+
+Why this wording, and not a return to the old behaviour:
+
+- The File Card is the later decision and is Victor's. It is what shipped (`beta/20261104-1e28488`) and what the tests hold: a spreadsheet becomes a file, a spreadsheet dropped with another file stays a file while the other file makes a folder, and several spreadsheets make individual File Cards (`app/admin/test/canvas-from-data.test.ts`).
+- A folder is still made for files that are not spreadsheets, so the old clause stays true for those. Nothing else in APP-124 changes: a folder with files still offers Ask, Make a card and Make an app.
+
+The original clause is kept in the ticket, marked superseded with this date.

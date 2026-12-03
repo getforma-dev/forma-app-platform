@@ -1,7 +1,8 @@
 //! APP-217: the themed page a person sees when a browser navigation meets
 //! one of the shared refusals. The refusal is decided exactly as before.
-//! This pass sits inside `finish`, the outermost layer of `uniform` and
-//! `uniform_with_many`. It replaces the body only when the request is a
+//! In `uniform` and `uniform_with_many`, `request_id` is the outermost
+//! layer, `finish` is just inside it, and this pass sits inside `finish`.
+//! It replaces the body only when the request is a
 //! top-level navigation and the answer is a covered `application/problem+json`
 //! refusal. The status and every header the refusal carried stay
 //! (`no-store`, `nosniff`, `no-referrer`, `Retry-After`). The page adds its
@@ -43,6 +44,10 @@ pub enum Refusal {
     CrossSite,
     /// 403 `viewer_read_only` (ADR-021): a viewer on a write or AI route.
     ViewerReadOnly,
+    /// 409 `busy`, with `Retry-After` (ADR-007 D7.9, APP-086): session
+    /// resolution waited past `lock_timeout` on the member's row. Every
+    /// other 409 keeps its JSON.
+    Busy,
     /// 413 `payload_too_large`.
     PayloadTooLarge,
     /// 429 `too_many_requests`, with `Retry-After`.
@@ -51,10 +56,11 @@ pub enum Refusal {
     Unavailable,
 }
 impl Refusal {
-    const ALL: [Refusal; 6] = [
+    const ALL: [Refusal; 7] = [
         Refusal::NotFound,
         Refusal::CrossSite,
         Refusal::ViewerReadOnly,
+        Refusal::Busy,
         Refusal::PayloadTooLarge,
         Refusal::TooManyRequests,
         Refusal::Unavailable,
@@ -63,6 +69,7 @@ impl Refusal {
         match self {
             Refusal::NotFound => StatusCode::NOT_FOUND,
             Refusal::CrossSite | Refusal::ViewerReadOnly => StatusCode::FORBIDDEN,
+            Refusal::Busy => StatusCode::CONFLICT,
             Refusal::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Refusal::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
             Refusal::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
@@ -73,6 +80,7 @@ impl Refusal {
             Refusal::NotFound => "not_found",
             Refusal::CrossSite => "cross_site",
             Refusal::ViewerReadOnly => "viewer_read_only",
+            Refusal::Busy => "busy",
             Refusal::PayloadTooLarge => "payload_too_large",
             Refusal::TooManyRequests => "too_many_requests",
             Refusal::Unavailable => "unavailable",
@@ -261,13 +269,24 @@ fn is_problem(headers: &HeaderMap) -> bool {
     single(headers, header::CONTENT_TYPE.as_str()) == Field::One(b"application/problem+json")
 }
 
-/// The body is exactly `{"code":…,"status":…}` for this refusal. A problem
-/// with other members, another code or another status keeps its JSON.
+/// The body is exactly `{"code":…,"status":…}` for this refusal; `busy`
+/// alone also carries its `retry_after_seconds`, a whole number
+/// (`http::busy`). A problem with other members, another code or another
+/// status keeps its JSON.
 fn carries(bytes: &[u8], refusal: Refusal) -> bool {
     let Ok(serde_json::Value::Object(members)) = serde_json::from_slice(bytes) else {
         return false;
     };
-    members.len() == 2
+    let exact = match refusal {
+        Refusal::Busy => {
+            members.len() == 3
+                && members
+                    .get("retry_after_seconds")
+                    .is_some_and(serde_json::Value::is_u64)
+        }
+        _ => members.len() == 2,
+    };
+    exact
         && members.get("code").and_then(|code| code.as_str()) == Some(refusal.code())
         && members.get("status").and_then(|status| status.as_u64())
             == Some(u64::from(refusal.status().as_u16()))
@@ -412,6 +431,24 @@ mod tests {
             .route("/soon", get(|| async { http::too_many_requests(2) }))
             .route("/down", get(|| async { http::unavailable() }))
             .route(
+                "/held",
+                get(|| async { http::busy() }).post(|| async { http::busy() }),
+            )
+            .route(
+                "/held-extra",
+                get(|| async {
+                    http::problem_with(
+                        StatusCode::CONFLICT,
+                        "busy",
+                        serde_json::json!({"retry_after_seconds": 2, "who": "x"}),
+                    )
+                }),
+            )
+            .route(
+                "/held-bare",
+                get(|| async { http::problem(StatusCode::CONFLICT, "busy") }),
+            )
+            .route(
                 "/conflict",
                 get(|| async { http::problem(StatusCode::CONFLICT, "conflict") }),
             )
@@ -462,7 +499,8 @@ mod tests {
         }
     }
     /// `uniform` exactly as it was before APP-217 (the fallbacks, the
-    /// deadline and `finish`, without this pass). Every answer the pass does
+    /// deadline, `finish` and APP-219's request id, without this pass). Every
+    /// answer the pass does
     /// not replace must leave the new composition byte for byte and in the
     /// same header order, which is the order on the wire.
     fn before() -> Router {
@@ -473,6 +511,7 @@ mod tests {
         Router::new()
             .fallback_service(inner)
             .layer(axum::middleware::map_response(http::finish))
+            .layer(axum::middleware::from_fn(http::request_id))
     }
 
     type Answer = (StatusCode, HeaderMap, axum::body::Bytes);
@@ -488,12 +527,15 @@ mod tests {
             .unwrap();
         let status = response.status();
         // Rebuilt in order: `HeaderMap::remove` would move the last header.
-        let mut headers = HeaderMap::new();
-        for (name, value) in response.headers() {
-            if name != header::DATE {
-                headers.append(name.clone(), value.clone());
-            }
-        }
+        // APP-219: the request id is fresh per answer, like `Date`; it is
+        // checked well-formed and kept in place under a fixed value, so the
+        // header order is still compared.
+        let headers = http::fixed_request_id(
+            response
+                .headers()
+                .iter()
+                .filter(|(name, _)| *name != header::DATE),
+        );
         let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
         (status, headers, body)
     }
@@ -801,6 +843,7 @@ mod tests {
                 ("POST", "/large"),
                 ("GET", "/busy"),
                 ("GET", "/down"),
+                ("GET", "/held"),
                 ("GET", "/extra"),
                 ("GET", "/json"),
             ] {
@@ -833,6 +876,9 @@ mod tests {
                 "429 TooManyRequests None [a few seconds]",
             ),
             ("GET", "/down", 503, "503 Unavailable None []"),
+            // ADR-007 D7.9 (APP-086): a held member row, on a page and a form.
+            ("GET", "/held", 409, "409 Busy None []"),
+            ("POST", "/held", 409, "409 Busy None []"),
         ] {
             for headers in [NAVIGATE, &member[..]] {
                 let answer = send(&app, method, uri, headers).await;
@@ -855,6 +901,25 @@ mod tests {
             send(&app, "GET", "/soon", NAVIGATE).await.1[header::RETRY_AFTER],
             "2"
         );
+        // The busy page keeps the refusal's `Retry-After`; a fetch of the
+        // same route keeps the JSON problem byte for byte.
+        assert_eq!(
+            send(&app, "GET", "/held", NAVIGATE).await.1[header::RETRY_AFTER],
+            "2"
+        );
+        let fetched = send(
+            &app,
+            "GET",
+            "/held",
+            &[("sec-fetch-mode", "cors"), ("sec-fetch-dest", "empty")],
+        )
+        .await;
+        assert_eq!(fetched.0, StatusCode::CONFLICT);
+        assert_eq!(fetched.1[header::CONTENT_TYPE], "application/problem+json");
+        assert_eq!(
+            &fetched.2[..],
+            b"{\"code\":\"busy\",\"retry_after_seconds\":2,\"status\":409}"
+        );
     }
 
     /// Anything the layer does not recognize, and any failed render, is the
@@ -866,6 +931,8 @@ mod tests {
         let plain = before();
         for uri in [
             "/conflict",
+            "/held-extra",
+            "/held-bare",
             "/other-code",
             "/extra",
             "/plain-404",
@@ -889,6 +956,7 @@ mod tests {
                 ("POST", "/large"),
                 ("GET", "/busy"),
                 ("GET", "/down"),
+                ("GET", "/held"),
             ] {
                 let answer = send(&failing, method, uri, NAVIGATE).await;
                 assert_eq!(

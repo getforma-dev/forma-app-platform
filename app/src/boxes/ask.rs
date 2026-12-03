@@ -648,8 +648,9 @@ pub async fn ask_post(
     if !routes::valid(&box_id) || parts.uri.query().is_some() {
         return http::not_found();
     }
-    let Some(member) = routes::session(&state, &parts.headers).await else {
-        return http::not_found();
+    let member = match routes::session(&state, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): a folder question is AI; a viewer is refused.
     if !member.can(crate::storage::Capability::Build) {

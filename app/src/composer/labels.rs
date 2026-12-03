@@ -131,8 +131,9 @@ async fn work_label(
     {
         return http::not_found();
     }
-    let Some((_, member)) = crate::sharing::session(&auth, request.headers()).await else {
-        return http::not_found();
+    let (_, member) = match crate::sharing::session(&auth, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let Some(stores) = &auth.stores else {
         return http::not_found();
@@ -187,8 +188,9 @@ async fn set_work_label(
     if super::matcher::seeded_work(&work) {
         return http::not_found();
     }
-    let Some((_, member)) = crate::sharing::session(&auth, &parts.headers).await else {
-        return http::not_found();
+    let (_, member) = match crate::sharing::session(&auth, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): a work's name is a write.
     if !member.can(crate::storage::Capability::Write) {
@@ -612,8 +614,9 @@ async fn label(
     if !storage::valid_identifier(&app) || parts.uri.query().is_some() {
         return http::not_found();
     }
-    let Some((_, member)) = crate::sharing::session(&auth, &parts.headers).await else {
-        return http::not_found();
+    let (_, member) = match crate::sharing::session(&auth, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (review MINOR-3): a label is a write; a viewer, the app's
     // demoted owner included, is refused before storage.

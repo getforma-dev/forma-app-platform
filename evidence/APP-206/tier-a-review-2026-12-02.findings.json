@@ -1,0 +1,56 @@
+[
+ {
+  "severity": "MINOR",
+  "where": "app/src/storage/sharing.rs:795-800 (the reviewer read in Workspace::approver_standing); app/src/storage/commands.rs:1314 and :1445 (a decision needs record_write)",
+  "what": "`reviewer` means \"can open the work\", not \"can decide\". The reviewer read uses the record_read clause only. Case, by reading the code (not run): a member shares their own work with everyone as viewer and names the app's owner as approver. The owner is a reviewer by the clause and opens the work through the organization-wide viewer share, so the standing is `reviewer` and nothing is shared. Before APP-206 the automatic contributor share gave her record_write. Now she sees the claim but her decision is refused. This fails closed and widens nothing, but the note \"Filed for X's review\" promises more than happens.",
+  "fix": "Decide and record it as an ADR-020 \u00a717 clarification. If an approver must be able to decide, add work_clause(grantee, \"record_write\") to the reviewer read so this approver falls to `shareable` for a filer who may share, and add the case to the actions campaign storage matrix. Batch with the next change to this file; no separate review cycle."
+ },
+ {
+  "severity": "MINOR",
+  "where": "app/admin/src/canvas/actions.ts:205, app/src/mcp/tools.rs:1477-1481, app/src/slack/flows.rs:871-873; asserted in app/src/storage/actions_campaign.rs:2557-2560",
+  "what": "On a private (own) list, a `shareable` approver is told nothing useful: the filer reads \"Shared with X for approval\" but a contributor of an own list sees only their own entries, so X cannot see the filed record. The actions campaign asserts exactly this (\"a contributor of an own list sees only her own\"). The same holds for an approver whose organization role is viewer: the contributor share lands, and the role ceiling leaves them read-only. No authority effect; it is the pre-existing APP-191 rule plus the automatic contributor share. The evidence file's Limits section does not list it.",
+  "fix": "Add it to the Limits of evidence/APP-206/break-and-restore-2026-11-14.md and open a follow-up ticket: either word the note honestly when the collection is own, or decide (Tier A, a widening) whether a filer who is a reviewer may share as reviewer on this path."
+ },
+ {
+  "severity": "MINOR",
+  "where": "app/src/actions/routes.rs:698-711 (action.drafted logs only approver_resolved); app/src/slack/flows.rs:829-837 (slack.confirmed); app/src/mcp/tools.rs:1211",
+  "what": "A routing decision of `reviewer` or `unreachable` leaves no record. Shares are audited by the definer (a work_shares row and a permission.granted event), and by design nothing else is written (ADR-020 \u00a714.5). But no log line says which standing was judged for which approver on the canvas or Slack paths; only the MCP result carries it. When a filer says \"the teacher never got my claim\", nobody can reconstruct what the filer was told.",
+  "fix": "Add one info-level log event per judged approver on the three paths (organization, filer, app, work, approver principal id, standing; no labels). No audit-chain write. Batch with other MINORs."
+ },
+ {
+  "severity": "MINOR",
+  "where": "app/src/storage/authorization.rs:959-961 (reviewer_clause excludes a viewer), :821-833 (record_write excludes a viewer); app/src/storage/actions_campaign.rs:2476-2612 (storage matrix); app/src/storage/org_roles_campaign.rs (no approver case)",
+  "what": "ADR-021 landed one day after APP-206 and no test names a viewer on the approver path. By reading: a viewer approver is never `reviewer` (reviewer_clause requires role<>'viewer'), and a viewer filer is Denied (record_write carries not_viewer; /v1/act, Slack Confirm and MCP also gate on the role first). That is correct, but it holds only by composition; a later edit to the reviewer read could drop it unnoticed.",
+  "fix": "Add two lines to the actions campaign storage matrix under the organization-wide reviewer share: a viewer approver is `unreachable` for Sam and `shareable` for Olive; a viewer filer is Denied. Batch with other MINORs."
+ },
+ {
+  "severity": "NIT",
+  "where": "docs/architecture/ADR-020-PARTICIPATION-PRIMITIVES.md \u00a78 Authorization and \u00a717.16",
+  "what": "The disclosure statement predates ADR-021. `reviewer` also requires an active membership, a live entitlement and a non-viewer role. Under a live organization-wide reviewer share, `unreachable` for a filer who cannot share therefore means \"view-only or lapsed\" for that member, a fact /admin hides from ordinary members. It is one bit about a member the filer named, and a draft can be made without committing.",
+  "fix": "Add one dated \u00a717 line accepting this residual disclosure, or word it in the evidence Limits."
+ },
+ {
+  "severity": "NIT",
+  "where": "app/src/slack/flows.rs:730 (`fresh`) and :755-799 (approver loop, outside `fresh`); compare app/src/mcp/tools.rs:1183 (`first`)",
+  "what": "Slack runs the approver step again on a replayed Confirm (the held draft stays for its lifetime, flows.rs:606-615); MCP guards it with `first`. This was so before APP-206. The share only adds and the definer judges the filer each time, so nothing widens; a filer who holds share authority can re-add an approver the owner removed by pressing Confirm again on an old card, which they could also do by hand.",
+  "fix": "Run the approver step only when the commit is fresh, in a follow-up."
+ },
+ {
+  "severity": "NIT",
+  "where": "app/src/actions/resolve.rs:48-52 and app/admin/src/canvas/actions.ts:175-177 (unreachable note)",
+  "what": "\"X is not a reviewer of this app\" is also said for a reviewer who cannot open this work now (the owner on another member's unshared work, a lapsed entitlement). ADR-020 \u00a717.16 records the reading \"of this work\"; the words still say \"app\".",
+  "fix": "Optional wording change to \"of this work\" when the notes are next touched."
+ },
+ {
+  "severity": "NIT",
+  "where": "app/src/storage/actions_campaign.rs:2552-2556",
+  "what": "The positive share case asserts new work_permissions rows and one new work_shares row, but not the permission.granted event (slot 3 of grant_rows). The sharing and share-routes campaigns own that proof and pass.",
+  "fix": "Also assert after[3] == before[3] + 1."
+ },
+ {
+  "severity": "NIT",
+  "where": "Tickets/3-in-review/APP-206.md, acceptance item 2",
+  "what": "\"the server recomputes it at commit\" is exact for MCP and Slack. On the canvas the server does not recompute the standing at the commit; the share route judges the filer's own authority and answers the uniform 404. The evidence file says this correctly; the ticket line is loose.",
+  "fix": "Reword when item 4 is ticked: \"a forged standing is harmless: MCP and Slack judge again at the commit, and the canvas's share route judges the filer's own authority\"."
+ }
+]

@@ -23,9 +23,9 @@ use super::{
     authorization::{own_rows, Action, Resource, Transaction, SCOPED},
     commands::{
         collection, compose, composed_state, current_state, decode_stored, judge_requires,
-        key_document, keyed_entry, published, published_content, state_map, transaction_instant,
-        untouched_fields_differ, work_fence, work_pin, CommandRequest, Published, RecordCommand,
-        RecordField, Refusal,
+        key_document, key_fields_changed, keyed_entry, published, published_content, state_map,
+        transaction_instant, untouched_fields_differ, work_fence, work_pin, CommandRequest,
+        Published, RecordCommand, RecordField, Refusal,
     },
     pool::Data,
     queries::{collections_many, ordinal, outline_of, pinned_many, pinned_many_with, Pinned},
@@ -754,6 +754,13 @@ impl Data {
                 &now,
             )?;
             let composed = composed_state(&bytes)?;
+            // APP-203 review (finding 3): as the commit, no command changes
+            // a key field of an existing record on a keyed schema.
+            require(!key_fields_changed(
+                &published.one_per_creator,
+                current_values.as_ref(),
+                &composed,
+            )?)?;
             if !judge_requires(transaction, org, app, work, declaration, &composed, &now).await? {
                 return Ok(DryRun::Refused(Refusal::RequirementNotMet));
             }
@@ -783,13 +790,15 @@ impl Data {
                     require(entry.creator == request.principal).map_err(|_| Error::Unavailable)?;
                     // ADR-020 §17.43 (APP-213): the commit refuses a replace
                     // that would undo another command's work; so does the
-                    // dry run, with the same rule.
-                    require(!untouched_fields_differ(
+                    // dry run, with the same rule and (APP-236) the same code.
+                    if untouched_fields_differ(
                         &published.fields,
                         declaration,
                         &entry.values,
                         &composed,
-                    )?)?;
+                    )? {
+                        return Ok(DryRun::Refused(Refusal::Locked));
+                    }
                     replaces = Some(entry.record.clone());
                     target = (entry.record, false);
                 }

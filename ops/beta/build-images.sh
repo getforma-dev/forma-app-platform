@@ -47,6 +47,11 @@ done
 step() { printf '+ %s\n' "$*"; (( dry )) || "$@"; }
 if (( dry )); then echo "dry run: candidate $C from $clone, reports in $out"; else mkdir -p "$out"; fi
 cd "$clone"
+# APP-237: the pins file sits next to the scripts of one checkout; a --clone build
+# reuses this checkout's file unless the clone has its own or GENUI_PINS_FILE is set.
+if [[ -z "${GENUI_PINS_FILE:-}" && "$clone" != "$self" && -f "$self/infra/pins.local.json" && ! -f "$clone/infra/pins.local.json" ]]; then
+  export GENUI_PINS_FILE="$self/infra/pins.local.json"
+fi
 
 for x in service:app/Dockerfile qualification:app/qualification/Dockerfile operator:app/operator/Dockerfile; do
   n=${x%%:*} f=${x#*:}

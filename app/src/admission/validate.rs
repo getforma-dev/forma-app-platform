@@ -251,13 +251,16 @@ pub fn admit_shared_receipt(document: &Value) -> Result<(), AdmissionError> {
 /// `PROBLEM_CODES`); the HTTP layer's own codes (the uniform 404, the
 /// fetch-metadata refusal, the outage) are outside this registry.
 #[rustfmt::skip]
-pub const PROBLEM_CODES: [&str; 17] = [
+pub const PROBLEM_CODES: [&str; 18] = [
     "source_deleted", "source_quarantined", "unknown_value_in_aggregate", "lookup_ambiguous",
     "resource_limit", "payload_too_large", "limit_exceeded",
     "conflict", "stale", "in_flight", "busy", "missing_idempotency_key", "malformed_idempotency_key",
     "malformed_command", "unknown_outcome",
     // Edition impl-2026-11-14.2 (ADR-020 C2, C3): the command route's 422s.
     "requirement_not_met", "unchanged",
+    // Edition impl-2026-12-02.1 (APP-236, ADR-020 §17.43): a replacing
+    // create whose matched entry another command already changed.
+    "locked",
 ];
 /// The D9.13 limits a 429 body names (`schema.py` `LIMITS`).
 #[rustfmt::skip]
@@ -276,7 +279,8 @@ const RECOVERY_VIEW: [&str; 15] = [
 /// forma-json-v1, the closed `$defs.problem` member set, a status from 400 to
 /// 599, a registered code and limit, a positive Retry-After, and the edition's
 /// pairings (413; 429 and its limit; the waiting codes' Retry-After; the
-/// 422-only `requirement_not_met` and `unchanged`; the recovery view only on a
+/// 422-only `requirement_not_met`, `unchanged` and (edition impl-2026-12-02.1)
+/// `locked`; the recovery view only on a
 /// 409 conflict; the current revision only on a 412 stale). A nested recovery
 /// view is judged by its member set, kind, version and reason, and a current
 /// revision by its four nullable members; storage builds both from typed
@@ -383,6 +387,9 @@ pub fn admit_problem(body: &Value) -> Result<(), AdmissionError> {
         "$",
         "requirement_not_met and unchanged are 422",
     )?;
+    // Edition impl-2026-12-02.1 (APP-236): `locked` is 422 under the same
+    // rules (the code alone).
+    require(code != "locked" || status == 422, "$", "locked is 422")?;
     let names = code == "limit_exceeded" && has("limit") && has("retry_after_seconds");
     let waiting = matches!(code, "in_flight" | "busy");
     require(

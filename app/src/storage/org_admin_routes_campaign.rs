@@ -111,7 +111,7 @@ async fn campaign() {
     fixture.sql(&format!("BEGIN; SET LOCAL ROLE genui_owner; SELECT set_config('genui.organization_id','{ORG}',true); INSERT INTO genui.principals VALUES ('{ORG}','{INSIDER}','app008-fixture-only','ten_{ORG}','usr_{INSIDER}'); INSERT INTO genui.memberships(organization_id,principal_id,status,membership_epoch) VALUES ('{ORG}','{INSIDER}','active',1); INSERT INTO genui.entitlements VALUES ('{ORG}','{INSIDER}','0000e000-0000-4000-8000-000000000ab2','active','member_invite',now(),now()+interval '30 days',NULL); COMMIT;"), "genui");
     let mut checks = Vec::new();
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let pages: Arc<dyn Pages> = Arc::new(TestPages);
     let auth = Arc::new(Auth::new(None, Some(stores.clone()), pages).unwrap());
     let mint_in = |organization: &'static str, principal: &'static str| {
