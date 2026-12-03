@@ -104,6 +104,16 @@ class ExpiryRenewalTests(unittest.TestCase):
             self.assertNotIn(private, text)
         self.assertEqual(expiry_renewal.RENEWED_EXPIRY, RENEWED)
 
+    def test_the_receipt_binds_the_task_size_json_preflight_reads(self):
+        # APP-216 review: preflight reads infra/src/task-size.json when imported, so the
+        # validator's source is both files.
+        import hashlib
+        from ops.promotion.runner import ROOT
+        receipt = self.run_renewal()['receipt']
+        self.assertEqual(receipt['source_files_sha256']['infra/src/task-size.json'],
+                         hashlib.sha256((ROOT / 'infra/src/task-size.json').read_bytes()).hexdigest())
+        self.assertIn('infra/scripts/preflight.py', receipt['source_files_sha256'])
+
     def test_apply_writes_one_intent_then_one_cas_changing_only_the_canonical_expiry(self):
         result = self.run_renewal(apply=True)
         expected = copy.deepcopy(self.state)

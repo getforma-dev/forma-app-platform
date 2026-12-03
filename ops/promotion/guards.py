@@ -60,6 +60,7 @@ def parameters(stack):
 # (the promotion applies the baseline template) ran a fixed 2 vCPU / 8 GiB: a receipt naming
 # exactly that size is that stack's size and passes no parameter the template lacks. Any
 # other size stays in the request and is refused below: a size changes by stack update only.
+# Historical fixed size; never derive from task-size.json default.
 FIXED_BEFORE_PARAMETERS = {'TaskCpu': '2048', 'TaskMemoryMiB': '8192'}
 
 

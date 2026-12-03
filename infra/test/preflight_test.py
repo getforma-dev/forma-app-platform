@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PATH = Path(__file__).parents[1] / 'scripts/preflight.py'
 spec = importlib.util.spec_from_file_location('preflight', PATH)
@@ -980,6 +981,14 @@ class TaskSize(unittest.TestCase):
         self.assertEqual(explicit['input_sha256'], absent['input_sha256'])
         self.assertEqual(explicit['cloudformation_parameters'], absent['cloudformation_parameters'])
         self.assertEqual(preflight.task_hourly(2048, 8192), preflight.TASK_HOURLY)
+
+    def test_only_the_historical_size_stays_out_of_the_binding_if_the_default_moves(self):
+        # APP-216 review: the exclusion is pinned to the fixed 2048 / 8192 every earlier
+        # template ran, not to whatever task-size.json's default says later.
+        absent = self.reserve()['input_sha256']
+        with mock.patch.dict(preflight.TASK_SIZE_DEFAULT, task_memory_mib=6144):
+            self.assertEqual(self.reserve(task_cpu=2048, task_memory_mib=8192)['input_sha256'], absent)
+            self.assertNotEqual(self.reserve(task_cpu=2048, task_memory_mib=6144)['input_sha256'], absent)
 
     def test_a_smaller_admitted_size_is_its_own_window_at_the_reserved_rate(self):
         default, smaller = self.reserve(), self.reserve(task_cpu=2048, task_memory_mib=6144)

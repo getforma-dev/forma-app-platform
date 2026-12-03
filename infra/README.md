@@ -55,6 +55,24 @@ The service task's cpu and memory are the `TaskCpu` and `TaskMemoryMiB` stack pa
 
 Roll back the same way, with the previous values.
 
+**Window bindings.** A window input naming the historical fixed size (2048 / 8192, `DEFAULTED_PARAMETERS`) stays out of the window binding, as a window without the inputs does, so earlier windows keep their hashes even if the JSON default moves. A window without the inputs still asks for the JSON default, so changing `default` in `task-size.json` changes what such a window deploys while its hash stays the same: change the default only together with a stack update that names the size.
+
+### Delivering the parameters (held until release H is live)
+
+Adding the parameters is itself an infrastructure change, even at the default size. It moves both digests the promotion pins (computed with `ops.promotion.candidate`; `ops/promotion/test_guards.py` `TaskSizeDeliveryRecordTests` checks the new values against `HEAD` and the old CDK digest against the source pin in `schema_release.py`):
+
+- `infrastructure_sha256`: `e74b620e4d9749b5eb47819a1546be1adc00765008f042abbb0b747d9e549da1` → `7c1a4919424ba68a02882f3c3990fe87979e75a2fcc8aab2323c668053324e97`
+- `deployment_contract_sha256`: `cb750f7ff2417b4f335c573b86629aac33906205827b9988c5545728af54c850` → `3726876c3323b3f68b88efd2dc9df31878373d7e35f8d9c77850b5846afaa87c`
+
+Release H's record (PR #189) pins the old pair, and its tests tie both to `HEAD`. A schema or contract-only release never changes the infrastructure ([BETA-PROMOTION.md, Initial scope](../docs/pitch/BETA-PROMOTION.md#initial-scope)), and an image-only promotion refuses a contract digest other than the baseline's unless a reviewed release record applies (`runner.reviewed_release`). So this change on `main` alone would stop release H and every later promotion. A release record cannot carry it either: the promotion applies the baseline template and refuses any other (`runner.py`, "runtime promotion cannot change template"), and a stack update made outside the pipeline makes every later promotion refuse the same way until the canonical baseline takes the new template. No command does that today; the one-time cutover (`ops/promotion/bootstrap_state.py`) refuses a state that is already migrated.
+
+The delivery path (decided 2026-12-03, APP-216 Log):
+
+1. The PR stays on hold until release H is live, and merges only with the delivery below, never alone.
+2. Build and review an infrastructure delivery: an idle, hash-bound operator command with an immutable receipt, like `ops/promotion/expiry_policy.py`. It takes the canonical lock, applies the template synthesized from the delivered commit at the live parameters plus `TaskCpu` 2048 and `TaskMemoryMiB` 8192 through one reviewed change set, proves both services healthy at the same 2 vCPU / 8 GiB, and then writes the new template, task definitions and the commit's deployment contract digest into the canonical baseline. Its receipt names that commit's `infrastructure_sha256`.
+3. Victor runs it. It is an operator delivery under BETA-PROMOTION.md's Initial scope, approved like the deploy runbook's stack update. The PR merges at the commit it delivered.
+4. The next release record takes the adopted values. If release I (PR #193) comes after the delivery, its record pins `from.deployment_contract_sha256` equal to the adopted digest and `infrastructure_sha256` equal to `7c1a4919…`, and says the stack was updated first. If release I goes live first, its record keeps `e74b620e…`, and the delivery adopts the contract digest of `main` at that time. The `3726876c…` above assumes that no other contract file changes.
+
 ## Deployment pins
 
 The operator scripts work against one AWS account and one database only. Those identifiers are not written in the repository: the scripts read them when they run, and refuse to start when they are missing.

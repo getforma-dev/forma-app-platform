@@ -103,6 +103,7 @@ OPTIONAL_INPUTS = ('qualification_config_secret_arn', 'qualification_image_diges
 OPTIONAL_PARAMETERS = ('QualificationImageDigest', 'OperatorImageDigest', 'ProviderManagementSecretArn', 'ProviderManagementUrl')
 # Stack parameters an older deployed template may lack; absent means that template's fixed
 # value (APP-216: every template before it ran the service at a fixed 2 vCPU / 8 GiB).
+# Historical fixed size; never derive from task-size.json default.
 DEFAULTED_PARAMETERS = {'TaskCpu': '2048', 'TaskMemoryMiB': '8192'}
 # ADR-003 amendment 2026-10-30 (managed invitations, revised after FormaStack's answers; approval A12):
 # FormaStack's existing management secret, attached by ARN to the operator task for the window and
@@ -120,11 +121,14 @@ TASK_HOURLY = Decimal('0.1215248')  # 2 CPU + 8 GiB + task IPv4
 # APP-216 part 2: the service task's size is the TaskCpu/TaskMemoryMiB stack parameters.
 # infra/src/task-size.json is the one source of the default, the parser floor, the ceiling
 # and Fargate's valid pairs, shared with the template (infra/src/task-size.ts). Optional
-# inputs `task_cpu`/`task_memory_mib` (integers, both or neither) choose another size;
-# absent, or equal to the default, they are left out of the window binding.
+# inputs `task_cpu`/`task_memory_mib` (integers, both or neither) choose another size.
+# Absent, or naming the historical fixed size (DEFAULTED_PARAMETERS), they are left out of
+# the window binding, so earlier windows keep their hashes even if the JSON default moves.
+# Absent still means the JSON default: moving it changes what a window without them asks for.
 TASK_SIZE = json.loads((Path(__file__).resolve().parent.parent / 'src' / 'task-size.json').read_text())
 TASK_SIZE_PARAMETERS = {'task_cpu': 'TaskCpu', 'task_memory_mib': 'TaskMemoryMiB'}
 TASK_SIZE_DEFAULT = {'task_cpu': TASK_SIZE['default']['cpu'], 'task_memory_mib': TASK_SIZE['default']['memory_mib']}
+UNBOUND_TASK_SIZE = {key: int(DEFAULTED_PARAMETERS[name]) for key, name in TASK_SIZE_PARAMETERS.items()}
 # The same x86 rates TASK_HOURLY is made of: per vCPU-hour, per GiB-hour, one task IPv4.
 TASK_VCPU_HOURLY, TASK_GIB_HOURLY, TASK_IPV4_HOURLY = Decimal('0.04048'), Decimal('0.0044456'), Decimal('0.005')
 BROKER_HOURLY = Decimal('0.0173428')  # conservative x86: 0.25 CPU + 0.5 GiB + task IPv4
@@ -436,7 +440,7 @@ def reserve(config, ledger, now, activating=False, refresh=False):
     # immutable input and cannot repurpose an already reserved window.
     immutable = {k: v for k, v in config.items() if k not in WITHIN_WINDOW
                  and not (k in OPTIONAL_INPUTS and v in ('', BOUNDED))
-                 and not (k in TASK_SIZE_PARAMETERS and v == TASK_SIZE_DEFAULT[k])}
+                 and not (k in TASK_SIZE_PARAMETERS and v == UNBOUND_TASK_SIZE[k])}
     encoded = json.dumps(immutable, sort_keys=True, separators=(',', ':')).encode()
     binding = hashlib.sha256(encoded).hexdigest()
     validate_windows(ledger['windows'], plan)

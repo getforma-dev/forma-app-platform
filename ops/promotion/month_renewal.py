@@ -45,7 +45,7 @@ AMOUNTS = ('prior_extra_spend_cents', 'variable_reserve_cents', 'auth_spent_or_r
 # January, Jan 1 to the Jan 15 14:00 UTC stop: 5589 + 4903 (351 h + 2) + 1500 = 11992; + 3800 = 15792.
 MONTHS = {'2026-12': {'genui': 17500, 'project': 21300}, '2027-01': {'genui': 12000, 'project': 15800}}
 SOURCE_FILES = ['ops/promotion/month_renewal.py', 'ops/promotion/reconcile.py', 'ops/promotion/expiry_policy.py',
-                'ops/promotion/state.py', 'infra/scripts/preflight.py']
+                'ops/promotion/state.py', 'infra/scripts/preflight.py', 'infra/src/task-size.json']
 
 
 def month_projection(budget, ledger, month, amounts, shorten_hours):

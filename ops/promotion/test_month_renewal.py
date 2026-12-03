@@ -189,6 +189,16 @@ class MonthRenewalTests(unittest.TestCase):
         self.assertEqual(self.aws.calls, [])  # no boundary read: the month is a ledger fact, as in reconcile
         self.assertNotIn(self.state['live']['window_id'], json.dumps(public))
 
+    def test_the_receipt_binds_the_task_size_json_preflight_reads(self):
+        # APP-216 review: preflight reads infra/src/task-size.json when imported, so the
+        # validator's source is both files.
+        import hashlib
+        from ops.promotion.runner import ROOT
+        receipt = self.run_month()['receipt']
+        self.assertEqual(receipt['source_files_sha256']['infra/src/task-size.json'],
+                         hashlib.sha256((ROOT / 'infra/src/task-size.json').read_bytes()).hexdigest())
+        self.assertIn('infra/scripts/preflight.py', receipt['source_files_sha256'])
+
     def test_apply_adds_the_month_with_one_intent_and_one_cas_and_keeps_every_window(self):
         result = self.run_month(apply=True)
         actual = self.store.load()
