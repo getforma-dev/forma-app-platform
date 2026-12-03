@@ -1,0 +1,35 @@
+{
+  "document_json": {
+    "max_ms": 2.943916,
+    "p50_ms": 2.7290840000000003,
+    "p95_ms": 2.819125,
+    "runs": 200
+  },
+  "document_json_bytes": 134380,
+  "kinds": [
+    "summary",
+    "table",
+    "detail",
+    "timeline",
+    "chart",
+    "filter",
+    "form",
+    "note",
+    "status",
+    "records_list",
+    "record_summary",
+    "record_trend",
+    "record_ranking",
+    "record_budget",
+    "countdown"
+  ],
+  "page_html_bytes": 120812,
+  "page_render": {
+    "max_ms": 7.293792000000001,
+    "p50_ms": 6.716417,
+    "p95_ms": 7.002750000000001,
+    "runs": 200
+  },
+  "profile": "debug",
+  "ticket": "APP-028"
+}

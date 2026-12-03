@@ -3010,6 +3010,850 @@ mod tests {
         assert!(body.contains("was not accepted") && !body.contains("class=\"value\""));
     }
 
+    /// APP-028: the trusted renderer catalog. Every registered renderer kind
+    /// (admission's `RENDERERS`: the nine launch kinds and the six records
+    /// kinds) is placed on one work document whose every title, label, value,
+    /// column name, note, form field, filter, record text and receipt is
+    /// hostile: a script, an attribute break, HTML entities, a comment break,
+    /// an SVG break, bidi controls and a 2,000-character value. The native
+    /// SSR page renders each kind's content, every hostile string arrives as
+    /// escaped text and never as markup, and chart geometry is numbers only.
+    /// The same props, serialized as the document route serializes them for
+    /// the island (`Accept: application/json`, routes.rs `work_page`), must
+    /// equal `admin/test/fixtures/renderer-catalog.json`, which
+    /// `admin/test/renderer-catalog.test.ts` renders through the adoption
+    /// renderer. `GENUI_RENDERER_CATALOG_FIXTURE=write` rewrites the fixture;
+    /// `GENUI_RENDERER_CATALOG_MEASURE=<path>` records render timings.
+    #[tokio::test]
+    async fn renderer_catalog_renders_every_kind_escaped_on_native_ssr() {
+        use genui::admission::validate::{RECORD_KINDS, RENDERERS, RENDERER_VERSION};
+        use genui::query::canvas::{ChoiceProps, FormCardProps, FormFieldProps};
+        use genui::query::page::{self as work, Outcome, SsrWorkPages, WorkPages as _};
+        use genui::query::record_components::{
+            RecordCellProps, RecordColumnProps, RecordComponentProps, RecordFilterProps,
+            RecordGroupProps, RecordOptionProps, RecordRowProps,
+        };
+        use genui::query::worker::ColumnType;
+        use genui::query::{QueryReceipt, WorkerResult};
+        use serde_json::{json, Value};
+        let manifest = assets::try_load_manifest::<Assets>().expect("admin/dist built");
+        require_ssr(manifest.route("/w/{app}/{work}").map(|entry| entry.mode)).unwrap();
+        let pages = load_ir_modules::<Assets>(&manifest).unwrap();
+        let ssr = SsrWorkPages {
+            page: pages.bind::<work::WorkProps>("work").unwrap(),
+        };
+        // The other pages are bound only so finalize judges the whole build.
+        let _ = pages.bind::<HomeProps>("home");
+        let _ = pages.bind::<AboutProps>("about");
+        let _ = pages.bind::<SigninProps>("signin");
+        let _ = pages.bind::<PendingProps>("pending");
+        let _ = pages.bind::<DeniedProps>("denied");
+        let _ = pages.bind::<WorkspaceProps>("workspace");
+        let _ = pages.bind::<InviteProps>("invite");
+        let _ = pages.bind::<RecordProps>("record");
+        let _ = pages.bind::<genui::query::canvas::CanvasProps>("canvas");
+        let _ = pages.bind::<genui::sharing::live::SharedPageProps>("shared");
+        let _ = pages.bind::<genui::sharing::live::SharedCanvasProps>("sharedCanvas");
+        let _ = pages.bind::<genui::org_admin::AdminProps>("orgAdmin");
+        let _ = pages.bind::<ErrorProps>("error");
+        let _ = pages.bind::<NoticeProps>("notice");
+        pages.finalize().unwrap();
+
+        // The catalog is exactly the registered set at renderer version 1: a
+        // new kind fails here until it has its renderer, its admission
+        // contract and its place in this proof.
+        const LAUNCH: [&str; 9] = [
+            "summary", "table", "detail", "timeline", "chart", "filter", "form", "note", "status",
+        ];
+        assert_eq!(RENDERER_VERSION, 1);
+        assert_eq!(
+            RENDERERS.to_vec(),
+            [LAUNCH.as_slice(), RECORD_KINDS.as_slice()].concat()
+        );
+
+        // The island adopts only a document whose path is `/w/<uuid>/<uuid>`
+        // (work/document.ts `startDocument`), so the catalog page carries
+        // real identifiers.
+        const APP: &str = "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a";
+        const WORK: &str = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
+        let path = format!("/w/{APP}/{WORK}");
+        let action = format!("/v1/work/{APP}/{WORK}/commands/file_claim");
+
+        const SCRIPT: &str = "<script>alert(1)</script>";
+        const ATTRIBUTE: &str = "\"><img src=x onerror=alert(2)>";
+        const ENTITY: &str = "&lt;b&gt;&amp;&#x3C;i&#x3E;";
+        const COMMENT: &str = "--><!--<script>alert(3)</script>";
+        const SVG: &str = "</svg><svg onload=alert(4)>";
+        const BIDI: &str = "\u{202E}fdp.exe\u{202C}\u{2066}x\u{2069}\u{200F}";
+        let hostile = |tag: &str| format!("{tag} {SCRIPT}{ATTRIBUTE}{ENTITY}{COMMENT}{SVG}{BIDI}");
+        // Admission's longest text (TEXT_CHARACTERS), ending in markup.
+        let long = format!("{}{SCRIPT}", "W".repeat(2000 - SCRIPT.len()));
+        assert_eq!(long.chars().count(), 2000);
+
+        let integer = |columns: &[&String]| {
+            columns
+                .iter()
+                .map(|column| ((*column).clone(), ColumnType::Integer))
+                .collect()
+        };
+        let released =
+            |columns: Vec<String>, integers: &[&String], rows: Vec<Vec<Value>>| WorkerResult {
+                integer_columns: integers.iter().map(|c| (*c).clone()).collect(),
+                column_types: integer(integers),
+                result_digest: genui::query::worker::result_digest(&rows).unwrap(),
+                columns,
+                rows,
+                truncated_page: false,
+                engine_elapsed_ms: 0,
+                wall: Duration::ZERO,
+                peak_rss_bytes: 0,
+            };
+        let (label, amount) = (hostile("column"), hostile("amount"));
+        let one = |value: &str| {
+            released(
+                vec![label.clone(), amount.clone()],
+                &[&amount],
+                vec![vec![json!(value), json!("1140000")]],
+            )
+        };
+        let results: Vec<(&str, WorkerResult)> = vec![
+            ("summary", one(&hostile("summary value"))),
+            ("status", one(&hostile("status value"))),
+            (
+                "detail",
+                released(
+                    vec![label.clone(), hostile("note"), amount.clone()],
+                    &[&amount],
+                    vec![vec![
+                        json!(hostile("detail value")),
+                        json!(long),
+                        json!("42"),
+                    ]],
+                ),
+            ),
+            (
+                "table",
+                released(
+                    vec![label.clone(), amount.clone()],
+                    &[&amount],
+                    (0..3)
+                        .map(|n| {
+                            vec![
+                                json!(hostile(&format!("row {n}"))),
+                                json!(format!("{}", n + 1)),
+                            ]
+                        })
+                        .collect(),
+                ),
+            ),
+            (
+                "filter",
+                released(
+                    vec![label.clone(), amount.clone()],
+                    &[&amount],
+                    vec![
+                        vec![json!(long), json!("7")],
+                        vec![json!(hostile("filter value")), json!("9")],
+                    ],
+                ),
+            ),
+            (
+                "chart",
+                released(
+                    vec![label.clone(), amount.clone()],
+                    &[&amount],
+                    (0..3)
+                        .map(|n| {
+                            vec![
+                                json!(hostile(&format!("bar {n}"))),
+                                json!(format!("{}", (n + 1) * 10)),
+                            ]
+                        })
+                        .collect(),
+                ),
+            ),
+            (
+                // 30 timed points: drawn as an area under a line.
+                "timeline",
+                released(
+                    vec!["minute".into(), label.clone(), amount.clone()],
+                    &[&amount],
+                    (0..30)
+                        .map(|n| {
+                            vec![
+                                json!(format!("2026-10-22T10:{n:02}:00Z")),
+                                json!(hostile("point")),
+                                json!(format!("{}", 60_000 + n * 1_000)),
+                            ]
+                        })
+                        .collect(),
+                ),
+            ),
+        ];
+        let receipts: Vec<QueryReceipt> = results
+            .iter()
+            .map(|(kind, result)| QueryReceipt {
+                digest: format!("sha256:receipt-{kind}"),
+                document: json!({"digest": format!("sha256:receipt-{kind}"), "result_digest": result.result_digest,
+                    "view_id": kind, "label": hostile("receipt"), "source_revisions": [], "parameters": [], "provenance": {}}),
+            })
+            .collect();
+        let cards: Vec<_> = results
+            .iter()
+            .zip(&receipts)
+            .map(|((kind, result), receipt)| {
+                work::card(
+                    &genui::storage::WorkView {
+                        id: (*kind).into(),
+                        title: hostile(kind),
+                        kind: (*kind).into(),
+                        integer_columns: result.integer_columns.iter().cloned().collect(),
+                        column_types: result.column_types.clone(),
+                    },
+                    Outcome::Released(result, receipt),
+                )
+            })
+            .collect();
+        for card in &cards {
+            assert!(card.ready, "{}", card.id);
+        }
+
+        let record = |kind: &str| RecordComponentProps {
+            card_id: format!("card-{kind}"),
+            id: kind.into(),
+            title: hostile(kind),
+            kind: kind.into(),
+            state: "ready".into(),
+            message: hostile("message"),
+            schema: "items".into(),
+            ready: true,
+            has_receipt: true,
+            receipt_digest: format!("sha256:records-{kind}"),
+            receipt_json: serde_json::to_string_pretty(
+                &json!({"label": hostile("record receipt")}),
+            )
+            .unwrap(),
+            server_time: "2026-12-03T11:55:01Z".into(),
+            ..Default::default()
+        };
+        let group = |n: usize| RecordGroupProps {
+            id: format!("g{n}"),
+            label: hostile(&format!("group {n}")),
+            value: format!("{}", 12 * (n + 1)),
+            raw: hostile("group raw"),
+            width: format!("{}%", 40 * (n + 1)),
+        };
+        let records = vec![
+            RecordComponentProps {
+                has_table: true,
+                columns: vec![RecordColumnProps {
+                    id: "c0".into(),
+                    label: hostile("record column"),
+                }],
+                rows: vec![RecordRowProps {
+                    id: "r0".into(),
+                    version: "2".into(),
+                    cells: vec![RecordCellProps {
+                        id: "r0c0".into(),
+                        text: long.clone(),
+                        raw: hostile("cell raw"),
+                    }],
+                }],
+                has_filters: true,
+                filters: vec![
+                    RecordFilterProps {
+                        id: "f-text".into(),
+                        label: hostile("text filter"),
+                        is_text: true,
+                        value: hostile("typed"),
+                        ..Default::default()
+                    },
+                    RecordFilterProps {
+                        id: "f-enum".into(),
+                        label: hostile("enum filter"),
+                        is_enum: true,
+                        options: vec![RecordOptionProps {
+                            value: hostile("option value"),
+                            label: hostile("option"),
+                            selected: true,
+                        }],
+                        ..Default::default()
+                    },
+                    RecordFilterProps {
+                        id: "f-date".into(),
+                        label: hostile("date filter"),
+                        is_date: true,
+                        start: "2026-01-01".into(),
+                        end: "2026-12-31".into(),
+                        ..Default::default()
+                    },
+                ],
+                ..record("records_list")
+            },
+            RecordComponentProps {
+                has_summary: true,
+                summary: "1,234".into(),
+                summary_raw: hostile("summary raw"),
+                ..record("record_summary")
+            },
+            RecordComponentProps {
+                has_groups: true,
+                groups: vec![group(0), group(1)],
+                population: hostile("population"),
+                ..record("record_trend")
+            },
+            RecordComponentProps {
+                has_groups: true,
+                groups: vec![group(0)],
+                ..record("record_ranking")
+            },
+            RecordComponentProps {
+                has_budget: true,
+                budget: hostile("budget"),
+                remaining: hostile("remaining"),
+                ratio: hostile("ratio"),
+                ..record("record_budget")
+            },
+            RecordComponentProps {
+                has_countdown: true,
+                countdown_state: "open".into(),
+                countdown_target: "2026-12-03T12:00:00Z".into(),
+                countdown_text: "4:59".into(),
+                ..record("countdown")
+            },
+        ];
+        let form = FormCardProps {
+            id: "form".into(),
+            component: "form".into(),
+            title: hostile("form"),
+            command: "file_claim".into(),
+            action: action.clone(),
+            csrf: "Q".repeat(43),
+            idempotency_key: "a".repeat(32),
+            collection: "collection".into(),
+            schema: "items".into(),
+            schema_version: "1".into(),
+            record_version: "0".into(),
+            work_version: "3".into(),
+            fields: vec![
+                FormFieldProps {
+                    id: "description".into(),
+                    label: hostile("field"),
+                    input: "value.description".into(),
+                    value: long.clone(),
+                    spec: r#"{"type":"text"}"#.into(),
+                    spec_input: "spec.description".into(),
+                    has_text: true,
+                    writable: true,
+                    ..Default::default()
+                },
+                FormFieldProps {
+                    id: "status".into(),
+                    kind: "enum".into(),
+                    label: hostile("choice field"),
+                    input: "value.status".into(),
+                    value: hostile("choice"),
+                    spec: r#"{"type":"enum"}"#.into(),
+                    spec_input: "spec.status".into(),
+                    has_choices: true,
+                    writable: true,
+                    choices: vec![ChoiceProps {
+                        id: "o0".into(),
+                        value: hostile("choice"),
+                        label: hostile("choice label"),
+                        selected: true,
+                    }],
+                    ..Default::default()
+                },
+            ],
+            submit: hostile("submit"),
+            ..Default::default()
+        };
+        let outline = genui::storage::WorkOutline {
+            title: hostile("title"),
+            presentation: None,
+            description: String::new(),
+            views: vec![],
+            parts: RENDERERS
+                .iter()
+                .enumerate()
+                .map(|(row, kind)| genui::storage::WorkPart {
+                    id: (*kind).into(),
+                    title: hostile(kind),
+                    kind: (*kind).into(),
+                    text: if *kind == "note" {
+                        long.clone()
+                    } else {
+                        String::new()
+                    },
+                    schema: "items".into(),
+                    row: row as u32,
+                    width: 12,
+                    runnable: !matches!(*kind, "form" | "note"),
+                    ..Default::default()
+                })
+                .collect(),
+            can_window: true,
+            can_destination: true,
+            definition_digest: String::new(),
+            collections: vec![("collection".into(), "items".into())],
+            can_write: true,
+            sample_data: false,
+            query_inputs: Default::default(),
+        };
+        let build = || {
+            work::props(
+                &outline,
+                path.clone(),
+                "Q".repeat(43),
+                &work::FormValues::default(),
+                false,
+                cards.clone(),
+                work::WorkChrome {
+                    app: APP.into(),
+                    work: WORK.into(),
+                    forms: vec![form.clone()],
+                    record_components: records.clone(),
+                    canvas: "/canvas#g-work".into(),
+                    can_write: true,
+                    ..Default::default()
+                },
+            )
+        };
+        let props = build();
+        assert_eq!(props.parts.len(), RENDERERS.len());
+
+        // Chart geometry is numbers built from released integers, never text.
+        let number = |text: &str| text.parse::<f64>().is_ok_and(f64::is_finite);
+        let svg_path = |d: &str| {
+            !d.is_empty()
+                && d.chars()
+                    .all(|c| c.is_ascii_digit() || " .,-MLZ".contains(c))
+        };
+        for id in ["chart", "timeline"] {
+            let card = cards.iter().find(|card| card.id == id).unwrap();
+            assert!(card.has_chart, "{id} has no chart");
+            let chart = &card.chart;
+            assert!(
+                chart.view_box.split(' ').all(number),
+                "{id}: {}",
+                chart.view_box
+            );
+            for bar in &chart.bars {
+                assert!(
+                    [&bar.x, &bar.y, &bar.width, &bar.height]
+                        .iter()
+                        .all(|v| number(v)),
+                    "{id}: {bar:?}"
+                );
+                assert!(matches!(bar.class.as_str(), "cv-bar" | "cv-bar is-peak"));
+            }
+            for line in &chart.grid {
+                assert!(number(&line.y) && number(&line.label_y), "{id}: {line:?}");
+            }
+            for tick in &chart.ticks {
+                assert!(
+                    number(&tick.x) && matches!(tick.anchor.as_str(), "start" | "middle" | "end"),
+                    "{id}: {tick:?}"
+                );
+            }
+            if chart.has_line {
+                assert!(svg_path(&chart.line) && svg_path(&chart.area), "{id}");
+            }
+        }
+        let chart = &cards.iter().find(|card| card.id == "chart").unwrap().chart;
+        assert!(chart.has_bars && chart.bars.len() == 3 && !chart.has_line);
+        let timeline = &cards
+            .iter()
+            .find(|card| card.id == "timeline")
+            .unwrap()
+            .chart;
+        assert!(timeline.has_line && !timeline.has_bars);
+
+        let (status, headers, body) = html(ssr.work(&props)).await;
+        if let Some(snapshot) = std::env::var_os("GENUI_RENDERER_CATALOG_SNAPSHOT") {
+            std::fs::write(snapshot, &body).unwrap();
+        }
+        assert_eq!(status, StatusCode::OK);
+        assert!(headers.contains_key(header::CONTENT_SECURITY_POLICY));
+        assert!(headers[header::CACHE_CONTROL]
+            .to_str()
+            .unwrap()
+            .contains("no-store"));
+
+        // The hooks the island adopts (work/document.ts `startDocument`): the
+        // root with its identity, the regions a refresh swaps, every part and
+        // the form a refresh keeps. Without one, adoption stops or a refresh
+        // fails with "missing region".
+        let root = &body[body.find("<main ").unwrap()..];
+        let root = &root[..root.find('>').unwrap()];
+        for hook in [
+            " data-document ".to_owned(),
+            format!(" data-app=\"{APP}\""),
+            format!(" data-work=\"{WORK}\""),
+            format!(" data-path=\"{path}\""),
+            format!(" data-csrf=\"{}\"", "Q".repeat(43)),
+        ] {
+            assert!(root.contains(&hook), "root {hook}: {root}");
+        }
+        let uuid =
+            |id: &str| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+        let segments: Vec<&str> = path.split('/').collect();
+        assert!(
+            matches!(segments.as_slice(), ["", "w", app, work] if uuid(app) && uuid(work)),
+            "startDocument adopts only /w/<uuid>/<uuid>: {path}"
+        );
+        for hook in [
+            "data-document-parts>",
+            "data-document-records>",
+            "data-document-state>",
+            "data-document-title>",
+            "data-document-form=\"form\"",
+        ] {
+            assert_eq!(body.matches(hook).count(), 1, "{hook}");
+        }
+        for kind in RENDERERS {
+            assert_eq!(
+                body.matches(&format!("data-document-part=\"{kind}\""))
+                    .count(),
+                1,
+                "{kind} part hook"
+            );
+        }
+
+        // Every kind's part is on the page with its own content.
+        let part = |id: &str| -> &str {
+            let start = body
+                .find(&format!("id=\"part-{id}\""))
+                .unwrap_or_else(|| panic!("no part {id}"));
+            let rest = &body[start..];
+            let end = rest[1..]
+                .find("id=\"part-")
+                .map_or(rest.len(), |end| end + 1);
+            &rest[..end]
+        };
+        for kind in RENDERERS {
+            let html = part(kind);
+            assert!(html.contains(&format!("data-kind=\"{kind}\"")), "{kind}");
+            assert!(
+                html.contains(&format!("{kind} &lt;script&gt;alert(1)&lt;/script&gt;")),
+                "{kind} title"
+            );
+        }
+        for kind in ["summary", "status", "detail"] {
+            let html = part(kind);
+            assert!(
+                html.contains("data-state=\"ready\"") && html.contains("class=\"value\""),
+                "{kind}"
+            );
+            assert!(html.contains("<dl") && !html.contains("<table"), "{kind}");
+        }
+        assert!(part("summary").contains(">1,140,000<"));
+        assert!(part("detail").contains(">42<") && part("detail").contains(&"W".repeat(1975)));
+        for kind in ["table", "filter", "timeline", "chart"] {
+            let html = part(kind);
+            assert!(html.contains("<table") && html.contains("<thead"), "{kind}");
+            assert!(
+                html.contains(&format!("sha256:receipt-{kind}")),
+                "{kind} receipt"
+            );
+        }
+        assert!(part("filter").contains(">9<") && part("filter").contains(&"W".repeat(1975)));
+        for kind in ["chart", "timeline"] {
+            let html = part(kind);
+            assert!(html.contains("<svg class=\"document-chart-svg\""), "{kind}");
+            assert!(html.contains("<figcaption"), "{kind}");
+        }
+        assert_eq!(part("chart").matches("<rect").count(), 3);
+        assert!(part("timeline").contains("class=\"document-line\""));
+        let form_html = part("form");
+        assert!(form_html.contains(&format!("action=\"{action}\"")));
+        assert!(form_html.contains("name=\"value.description\"") && form_html.contains("<select"));
+        assert!(
+            part("note").contains("class=\"view document-note\"")
+                && part("note").contains(&"W".repeat(1975))
+        );
+        assert!(
+            part("records_list").contains("<table")
+                && part("records_list").contains("record-filter")
+        );
+        assert!(part("record_summary").contains(">1,234<"));
+        assert!(
+            part("record_trend").contains("record-groups")
+                && part("record_ranking").contains("record-groups")
+        );
+        assert!(part("record_budget").contains("record-budget"));
+        assert!(
+            part("countdown").contains("role=\"timer\"") && part("countdown").contains(">4:59<")
+        );
+
+        // No hostile string is markup: each dangerous fragment appears only
+        // escaped, as many times escaped as at all; entities are re-escaped,
+        // bidi controls stay verbatim inside their text.
+        assert!(!body.contains(SCRIPT) && !body.contains(ATTRIBUTE) && !body.contains(SVG));
+        assert!(!body.contains(COMMENT) && !body.contains(ENTITY));
+        for (core, escaped) in [
+            ("alert(1)", "&lt;script&gt;alert(1)"),
+            // `"` is escaped in attributes; text needs no escape for it.
+            ("onerror=alert(2)", "&gt;&lt;img src=x onerror=alert(2)&gt;"),
+            (
+                "alert(3)",
+                "--&gt;&lt;!--&lt;script&gt;alert(3)&lt;/script&gt;",
+            ),
+            ("onload=alert(4)", "&lt;/svg&gt;&lt;svg onload=alert(4)&gt;"),
+        ] {
+            let all = body.matches(core).count();
+            assert!(all > RENDERERS.len(), "{core}: {all}");
+            assert_eq!(
+                all,
+                body.matches(escaped).count(),
+                "{core} unescaped somewhere"
+            );
+        }
+        // Attributes, read with a tokenizer that knows quotes: were `"` left
+        // unescaped in an attribute, the attribute-break string would close
+        // its value early and leave `&gt;&lt;img`, `src=x` and `onerror=…`
+        // as attributes of their own, which the name allowlist refuses. Every
+        // value that carries the break carries it as `&quot;&gt;&lt;img`.
+        const NAMES: [&str; 45] = [
+            "action",
+            "aria-hidden",
+            "aria-label",
+            "aria-live",
+            "as",
+            "autocomplete",
+            "charset",
+            "class",
+            "content",
+            "crossorigin",
+            "d",
+            "disabled",
+            "for",
+            "height",
+            "hidden",
+            "href",
+            "id",
+            "inputmode",
+            "integrity",
+            "lang",
+            "maxLength",
+            "method",
+            "name",
+            "nonce",
+            "pathLength",
+            "rel",
+            "role",
+            "rx",
+            "scope",
+            "selected",
+            "src",
+            "step",
+            "tabindex",
+            "text-anchor",
+            "title",
+            "type",
+            "value",
+            "viewBox",
+            "width",
+            "x",
+            "x1",
+            "x2",
+            "y",
+            "y1",
+            "y2",
+        ];
+        let allowed = |name: &str| {
+            NAMES.contains(&name)
+                || name.strip_prefix("data-").is_some_and(|rest| {
+                    !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+                })
+        };
+        let bytes = body.as_bytes();
+        let space = |b: u8| b.is_ascii_whitespace();
+        let mut carriers = std::collections::BTreeSet::new();
+        let mut tags = 0;
+        let mut at = 0;
+        while let Some(offset) = body[at..].find('<') {
+            let start = at + offset;
+            let rest = &body[start..];
+            if rest.starts_with("<!--") {
+                at = start + rest.find("-->").unwrap() + 3;
+                continue;
+            }
+            if rest.starts_with("</") || rest.starts_with("<!") {
+                at = start + rest.find('>').unwrap() + 1;
+                continue;
+            }
+            let length = rest[1..]
+                .find(|c: char| !c.is_ascii_alphanumeric())
+                .unwrap();
+            assert!(length > 0, "a bare `<` at byte {start}");
+            let tag = &rest[1..=length];
+            let mut i = start + 1 + length;
+            loop {
+                while space(bytes[i]) {
+                    i += 1;
+                }
+                if bytes[i] == b'>' {
+                    i += 1;
+                    break;
+                }
+                if bytes[i..].starts_with(b"/>") {
+                    i += 2;
+                    break;
+                }
+                let end = i + body[i..]
+                    .find(|c: char| c.is_ascii_whitespace() || matches!(c, '=' | '>' | '/'))
+                    .unwrap();
+                let name = &body[i..end];
+                assert!(allowed(name), "<{tag} {name}>");
+                i = end;
+                if bytes[i] != b'=' {
+                    continue;
+                }
+                i += 1;
+                assert_ne!(bytes[i], b'\'', "<{tag} {name}> is single-quoted");
+                let value = if bytes[i] == b'"' {
+                    let close = i + 1 + body[i + 1..].find('"').unwrap();
+                    let value = &body[i + 1..close];
+                    i = close + 1;
+                    value
+                } else {
+                    let end = i + body[i..]
+                        .find(|c: char| c.is_ascii_whitespace() || c == '>')
+                        .unwrap();
+                    let value = &body[i..end];
+                    i = end;
+                    value
+                };
+                assert!(
+                    !value.contains('"') && !value.contains('<'),
+                    "<{tag} {name}={value}>"
+                );
+                if value.contains("onerror=alert(2)") {
+                    assert!(
+                        value.contains("&quot;&gt;&lt;img src=x onerror=alert(2)&gt;"),
+                        "<{tag} {name}={value}>"
+                    );
+                    carriers.insert(format!("{tag} {name}"));
+                }
+            }
+            tags += 1;
+            // A script's body is raw text: the state is checked below.
+            if tag == "script" {
+                i += body[i..].find("</script>").unwrap();
+            }
+            at = i;
+        }
+        assert!(tags > 500, "{tags} start tags");
+        for carrier in [
+            "dd title",
+            "option value",
+            "section aria-label",
+            "input value",
+            "td title",
+        ] {
+            assert!(
+                carriers.contains(carrier),
+                "no hostile `{carrier}`: {carriers:?}"
+            );
+        }
+
+        // The only comments are the renderer's own hydration anchors, and
+        // the only scripts are the island's entry and its data-free state.
+        let mut rest = body.as_str();
+        while let Some(start) = rest.find("<!--") {
+            let end = rest[start..].find("-->").unwrap() + start;
+            let marker = rest[start + 4..end].trim_start_matches('/');
+            assert!(
+                marker.len() > 3
+                    && marker.starts_with("f:")
+                    && matches!(marker.as_bytes()[2], b'i' | b'l' | b's' | b't')
+                    && marker[3..].bytes().all(|b| b.is_ascii_digit()),
+                "comment {marker}"
+            );
+            rest = &rest[end + 3..];
+        }
+        assert_eq!(body.matches("<script").count(), 2);
+        let state = &body[body.find("data-island-state>").unwrap()..];
+        let state = &state[..state.find("</script>").unwrap()];
+        assert!(
+            !state.contains("alert(") && !state.contains('\u{202E}'),
+            "{state}"
+        );
+        assert!(body.contains("&amp;lt;b&amp;gt;&amp;amp;&amp;#x3C;i&amp;#x3E;"));
+        assert!(body.matches(BIDI).count() > RENDERERS.len());
+        for tag in [
+            "<img",
+            "<iframe",
+            "<object",
+            "<embed",
+            "<foreignObject",
+            "javascript:",
+        ] {
+            assert!(!body.contains(tag), "{tag}");
+        }
+
+        // The island's refresh receives these same props as JSON.
+        let wire = serde_json::to_string_pretty(&props).unwrap() + "\n";
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/admin/test/fixtures/renderer-catalog.json"
+        );
+        if std::env::var("GENUI_RENDERER_CATALOG_FIXTURE").as_deref() == Ok("write") {
+            std::fs::write(fixture, &wire).unwrap();
+        }
+        assert_eq!(
+            std::fs::read_to_string(fixture).expect("renderer-catalog.json"),
+            wire,
+            "props drifted from the adoption fixture: rerun with GENUI_RENDERER_CATALOG_FIXTURE=write and the admin test"
+        );
+
+        // A guard on the measured baseline (120,812 B of HTML and 134,380 B
+        // of JSON on 2026-12-03): a page or refresh that doubles fails here,
+        // while the timings below stay a measurement, not a gate.
+        const SIZE: usize = 256 * 1024;
+        assert!(body.len() < SIZE, "catalog page {} B", body.len());
+        let document_bytes = serde_json::to_vec(&props).unwrap().len();
+        assert!(document_bytes < SIZE, "catalog document {document_bytes} B");
+
+        // Route budget: building the props, rendering the complete
+        // PageResponse and reading its body, and the island's JSON.
+        if let Some(path) = std::env::var_os("GENUI_RENDERER_CATALOG_MEASURE") {
+            const RUNS: usize = 200;
+            let mut page = Vec::with_capacity(RUNS);
+            let mut document = Vec::with_capacity(RUNS);
+            for _ in 0..RUNS {
+                let started = std::time::Instant::now();
+                let props = build();
+                let (_, _, body) = html(ssr.work(&props)).await;
+                page.push(started.elapsed());
+                assert!(!body.is_empty());
+                let started = std::time::Instant::now();
+                let bytes = serde_json::to_vec(&build()).unwrap();
+                document.push(started.elapsed());
+                assert!(!bytes.is_empty());
+            }
+            let summary = |mut runs: Vec<Duration>| {
+                runs.sort_unstable();
+                let at = |q: f64| {
+                    runs[((runs.len() - 1) as f64 * q).round() as usize].as_secs_f64() * 1e3
+                };
+                json!({"runs": runs.len(), "p50_ms": at(0.5), "p95_ms": at(0.95), "max_ms": at(1.0)})
+            };
+            let report = json!({
+                "ticket": "APP-028",
+                "profile": if cfg!(debug_assertions) { "debug" } else { "release" },
+                "kinds": RENDERERS,
+                "page_html_bytes": body.len(),
+                "document_json_bytes": document_bytes,
+                "page_render": summary(page),
+                "document_json": summary(document),
+            });
+            std::fs::write(path, serde_json::to_string_pretty(&report).unwrap() + "\n").unwrap();
+        }
+    }
+
     /// ADR-011 (APP-092, APP-094): the canvas page renders every group, its
     /// app card, its view cards with their values and always-visible receipt
     /// identities, and its record form, in the HTML itself (the island only
