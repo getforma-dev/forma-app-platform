@@ -502,6 +502,7 @@ pub(super) struct Linked {
 /// The chain `events` form after the head (`sequence`, `previous`), each with
 /// its id from `ids`: the same `event_body` and `event_hash` as `append_as`,
 /// applied once per event, each event linked to the one before it.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn link_events(
     chain: Chain,
     organization: &str,

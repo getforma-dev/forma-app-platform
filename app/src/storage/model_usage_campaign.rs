@@ -35,7 +35,7 @@
 //!    live shares it completes inside the ordinary lease; the time is in the
 //!    report.
 use super::{
-    definition_qualification::request,
+    definition_qualification::{request, request_as},
     qualification::Fixture,
     qualification_cases::{check, APP, ORG, PRINCIPAL, WORK},
     shared_access::MAX_LIVE_SHARES,
@@ -61,6 +61,8 @@ const SECOND: &str = "00000000-0000-4000-8000-000000000e01";
 const REVOKED: &str = "00000000-0000-4000-8000-000000000e02";
 /// The member the property case drives through both ledgers.
 const THIRD: &str = "00000000-0000-4000-8000-000000000e03";
+/// tenant_seed's owner (the organization's owner since 0025).
+const SEEDED_OWNER: &str = "00000000-0000-4000-8000-000000000f00";
 const MODEL: &str = "claude-haiku-4-5-20251001";
 
 #[test]
@@ -366,6 +368,44 @@ async fn campaign() {
     check(
         &mut checks,
         "one pseudo-random sequence of twelve calls from four sources against an allowance of 5 gives the same outcomes, member thresholds and member tokens through the definer as through the in-memory model",
+    );
+
+    // The /admin read (design section 5.4, its storage half): under the OrgAdmin
+    // fence, the organization's total of the day equals the ledger's row, the
+    // per-member counts name the members who called, every active member's
+    // access end is listed; a member who does not administer gets Denied.
+    let owner = request_as(&stores, ORG, SEEDED_OWNER, 1, OrgRole::Owner);
+    let names = AllowanceKey::names();
+    let usage = stores
+        .workspace
+        .org_admin_usage(&owner, &names)
+        .await
+        .unwrap();
+    assert_eq!(usage.calls, org_calls(&fixture).await);
+    assert!(usage
+        .by_member
+        .iter()
+        .any(|(p, n)| p == PRINCIPAL && *n == 3));
+    assert!(usage.by_source.iter().any(|(s, _)| s == "canvas"));
+    assert_eq!(usage.allowances.len(), names.len());
+    assert!(
+        usage.allowances.iter().all(|(_, v)| v.is_none()),
+        "no row is left set"
+    );
+    assert!(usage
+        .memberships
+        .iter()
+        .any(|m| m.principal == THIRD && !m.ended));
+    assert!(matches!(
+        stores
+            .workspace
+            .org_admin_usage(&request(&stores, ORG, SECOND, 1), &names)
+            .await,
+        Err(Error::Denied)
+    ));
+    check(
+        &mut checks,
+        "the /admin usage read under the OrgAdmin fence: the day's total equals the ledger's organization row, per-member and per-source counts, the allowance rows and every active member's access end; a member who does not administer is Denied",
     );
 
     // --- 2. the allowance map and the hourly windows ---------------------------------

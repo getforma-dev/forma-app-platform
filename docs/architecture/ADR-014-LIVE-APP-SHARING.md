@@ -72,6 +72,18 @@ Decided by the coordinator in lieu of Victor from the 2026-11-15 sharing review 
 
 **What this does not do.** It does not let a removed member's organization-wide share (`work_shares`, the sharing review's M2) end on its own; that needs a migration and is not in this release. The class-time interim is the operator SQL in the trial runbook §10.
 
+## Amendment 2026-12-03: sign-out everywhere ends the member's guest shares again (APP-238, release I)
+
+Decided by the coordinator under Victor's delegation of 2026-12-02 (design: [RELEASE-I-PLANS-AND-ALLOWANCES.md](../planning/RELEASE-I-PLANS-AND-ALLOWANCES.md) §5.5, D2), for [APP-238](../../Tickets/0-backlog/APP-238.md). Victor can reverse it. It ships in release I and merges only after release H's candidate is pinned.
+
+**What it closes.** The residual the 2026-11-15 amendment accepted: after it, a member whose session was stolen could sign out everywhere, but a guest share the thief created lived on for up to 30 days unless the member also revoked it by hand.
+
+**The decision.** `sign_out_all` (`app/src/storage/sessions.rs`) revokes, in its one workspace transaction, every live share of the organization the member sponsors (not revoked, not expired): `revoked_at` and `version + 1`, and one `share.revoked` event per share on the workspace chain with the digest `change_live_share` writes (`live_share_outcome`). The events go in one batch (`append_many_as` in `definitions.rs`: the head locked once, one multi-row insert, the head advanced once), so 100 shares cost three statements, not three hundred. The lock order is the membership (inside the epoch advance) and then the share rows, the order `change_live_share` takes. A failure rolls the whole sign-out back. A single-session sign-out still revokes nothing, so the 2026-11-15 amendment stands for it; the epoch alone still never ends a share.
+
+**Proof.** The model-usage campaign: with 100 live shares, sign-out everywhere revokes them all inside the ordinary lease (29 ms locally on 2026-12-03), the guest is refused, the chain holds one `share.revoked` per share with the share's own digest and verifies, another sponsor's share answers, and a repeat writes nothing. The live-sharing campaign: the guest's reads, queries and releases are refused and management lists the share revoked; with the revocation undone and the epoch still advanced, the guest reads again (the epoch alone ends nothing).
+
+**Not yet done (listed on APP-238).** The sign-out-everywhere form does not yet say how many guest links end before the member confirms.
+
 ## Amendment 2026-12-02: the operator's organization-scoped reach into guests' links and sign-in flows (APP-230, migration 0026)
 
 Recorded with the recheck of PR #163 (MINOR-6 and MINOR-7).
