@@ -1,7 +1,7 @@
 $ git apply -R evidence/APP-113/reverts/1-filer-rule.patch
-$ cargo_lib_test storage::commands::tests::the_filer_cannot_decide_their_own_record
+$ cargo_lib_test 'storage::commands::tests::the_filer_cannot_decide_their_own_record'
    Compiling forma-app-platform v0.1.0 (<checkout>/app)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.05s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.23s
      Running unittests src/lib.rs (target/debug/deps/genui-9901243f1a562954)
 
 running 1 test

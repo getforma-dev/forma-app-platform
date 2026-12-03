@@ -1,7 +1,7 @@
 $ git apply -R evidence/APP-113/reverts/2a-non-ascii-amount.patch
-$ cargo_lib_test actions::tests::the_rehearsed_parser_answers_the_four_scenario_utterances_and_nothing_else
+$ cargo_lib_test 'actions::tests::the_rehearsed_parser_answers_the_four_scenario_utterances_and_nothing_else'
    Compiling forma-app-platform v0.1.0 (<checkout>/app)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.09s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.03s
      Running unittests src/lib.rs (target/debug/deps/genui-9901243f1a562954)
 
 running 1 test

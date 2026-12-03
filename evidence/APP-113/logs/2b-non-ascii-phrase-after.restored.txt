@@ -1,7 +1,7 @@
 $ git apply -R evidence/APP-113/reverts/2b-non-ascii-phrase-after.patch
-$ cargo_lib_test actions::workflows::tests::phrases_after_a_marker_survive_non_ascii_text
+$ cargo_lib_test 'actions::workflows::tests::phrases_after_a_marker_survive_non_ascii_text'
    Compiling forma-app-platform v0.1.0 (<checkout>/app)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.59s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.05s
      Running unittests src/lib.rs (target/debug/deps/genui-9901243f1a562954)
 
 running 1 test

@@ -1,10 +1,10 @@
 $ git apply -R evidence/APP-113/reverts/3b-modal-shortcut-guard.patch
-$ modal_test another modal owns the keyboard
+$ admin_test 'canvas-review.test.ts' 'another modal owns the keyboard'
 TAP version 13
 # Subtest: shortcuts stand down while another modal owns the keyboard (finding 2)
 ok 1 - shortcuts stand down while another modal owns the keyboard (finding 2)
   ---
-  duration_ms: 49.236792
+  duration_ms: 50.120625
   type: 'test'
   ...
 1..1
@@ -15,5 +15,5 @@ ok 1 - shortcuts stand down while another modal owns the keyboard (finding 2)
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 163.83625
+# duration_ms 170.184
 exit 0
