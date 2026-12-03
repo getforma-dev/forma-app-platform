@@ -1625,6 +1625,8 @@ export function startBoard(document_: Document): void {
       saveSoon();
     },
     onKeyboardNavigation: announce,
+    // APP-151: a middle click (a press released without a pan) is for focus.
+    onMiddleClick: (target) => { document_.dispatchEvent(new CustomEvent('forma:canvas-middle-click', { detail: { target } })); },
     // Moving a card by hand (drag or keyboard) pins its group's layout.
     onActiveDragStateChange: (item, dragging, completion) => {
       if (dragging) return;
