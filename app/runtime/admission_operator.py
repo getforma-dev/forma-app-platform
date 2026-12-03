@@ -275,6 +275,13 @@ ROLE_DOMAIN = b"forma:member-role:v1"
 # access_codes.note once migration 0023 adds that column (the real-user trial, W1).
 # Before it, a note refuses `note_unsupported` before any write. Never an address.
 NOTE_BYTES_MAX = 200
+# APP-246 (final recheck of PR #163): the issue result says a note was stored without
+# printing it. The managed task's printed result goes to the operator log for a month
+# and into the back office's receipts; the caller already holds the note it passed.
+# Effective on the beta from the first app release whose operator image carries it;
+# issue results printed by an earlier image keep the note in the log for 30 days.
+# `list` still prints every note: showing them is that command's job.
+NOTE_PRINTED = "[redacted]"
 CODE_DOMAIN = b"forma:access-code:v1"
 HANDLE_DOMAIN = b"forma:signin-handle:v1"
 EMAIL_DOMAIN = b"forma:intended-email:v1"
@@ -1070,7 +1077,7 @@ def issue(c, args):
     # (printed by main once the provider phase below has finished).
     result = {"code_id": code_id, "kind": args.kind, "max_redemptions": args.max_redemptions, "expires_at": timestamp(expires)}
     if with_note:
-        result["note"] = note
+        result["note"] = NOTE_PRINTED
     if with_role:
         result["role"] = args.role
     if raw is None:
