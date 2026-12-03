@@ -1,7 +1,7 @@
 import { recordComponentsFor } from '../record-components/controller';
 import { presentationFor } from '../presentation/presentation';
 import { renderRegions, type DocumentProps } from './render';
-import { submitCommand } from '../canvas/commands';
+import { freezeControls, submitCommand, thawControls } from '../canvas/commands';
 import { browserTiming, hintSchedule, retryOnce, subscribeLive, type Fetch, type LiveEvent, type Timing } from '../canvas/live';
 
 /** A hint never carries app data or authority. Fetch the exact document again. */
@@ -219,8 +219,9 @@ export function startDocument(): void {
     if (button) button.disabled = true;
     // A retry must use the original payload under this key, including after
     // an uncertain answer. Freeze values while that outcome is unresolved.
-    const controls = Array.from(form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select'));
-    for (const control of controls) control.disabled = true;
+    // APP-030: only the controls frozen here are marked, so the request
+    // built next still carries their values.
+    freezeControls(form);
     if (notice) notice.textContent = 'Saving…';
     const result = await submitCommand(form, app, work);
     if (stopped) return;
@@ -239,7 +240,7 @@ export function startDocument(): void {
       if (form.dataset.commandInvalidated) return;
       if (result.kind === 'refused' || result.kind === 'conflict' || result.kind === 'stale') {
         delete form.dataset.commandPending;
-        for (const control of controls) control.disabled = false;
+        thawControls(form);
       }
       if (button) button.disabled = false;
     }

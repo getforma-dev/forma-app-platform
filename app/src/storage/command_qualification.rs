@@ -11,7 +11,7 @@
 use super::{
     admission_qualification::operator,
     definition_qualification::{
-        grant, request, spend_review_s05, SpendReview, AUTHOR, EXPENSES, SPEND_APP,
+        grant, request, spend_review_s05, SpendReview, AUTHOR, EXPENSES, POLICY, SPEND_APP,
     },
     pool::TestHooks,
     qualification::Fixture,
@@ -272,7 +272,7 @@ impl RecordPage for TestPages {
             .map(|f| format!("{}={}", f.spec_input, f.spec))
             .collect();
         page(format!(
-            "page=record;version={};key={};csrf={};exists={};fields={};specs={};command={};action={};notice={};can_write={};publication={};work_version={};collection={}",
+            "page=record;version={};key={};csrf={};exists={};fields={};specs={};command={};action={};notice={};can_write={};publication={};work_version={};collection={};writable={}",
             v.version,
             v.idempotency_key,
             v.csrf,
@@ -286,6 +286,12 @@ impl RecordPage for TestPages {
             v.publication,
             v.work_version,
             v.collection,
+            v.fields
+                .iter()
+                .filter(|f| f.writable)
+                .map(|f| f.id.as_str())
+                .collect::<Vec<_>>()
+                .join("|"),
         ))
     }
 }
@@ -1814,6 +1820,31 @@ async fn campaign() {
         json!({"verified": true, "data_events": 8, "command_outcomes": 8, "canary_data_events": 0, "next_sequence": 10, "distinct_commit_sequences": 9, "unpaired_outcomes": 0}),
     );
 
+    // --- APP-030: general generated forms, after the S05 chain is counted ---
+    let general = general_forms(
+        &fixture,
+        &restarted,
+        &restarted_auth,
+        &restarted_app,
+        &reopened,
+        &mut checks,
+    )
+    .await;
+    let out = operator(&fixture, &["verify", "--organization", ORG]);
+    assert_eq!(out["verified"], true);
+    assert_eq!(out["chains"]["data"]["events"], 14);
+    assert_eq!(out["command_outcomes"], 14);
+    assert_eq!(next_sequence(&fixture).await, 16);
+    assert_eq!(
+        scalar(&fixture, &format!("SELECT count(*) FROM genui.command_outcomes o WHERE o.organization_id='{ORG}' AND NOT EXISTS (SELECT 1 FROM genui.audit_events e WHERE e.organization_id=o.organization_id AND e.event_id=o.audit_event_id AND e.writer_role='data' AND e.kind='command.committed' AND e.record_id=o.record_id AND e.outcome_digest=o.payload_digest)")).await,
+        0
+    );
+    record(
+        &mut checks,
+        "APP-030: after the six general-form commits the operator recomputes the data chain (fourteen command.committed events) to its head, every outcome names its own event with the record and payload digest, and the sequence is 16",
+        json!({"verified": true, "data_events": 14, "command_outcomes": 14, "next_sequence": 16, "unpaired_outcomes": 0}),
+    );
+
     restarted.close().await.unwrap();
     super::qualification::docker(
         &["rm", "--force", "--volumes", &fixture.name],
@@ -1836,6 +1867,7 @@ async fn campaign() {
             "s05": {"organization_id": ORG, "app_id": SPEND_APP, "work_id": s05.work, "collection_id": s05.collection,
                     "record_id": EXP_002, "publication_id": s05.publication, "definition_digest": s05.definition_digest},
             "first_outcome": outcome1.document(),
+            "general_forms": general,
             "checks": checks,
             "passed": true,
             "limits": [
@@ -1844,8 +1876,1038 @@ async fn campaign() {
                 "The database itself is not restarted (tmpfs fixture); the restart is of every application pool and store.",
                 "Lock waits are provoked by the pool's test-only checkpoints and a superuser transaction; APP-014 owns the revocation and adoption races in both orders.",
                 "The record page is rendered by a test page renderer; the SSR page is covered by the binary test and the HTTP smoke.",
-                "The ambiguous commit is provoked by pg_terminate_backend at a test-only checkpoint before COMMIT."
+                "The ambiguous commit is provoked by pg_terminate_backend at a test-only checkpoint before COMMIT.",
+                "APP-030: the browser's post and the activated page's request are sent by the campaign from the form parity vector; that the canvas client builds exactly that request from the same form is the admin test form-parity.test.ts, and no browser runs here."
             ]
         })).unwrap()).unwrap();
     }
+}
+
+// ===========================================================================
+// APP-030: general generated forms. The checks above run on the seeded S05
+// fixture. These run on a definition with every field kind a generated form
+// can carry, admitted, published and saved through the shipped path, and on
+// the one vector three places read: the route's unit tests
+// (`commands::tests`), the canvas client's unit test
+// (`app/admin/test/form-parity.test.ts`, which reads the literal below from
+// this file) and `general_forms` here, on PostgreSQL.
+// ===========================================================================
+
+/// tenant_seed.SPACE, in both organizations (as `definition_qualification`).
+const SPACE: &str = "00000000-0000-4000-8000-000000000384";
+/// The general forms app; the vector's `app`.
+pub(crate) const FORMS_APP: &str = "00000000-0000-4000-8000-000000003001";
+const FORMS_REVISION: &str = "00000000-0000-4000-8000-000000003002";
+/// The vector's records: the place its reference names, two entries, and an
+/// entry no refused command may create.
+const FORMS_PLACE: &str = "00000000-0000-4000-8000-0000000030a1";
+const FORMS_R1: &str = "00000000-0000-4000-8000-0000000030b1";
+const FORMS_R2: &str = "00000000-0000-4000-8000-0000000030b2";
+const FORMS_R3: &str = "00000000-0000-4000-8000-0000000030b3";
+
+/// A general app, nothing of the Spend Review fixture: a shared `places`
+/// list and an `entries` list with one field of every kind a form can carry
+/// (text, enum, date, timestamp, boolean, integer, decimal, money, reference,
+/// multi-select), nullable and not. `log` creates an entry (its `state`
+/// starts `open`), `revise` updates four of its fields, `settle` takes the
+/// one declared transition `open → closed`.
+pub(crate) fn general_forms_definition() -> Value {
+    let place_fields = json!([
+        {"id": "name", "value_type": {"type": "text"}, "nullable": false}
+    ]);
+    let entry_fields = json!([
+        {"id": "title", "value_type": {"type": "text"}, "nullable": false},
+        {"id": "kind", "value_type": {"type": "enum", "values": ["visit", "call", "note"]}, "nullable": false},
+        {"id": "state", "value_type": {"type": "enum", "values": ["open", "closed"]}, "nullable": false},
+        {"id": "day", "value_type": {"type": "date"}, "nullable": false},
+        {"id": "seen_at", "value_type": {"type": "timestamp"}, "nullable": true},
+        {"id": "done", "value_type": {"type": "boolean"}, "nullable": false},
+        {"id": "count", "value_type": {"type": "integer", "unit": "items"}, "nullable": false},
+        {"id": "hours", "value_type": {"type": "decimal", "unit": "hours", "scale": 2}, "nullable": true},
+        {"id": "cost", "value_type": {"type": "money", "currency": "USD", "minor_unit_exponent": 2}, "nullable": true},
+        {"id": "place", "value_type": {"type": "reference", "target_input": "places"}, "nullable": true},
+        {"id": "tags", "value_type": {"type": "multi_enum", "values": ["red", "green", "blue"]}, "nullable": true},
+        {"id": "note", "value_type": {"type": "text"}, "nullable": true}
+    ]);
+    let records = |id: &str, columns: Value| json!({"version": 1, "input_id": id, "schema_id": id, "columns": columns});
+    let views = json!([
+        {"id": "log", "kind": "form", "renderer_version": 1, "title": "Log an entry", "command_id": "log"},
+        {"id": "entry_list", "kind": "records_list", "renderer_version": 1, "title": "Entries", "records": records("entries", json!(["title", "kind", "state", "day"]))},
+        {"id": "place_list", "kind": "records_list", "renderer_version": 1, "title": "Places", "records": records("places", json!(["name"]))}
+    ]);
+    let layout: Vec<Value> = views
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .map(|(row, v)| json!({"view_id": v["id"], "column": 0, "row": row, "width": 12}))
+        .collect();
+    let every_field: Vec<&str> = entry_fields
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_str().unwrap())
+        .collect();
+    let content = json!({
+        "title": "General forms",
+        "description": "Synthetic campaign app: one field of every kind a form can carry.",
+        "inputs": [
+            {"id": "places", "contract_id": "places_v1", "contract_version": 1, "kind": "records", "fields": place_fields},
+            {"id": "entries", "contract_id": "entries_v1", "contract_version": 1, "kind": "records", "fields": entry_fields}
+        ],
+        "views": views,
+        "record_schemas": [
+            {"id": "places", "version": 1, "fields": place_fields},
+            {"id": "entries", "version": 1, "fields": entry_fields}
+        ],
+        "commands": [
+            {"id": "add_place", "record_schema_id": "places", "operation": "create", "writable_fields": ["name"], "transitions": []},
+            {"id": "log", "record_schema_id": "entries", "operation": "create", "writable_fields": every_field, "transitions": [], "initial": [{"field_id": "state", "value": "open"}]},
+            {"id": "revise", "record_schema_id": "entries", "operation": "update", "writable_fields": ["title", "done", "tags", "note"], "transitions": []},
+            {"id": "settle", "record_schema_id": "entries", "operation": "create", "writable_fields": ["state"], "transitions": [{"field_id": "state", "from": "open", "to": "closed"}]}
+        ],
+        "links": [],
+        "default_layout": layout
+    });
+    let canonical = crate::admission::encode(&content).unwrap();
+    json!({
+        "kind": "app_definition",
+        "schema_version": 1,
+        "organization_id": ORG,
+        "app_id": FORMS_APP,
+        "revision_id": FORMS_REVISION,
+        "content": content,
+        "digest": crate::admission::digest::digest(crate::admission::digest::APP_DEFINITION, &canonical),
+    })
+}
+
+/// The form parity vector: three forms of the general definition as the
+/// record page renders them (`pages.rs`; `controls`, in document order,
+/// holding what a member typed) and the one `command_request` each must
+/// become (`request`). The canvas card and app page form
+/// (`query::canvas::form_card`) has the same names, order and spec echoes,
+/// with a select where this vector has a text box for a declared enum; a
+/// select and a text box post alike, and `commands::tests` holds both
+/// renderers to the vector. The request is the same
+/// whichever way it is sent: posted by the browser before any script runs
+/// (`native_pairs`, then the route's form parse) or built by the activated
+/// page (`commandRequest` in `app/admin/src/canvas/commands.ts`). A control
+/// is `hidden`, `text`, `checkbox` (with `checked`) or `select` (with
+/// `disabled` when the server offers nothing to choose); a spec echo carries
+/// its `json`. The admin test reads the text between the two marker lines.
+// FORM-PARITY-VECTOR-BEGIN
+pub(crate) const FORM_PARITY: &str = r##"
+{
+  "app": "00000000-0000-4000-8000-000000003001",
+  "work": "00000000-0000-4000-8000-000000003011",
+  "cases": [
+    {
+      "name": "create_all_kinds",
+      "command": "log",
+      "controls": [
+        {"name": "csrf", "type": "hidden", "value": "token"},
+        {"name": "idempotency_key", "type": "hidden", "value": "000000000000000000000000000030c1"},
+        {"name": "collection_id", "type": "hidden", "value": "00000000-0000-4000-8000-000000003012"},
+        {"name": "publication_id", "type": "hidden", "value": "00000000-0000-4000-8000-000000003013"},
+        {"name": "schema_id", "type": "hidden", "value": "entries"},
+        {"name": "schema_version_expected", "type": "hidden", "value": "1"},
+        {"name": "record_id", "type": "hidden", "value": "00000000-0000-4000-8000-0000000030b1"},
+        {"name": "expected_record_version", "type": "hidden", "value": "0"},
+        {"name": "expected_work_version", "type": "hidden", "value": "1"},
+        {"name": "value.title", "type": "text", "value": "Site visit — café & \"quotes\" + 100% = ok"},
+        {"name": "spec.title", "type": "hidden", "json": {"type": "text"}},
+        {"name": "value.kind", "type": "text", "value": "visit"},
+        {"name": "spec.kind", "type": "hidden", "json": {"type": "enum", "values": ["visit", "call", "note"]}},
+        {"name": "value.state", "type": "text", "value": "open"},
+        {"name": "spec.state", "type": "hidden", "json": {"type": "enum", "values": ["open", "closed"]}},
+        {"name": "value.day", "type": "text", "value": "2026-12-02"},
+        {"name": "spec.day", "type": "hidden", "json": {"type": "date"}},
+        {"name": "value.seen_at", "type": "text", "value": "2026-12-02T15:04:05Z"},
+        {"name": "spec.seen_at", "type": "hidden", "json": {"type": "timestamp"}},
+        {"name": "value.done", "type": "text", "value": "true"},
+        {"name": "spec.done", "type": "hidden", "json": {"type": "boolean"}},
+        {"name": "value.count", "type": "text", "value": "12"},
+        {"name": "spec.count", "type": "hidden", "json": {"type": "integer", "unit": "items"}},
+        {"name": "value.hours", "type": "text", "value": "150"},
+        {"name": "spec.hours", "type": "hidden", "json": {"type": "decimal", "unit": "hours", "scale": 2}},
+        {"name": "value.cost", "type": "text", "value": "12.50"},
+        {"name": "spec.cost", "type": "hidden", "json": {"type": "money", "currency": "USD", "minor_unit_exponent": 2}},
+        {"name": "value.place", "type": "select", "value": "00000000-0000-4000-8000-0000000030a1"},
+        {"name": "spec.place", "type": "hidden", "json": {"type": "reference", "target_input": "places"}},
+        {"name": "value.tags", "type": "hidden", "value": ""},
+        {"name": "value.tags", "type": "checkbox", "value": "red", "checked": true},
+        {"name": "value.tags", "type": "checkbox", "value": "green", "checked": false},
+        {"name": "value.tags", "type": "checkbox", "value": "blue", "checked": true},
+        {"name": "spec.tags", "type": "hidden", "json": {"type": "multi_enum", "values": ["red", "green", "blue"]}},
+        {"name": "value.note", "type": "text", "value": ""},
+        {"name": "spec.note", "type": "hidden", "json": {"type": "text"}}
+      ],
+      "request": {
+        "kind": "command_request", "schema_version": 1,
+        "app_id": "00000000-0000-4000-8000-000000003001",
+        "work_id": "00000000-0000-4000-8000-000000003011",
+        "publication_id": "00000000-0000-4000-8000-000000003013",
+        "command_id": "log", "schema_id": "entries", "schema_version_expected": 1,
+        "record_id": "00000000-0000-4000-8000-0000000030b1",
+        "expected_record_version": 0, "expected_work_version": 1,
+        "values": [
+          {"field_id": "title", "value": {"type": "text", "value": "Site visit — café & \"quotes\" + 100% = ok"}},
+          {"field_id": "kind", "value": {"type": "enum", "value": "visit"}},
+          {"field_id": "state", "value": {"type": "enum", "value": "open"}},
+          {"field_id": "day", "value": {"type": "date", "value": "2026-12-02"}},
+          {"field_id": "seen_at", "value": {"type": "timestamp", "value": "2026-12-02T15:04:05Z"}},
+          {"field_id": "done", "value": {"type": "boolean", "value": true}},
+          {"field_id": "count", "value": {"type": "integer", "value": "12", "unit": "items"}},
+          {"field_id": "hours", "value": {"type": "decimal", "coefficient": "150", "scale": 2, "unit": "hours"}},
+          {"field_id": "cost", "value": {"type": "money", "minor_units": "1250", "currency": "USD", "minor_unit_exponent": 2}},
+          {"field_id": "place", "value": {"type": "reference", "input_id": "places", "record_id": "00000000-0000-4000-8000-0000000030a1"}},
+          {"field_id": "tags", "value": {"type": "multi_enum", "values": ["red", "blue"]}},
+          {"field_id": "note", "value": {"type": "null"}}
+        ],
+        "idempotency_key": "000000000000000000000000000030c1"
+      }
+    },
+    {
+      "name": "create_empties",
+      "command": "log",
+      "controls": [
+        {"name": "csrf", "type": "hidden", "value": "token"},
+        {"name": "idempotency_key", "type": "hidden", "value": "000000000000000000000000000030c2"},
+        {"name": "collection_id", "type": "hidden", "value": "00000000-0000-4000-8000-000000003012"},
+        {"name": "publication_id", "type": "hidden", "value": "00000000-0000-4000-8000-000000003013"},
+        {"name": "schema_id", "type": "hidden", "value": "entries"},
+        {"name": "schema_version_expected", "type": "hidden", "value": "1"},
+        {"name": "record_id", "type": "hidden", "value": "00000000-0000-4000-8000-0000000030b2"},
+        {"name": "expected_record_version", "type": "hidden", "value": "0"},
+        {"name": "expected_work_version", "type": "hidden", "value": "1"},
+        {"name": "value.title", "type": "text", "value": "Call back"},
+        {"name": "spec.title", "type": "hidden", "json": {"type": "text"}},
+        {"name": "value.kind", "type": "text", "value": "call"},
+        {"name": "spec.kind", "type": "hidden", "json": {"type": "enum", "values": ["visit", "call", "note"]}},
+        {"name": "value.state", "type": "text", "value": "open"},
+        {"name": "spec.state", "type": "hidden", "json": {"type": "enum", "values": ["open", "closed"]}},
+        {"name": "value.day", "type": "text", "value": "2026-12-03"},
+        {"name": "spec.day", "type": "hidden", "json": {"type": "date"}},
+        {"name": "value.seen_at", "type": "text", "value": ""},
+        {"name": "spec.seen_at", "type": "hidden", "json": {"type": "timestamp"}},
+        {"name": "value.done", "type": "text", "value": "false"},
+        {"name": "spec.done", "type": "hidden", "json": {"type": "boolean"}},
+        {"name": "value.count", "type": "text", "value": "0"},
+        {"name": "spec.count", "type": "hidden", "json": {"type": "integer", "unit": "items"}},
+        {"name": "value.hours", "type": "text", "value": ""},
+        {"name": "spec.hours", "type": "hidden", "json": {"type": "decimal", "unit": "hours", "scale": 2}},
+        {"name": "value.cost", "type": "text", "value": "-0.00"},
+        {"name": "spec.cost", "type": "hidden", "json": {"type": "money", "currency": "USD", "minor_unit_exponent": 2}},
+        {"name": "value.place", "type": "select", "value": "", "disabled": true},
+        {"name": "spec.place", "type": "hidden", "json": {"type": "reference", "target_input": "places"}},
+        {"name": "value.tags", "type": "hidden", "value": ""},
+        {"name": "value.tags", "type": "checkbox", "value": "red", "checked": false},
+        {"name": "value.tags", "type": "checkbox", "value": "green", "checked": false},
+        {"name": "value.tags", "type": "checkbox", "value": "blue", "checked": false},
+        {"name": "spec.tags", "type": "hidden", "json": {"type": "multi_enum", "values": ["red", "green", "blue"]}},
+        {"name": "value.note", "type": "text", "value": " keep  spaces "},
+        {"name": "spec.note", "type": "hidden", "json": {"type": "text"}}
+      ],
+      "request": {
+        "kind": "command_request", "schema_version": 1,
+        "app_id": "00000000-0000-4000-8000-000000003001",
+        "work_id": "00000000-0000-4000-8000-000000003011",
+        "publication_id": "00000000-0000-4000-8000-000000003013",
+        "command_id": "log", "schema_id": "entries", "schema_version_expected": 1,
+        "record_id": "00000000-0000-4000-8000-0000000030b2",
+        "expected_record_version": 0, "expected_work_version": 1,
+        "values": [
+          {"field_id": "title", "value": {"type": "text", "value": "Call back"}},
+          {"field_id": "kind", "value": {"type": "enum", "value": "call"}},
+          {"field_id": "state", "value": {"type": "enum", "value": "open"}},
+          {"field_id": "day", "value": {"type": "date", "value": "2026-12-03"}},
+          {"field_id": "seen_at", "value": {"type": "null"}},
+          {"field_id": "done", "value": {"type": "boolean", "value": false}},
+          {"field_id": "count", "value": {"type": "integer", "value": "0", "unit": "items"}},
+          {"field_id": "hours", "value": {"type": "null"}},
+          {"field_id": "cost", "value": {"type": "money", "minor_units": "0", "currency": "USD", "minor_unit_exponent": 2}},
+          {"field_id": "tags", "value": {"type": "null"}},
+          {"field_id": "note", "value": {"type": "text", "value": " keep  spaces "}}
+        ],
+        "idempotency_key": "000000000000000000000000000030c2"
+      }
+    },
+    {
+      "name": "update_revise",
+      "command": "revise",
+      "controls": [
+        {"name": "csrf", "type": "hidden", "value": "token"},
+        {"name": "idempotency_key", "type": "hidden", "value": "000000000000000000000000000030c3"},
+        {"name": "collection_id", "type": "hidden", "value": "00000000-0000-4000-8000-000000003012"},
+        {"name": "publication_id", "type": "hidden", "value": "00000000-0000-4000-8000-000000003013"},
+        {"name": "schema_id", "type": "hidden", "value": "entries"},
+        {"name": "schema_version_expected", "type": "hidden", "value": "1"},
+        {"name": "record_id", "type": "hidden", "value": "00000000-0000-4000-8000-0000000030b1"},
+        {"name": "expected_record_version", "type": "hidden", "value": "1"},
+        {"name": "expected_work_version", "type": "hidden", "value": "1"},
+        {"name": "value.title", "type": "text", "value": "Site visit (revised)"},
+        {"name": "spec.title", "type": "hidden", "json": {"type": "text"}},
+        {"name": "value.done", "type": "text", "value": "false"},
+        {"name": "spec.done", "type": "hidden", "json": {"type": "boolean"}},
+        {"name": "value.tags", "type": "hidden", "value": ""},
+        {"name": "value.tags", "type": "checkbox", "value": "red", "checked": false},
+        {"name": "value.tags", "type": "checkbox", "value": "green", "checked": true},
+        {"name": "value.tags", "type": "checkbox", "value": "blue", "checked": false},
+        {"name": "spec.tags", "type": "hidden", "json": {"type": "multi_enum", "values": ["red", "green", "blue"]}},
+        {"name": "value.note", "type": "text", "value": "Follow up next week"},
+        {"name": "spec.note", "type": "hidden", "json": {"type": "text"}}
+      ],
+      "request": {
+        "kind": "command_request", "schema_version": 1,
+        "app_id": "00000000-0000-4000-8000-000000003001",
+        "work_id": "00000000-0000-4000-8000-000000003011",
+        "publication_id": "00000000-0000-4000-8000-000000003013",
+        "command_id": "revise", "schema_id": "entries", "schema_version_expected": 1,
+        "record_id": "00000000-0000-4000-8000-0000000030b1",
+        "expected_record_version": 1, "expected_work_version": 1,
+        "values": [
+          {"field_id": "title", "value": {"type": "text", "value": "Site visit (revised)"}},
+          {"field_id": "done", "value": {"type": "boolean", "value": false}},
+          {"field_id": "tags", "value": {"type": "multi_enum", "values": ["green"]}},
+          {"field_id": "note", "value": {"type": "text", "value": "Follow up next week"}}
+        ],
+        "idempotency_key": "000000000000000000000000000030c3"
+      }
+    }
+  ]
+}
+"##;
+// FORM-PARITY-VECTOR-END
+
+pub(crate) fn form_parity() -> Value {
+    serde_json::from_str(FORM_PARITY).expect("the parity vector is JSON")
+}
+
+/// The name and value pairs a browser posts from these controls with no
+/// script (HTML form submission): document order, a disabled control never,
+/// a checkbox only when checked. A control's `json` posts as its compact
+/// text (the spec echo).
+pub(crate) fn native_pairs(controls: &Value) -> Vec<(String, String)> {
+    controls
+        .as_array()
+        .expect("controls")
+        .iter()
+        .filter(|control| control["disabled"] != json!(true))
+        .filter(|control| control["type"] != json!("checkbox") || control["checked"] == json!(true))
+        .map(|control| {
+            let value = match control.get("json") {
+                Some(spec) => spec.to_string(),
+                None => control["value"].as_str().expect("value").to_owned(),
+            };
+            (control["name"].as_str().expect("name").to_owned(), value)
+        })
+        .collect()
+}
+
+fn encode_owned(pairs: &[(String, String)]) -> String {
+    let mut out = url::form_urlencoded::Serializer::new(String::new());
+    for (name, value) in pairs {
+        out.append_pair(name, value);
+    }
+    out.finish()
+}
+/// Replaces the one posted value of `name`.
+fn set(pairs: &mut [(String, String)], name: &str, value: &str) {
+    let mut found = pairs.iter_mut().filter(|(posted, _)| posted == name);
+    let slot = found.next().unwrap_or_else(|| panic!("{name} is posted"));
+    slot.1 = value.to_owned();
+    assert!(found.next().is_none(), "{name} is posted once");
+}
+/// Growth of records, revisions, claims, outcomes and data-chain events.
+fn grew(before: [i64; 6], after: [i64; 6]) -> [i64; 5] {
+    [0, 1, 3, 4, 5].map(|slot| after[slot] - before[slot])
+}
+/// One record of one work: its revisions, its stored outcomes, and the
+/// `command.committed` events those outcomes name.
+async fn record_rows(fixture: &Fixture, work: &str, record: &str) -> [i64; 3] {
+    [
+        scalar(fixture, &format!("SELECT count(*) FROM genui.internal_record_revisions WHERE work_id='{work}' AND record_id='{record}'")).await,
+        scalar(fixture, &format!("SELECT count(*) FROM genui.command_outcomes WHERE work_id='{work}' AND record_id='{record}'")).await,
+        scalar(fixture, &format!("SELECT count(*) FROM genui.audit_events e JOIN genui.command_outcomes o ON o.organization_id=e.organization_id AND o.audit_event_id=e.event_id WHERE o.work_id='{work}' AND o.record_id='{record}' AND e.writer_role='data' AND e.kind='command.committed' AND e.record_id=o.record_id")).await,
+    ]
+}
+
+/// One saved work of the general forms app, driven through the route.
+struct FormsWork<'a> {
+    app: &'a Router,
+    work: String,
+    publication: String,
+    entries: String,
+}
+const FORM_HEADERS: [(&str, &str); 2] = [
+    ("sec-fetch-site", "same-origin"),
+    ("content-type", "application/x-www-form-urlencoded"),
+];
+impl FormsWork<'_> {
+    fn page_uri(&self, record: &str) -> String {
+        format!(
+            "/work/{FORMS_APP}/{}/records/{}/{record}",
+            self.work, self.entries
+        )
+    }
+    fn action(&self, command: &str) -> String {
+        format!("/v1/work/{FORMS_APP}/{}/commands/{command}", self.work)
+    }
+    /// The server-rendered record page of an entry, as `cookie` may read it.
+    async fn page(&self, cookie: &str, record: &str) -> String {
+        let shown = send(
+            self.app,
+            "GET",
+            &self.page_uri(record),
+            Some(cookie),
+            "",
+            &[],
+        )
+        .await;
+        assert_eq!(shown.status, StatusCode::OK, "{}", shown.body);
+        shown.body
+    }
+    /// The page's spec echo of every field, by field id.
+    fn specs(page: &str) -> Vec<(String, Value)> {
+        field(page, "specs")
+            .split('|')
+            .map(|echo| {
+                let (name, spec) = echo.split_once('=').expect("spec echo");
+                (
+                    name.strip_prefix("spec.").expect("spec input").to_owned(),
+                    serde_json::from_str(spec).expect("spec JSON"),
+                )
+            })
+            .collect()
+    }
+    /// The vector's case is this page's form: the same writable fields in the
+    /// same order, each with the spec the server echoes.
+    fn matches_vector(page: &str, case: &Value) {
+        assert_eq!(field(page, "command"), case["command"].as_str().unwrap());
+        let specs = Self::specs(page);
+        let echoed: Vec<(String, Value)> = case["controls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|control| {
+                let id = control["name"].as_str()?.strip_prefix("spec.")?;
+                Some((id.to_owned(), control["json"].clone()))
+            })
+            .collect();
+        let writable: Vec<String> = field(page, "writable")
+            .split('|')
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(
+            echoed.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>(),
+            writable
+        );
+        for (id, spec) in &echoed {
+            let served = specs.iter().find(|(served, _)| served == id);
+            assert_eq!(served.map(|(_, spec)| spec), Some(spec), "{id}");
+        }
+    }
+    /// The premise the page's form carries in hidden fields.
+    fn premise(&self, page: &str, record: &str) -> Vec<(String, String)> {
+        [
+            ("csrf", field(page, "csrf")),
+            ("idempotency_key", field(page, "key")),
+            ("collection_id", self.entries.clone()),
+            ("publication_id", self.publication.clone()),
+            ("schema_id", "entries".to_owned()),
+            ("schema_version_expected", "1".to_owned()),
+            ("record_id", record.to_owned()),
+            ("expected_record_version", field(page, "version")),
+            ("expected_work_version", field(page, "work_version")),
+        ]
+        .map(|(name, value)| (name.to_owned(), value))
+        .to_vec()
+    }
+    /// What the browser posts from this page's form before any script runs:
+    /// the page's premise, then the case's typed controls.
+    fn native(&self, page: &str, case: &Value, record: &str) -> Vec<(String, String)> {
+        let mut pairs = self.premise(page, record);
+        pairs.extend(
+            native_pairs(&case["controls"])
+                .into_iter()
+                .filter(|(name, _)| name.starts_with("value.") || name.starts_with("spec.")),
+        );
+        pairs
+    }
+    /// What the activated page sends for the same form: the case's
+    /// `command_request` under the page's premise and key.
+    fn island(&self, page: &str, case: &Value, record: &str) -> Value {
+        let mut document = case["request"].clone();
+        assert_eq!(document["app_id"], FORMS_APP);
+        document["work_id"] = json!(self.work);
+        document["publication_id"] = json!(self.publication);
+        document["record_id"] = json!(record);
+        document["expected_record_version"] = json!(field(page, "version").parse::<i64>().unwrap());
+        document["expected_work_version"] =
+            json!(field(page, "work_version").parse::<i64>().unwrap());
+        document["idempotency_key"] = json!(field(page, "key"));
+        document
+    }
+    async fn post_form(&self, cookie: &str, command: &str, pairs: &[(String, String)]) -> Reply {
+        send(
+            self.app,
+            "POST",
+            &self.action(command),
+            Some(cookie),
+            &encode_owned(pairs),
+            &FORM_HEADERS,
+        )
+        .await
+    }
+    async fn post_json(&self, cookie: &str, command: &str, document: &Value) -> Reply {
+        send(
+            self.app,
+            "POST",
+            &self.action(command),
+            Some(cookie),
+            &serde_json::to_string(document).unwrap(),
+            &json_headers(document["idempotency_key"].as_str().unwrap()),
+        )
+        .await
+    }
+    /// A form post that must return to the record's page with `notice`.
+    async fn noticed(
+        &self,
+        cookie: &str,
+        command: &str,
+        record: &str,
+        pairs: &[(String, String)],
+        notice: &str,
+    ) {
+        let posted = self.post_form(cookie, command, pairs).await;
+        assert_eq!(posted.status, StatusCode::SEE_OTHER, "{}", posted.body);
+        assert_eq!(
+            posted.location(),
+            format!("{}?notice={notice}", self.page_uri(record)),
+            "{command}: {pairs:?}"
+        );
+    }
+    /// A JSON post that must answer 200 with a committed outcome document.
+    async fn stored(&self, cookie: &str, command: &str, document: &Value) -> Value {
+        let posted = self.post_json(cookie, command, document).await;
+        assert_eq!(posted.status, StatusCode::OK, "{}", posted.body);
+        let outcome = posted.json();
+        assert_eq!(
+            (outcome["kind"].as_str(), outcome["state"].as_str()),
+            (Some("command_outcome"), Some("committed")),
+            "{outcome}"
+        );
+        outcome
+    }
+    /// The stored outcome under a key, read back by the key.
+    async fn looked_up(&self, cookie: &str, command: &str, key: &str) -> Value {
+        let found = send(
+            self.app,
+            "GET",
+            &format!("{}/outcomes/{key}", self.action(command)),
+            Some(cookie),
+            "",
+            &[],
+        )
+        .await;
+        assert_eq!(found.status, StatusCode::OK, "{}", found.body);
+        found.json()
+    }
+}
+
+/// APP-030: the general forms app through the shipped path and the route.
+/// Returns the report's `general_forms` member.
+async fn general_forms(
+    fixture: &Fixture,
+    stores: &Stores,
+    auth: &Auth,
+    app: &Router,
+    cookie: &str,
+    checks: &mut Vec<Value>,
+) -> Value {
+    let author = request(stores, ORG, AUTHOR, 1);
+    let created = operator(
+        fixture,
+        &[
+            "create-app",
+            "--organization",
+            ORG,
+            "--app",
+            FORMS_APP,
+            "--space",
+            SPACE,
+            "--owner",
+            AUTHOR,
+        ],
+    );
+    assert_eq!(created["granted"], json!(["edit_definition"]));
+    for permission in ["discover", "run"] {
+        grant(fixture, AUTHOR, permission, &["--app", FORMS_APP]);
+    }
+    let admitted = crate::admission::admit_definition(
+        &serde_json::to_vec(&general_forms_definition()).unwrap(),
+    )
+    .expect("the general forms definition admits");
+    let revision = stores
+        .workspace
+        .create_definition_revision(&author, FORMS_APP, &admitted)
+        .await
+        .unwrap();
+    let PublishResult::Published(publication) = stores
+        .control
+        .publish(&author, FORMS_APP, &revision.revision, POLICY)
+        .await
+        .unwrap()
+    else {
+        panic!("uncontended publication is not stale");
+    };
+    let bindings = ["places", "entries"].map(|id| WorkBinding::Records {
+        input: id.into(),
+        schema: id.into(),
+    });
+    let saved = stores
+        .workspace
+        .create_work(
+            &author,
+            FORMS_APP,
+            &publication.publication_id,
+            "General forms (synthetic campaign)",
+            &bindings,
+        )
+        .await
+        .unwrap();
+    let entries_of = |listing: &RecordsListing| {
+        listing
+            .collections
+            .iter()
+            .find(|collection| collection.schema == "entries")
+            .expect("the entries collection")
+            .collection
+            .clone()
+    };
+    let listing = stores
+        .data
+        .list_records(&author, FORMS_APP, &saved.work)
+        .await
+        .unwrap();
+    let forms = FormsWork {
+        app,
+        work: saved.work.clone(),
+        publication: publication.publication_id.clone(),
+        entries: entries_of(&listing),
+    };
+    let vector = form_parity();
+    assert_eq!(vector["app"], FORMS_APP);
+    let case = |name: &str| {
+        vector["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["name"] == name)
+            .unwrap_or_else(|| panic!("vector case {name}"))
+            .clone()
+    };
+    let (create, empties, revise) = (
+        case("create_all_kinds"),
+        case("create_empties"),
+        case("update_revise"),
+    );
+    let base = footprint(fixture).await;
+    // The place the first entry refers to, filed through the JSON route.
+    forms
+        .stored(
+            cookie,
+            "add_place",
+            &json!({
+                "kind": "command_request", "schema_version": 1, "app_id": FORMS_APP,
+                "work_id": forms.work, "publication_id": forms.publication,
+                "command_id": "add_place", "schema_id": "places", "schema_version_expected": 1,
+                "record_id": FORMS_PLACE, "expected_record_version": 0, "expected_work_version": 1,
+                "values": [{"field_id": "name", "value": {"type": "text", "value": "Depot"}}],
+                "idempotency_key": "000000000000000000000000000030c0",
+            }),
+        )
+        .await;
+    record(
+        checks,
+        "APP-030: a general definition (a shared places list and an entries list with one field of every kind: text, enum, date, timestamp, boolean, integer, decimal, money, reference, multi-select) admits, publishes and saves through the shipped path, apart from the seeded Spend Review fixture",
+        json!({"app_id": FORMS_APP, "work_id": forms.work, "collection_id": forms.entries}),
+    );
+
+    // --- the browser posts the form first; the activated page retries ---
+    let page = forms.page(cookie, FORMS_R1).await;
+    assert_eq!(
+        (
+            field(&page, "version").as_str(),
+            field(&page, "exists").as_str(),
+            field(&page, "can_write").as_str()
+        ),
+        ("0", "false", "true")
+    );
+    FormsWork::matches_vector(&page, &create);
+    let first_key = field(&page, "key");
+    let start = footprint(fixture).await;
+    let native = forms.native(&page, &create, FORMS_R1);
+    forms
+        .noticed(cookie, "log", FORMS_R1, &native, "committed")
+        .await;
+    let once = footprint(fixture).await;
+    assert_eq!(grew(start, once), [1, 1, 1, 1, 1]);
+    assert_eq!(record_rows(fixture, &forms.work, FORMS_R1).await, [1, 1, 1]);
+    let island = forms.island(&page, &create, FORMS_R1);
+    let first_outcome = forms.stored(cookie, "log", &island).await;
+    assert_eq!(first_outcome["record_id"], FORMS_R1);
+    assert_eq!(
+        forms.looked_up(cookie, "log", &first_key).await,
+        first_outcome
+    );
+    assert_eq!(forms.stored(cookie, "log", &island).await, first_outcome);
+    forms
+        .noticed(cookie, "log", FORMS_R1, &native, "replayed")
+        .await;
+    assert_eq!(footprint(fixture).await, once);
+    // The same key with one value edited is a conflict either way.
+    let mut edited = island.clone();
+    edited["values"][0]["value"]["value"] = json!("Edited after the first submit");
+    let conflict = forms.post_json(cookie, "log", &edited).await;
+    assert_eq!(
+        (conflict.status, conflict.json()["code"].as_str()),
+        (StatusCode::CONFLICT, Some("conflict")),
+        "{}",
+        conflict.body
+    );
+    assert!(conflict.json()["recovery_view"].is_object());
+    let mut edited_form = native.clone();
+    set(
+        &mut edited_form,
+        "value.title",
+        "Edited after the first submit",
+    );
+    forms
+        .noticed(cookie, "log", FORMS_R1, &edited_form, "conflict")
+        .await;
+    assert_eq!(footprint(fixture).await, once);
+    assert_eq!(record_rows(fixture, &forms.work, FORMS_R1).await, [1, 1, 1]);
+    let filed = "title=Site visit — café & \"quotes\" + 100% = ok|kind=visit|state=open|day=2026-12-02|seen_at=2026-12-02T15:04:05Z|done=true|count=12|hours=150|cost=12.50|place=00000000-0000-4000-8000-0000000030a1|tags=red, blue|note=";
+    let shown = forms.page(cookie, FORMS_R1).await;
+    assert_eq!(
+        (
+            field(&shown, "version").as_str(),
+            field(&shown, "fields").as_str()
+        ),
+        ("1", filed)
+    );
+    record(
+        checks,
+        "APP-030: the general form posted by the browser before any script runs (form-urlencoded, the page's key) commits record version 1 once; the activated page's retry of the same form (the vector's command_request as JSON, the same key) answers 200 with the stored outcome, equal to the lookup by key, and the form posted again returns replayed: one record, one revision, one claim, one outcome and one command.committed event, and every one of the twelve typed values reads back as typed. One value edited under the same key is a conflict through either body (409 with the recovery view; notice=conflict) and writes nothing",
+        json!({"record_id": FORMS_R1, "idempotency_key": first_key, "grew": [1, 1, 1, 1, 1], "record_rows": [1, 1, 1], "outcome": first_outcome, "fields": filed}),
+    );
+
+    // --- the activated page sends first; the browser's post is the retry ---
+    let page = forms.page(cookie, FORMS_R2).await;
+    let start = footprint(fixture).await;
+    let island = forms.island(&page, &empties, FORMS_R2);
+    let second_outcome = forms.stored(cookie, "log", &island).await;
+    let once = footprint(fixture).await;
+    assert_eq!(grew(start, once), [1, 1, 1, 1, 1]);
+    let native = forms.native(&page, &empties, FORMS_R2);
+    forms
+        .noticed(cookie, "log", FORMS_R2, &native, "replayed")
+        .await;
+    assert_eq!(
+        forms.looked_up(cookie, "log", &field(&page, "key")).await,
+        second_outcome
+    );
+    assert_eq!(footprint(fixture).await, once);
+    assert_eq!(record_rows(fixture, &forms.work, FORMS_R2).await, [1, 1, 1]);
+    let sparse = "title=Call back|kind=call|state=open|day=2026-12-03|seen_at=|done=false|count=0|hours=|cost=0.00|place=|tags=|note= keep  spaces ";
+    let shown = forms.page(cookie, FORMS_R2).await;
+    assert_eq!(
+        (
+            field(&shown, "version").as_str(),
+            field(&shown, "fields").as_str()
+        ),
+        ("1", sparse)
+    );
+    record(
+        checks,
+        "APP-030: in the other order (the activated page's JSON first, then the browser's post of the same form under the same key) the post returns replayed and nothing more is written; empty nullable fields, nothing checked in the multi-select and a reference with nothing to choose (never posted) store as null through both bodies",
+        json!({"record_id": FORMS_R2, "grew": [1, 1, 1, 1, 1], "record_rows": [1, 1, 1], "fields": sparse}),
+    );
+
+    // --- an update form: the same one outcome ---
+    let page = forms.page(cookie, FORMS_R1).await;
+    FormsWork::matches_vector(&page, &revise);
+    let start = footprint(fixture).await;
+    let native = forms.native(&page, &revise, FORMS_R1);
+    forms
+        .noticed(cookie, "revise", FORMS_R1, &native, "committed")
+        .await;
+    let once = footprint(fixture).await;
+    assert_eq!(grew(start, once), [0, 1, 1, 1, 1]);
+    let island = forms.island(&page, &revise, FORMS_R1);
+    let revised_outcome = forms.stored(cookie, "revise", &island).await;
+    assert_eq!(
+        forms
+            .looked_up(cookie, "revise", &field(&page, "key"))
+            .await,
+        revised_outcome
+    );
+    assert_eq!(footprint(fixture).await, once);
+    assert_eq!(record_rows(fixture, &forms.work, FORMS_R1).await, [2, 2, 2]);
+    let revised = "title=Site visit (revised)|kind=visit|state=open|day=2026-12-02|seen_at=2026-12-02T15:04:05Z|done=false|count=12|hours=150|cost=12.50|place=00000000-0000-4000-8000-0000000030a1|tags=green|note=Follow up next week";
+    let shown = forms.page(cookie, FORMS_R1).await;
+    assert_eq!(
+        (
+            field(&shown, "version").as_str(),
+            field(&shown, "fields").as_str()
+        ),
+        ("2", revised)
+    );
+    record(
+        checks,
+        "APP-030: the update form (revise: four writable fields of an existing entry) posted by the browser commits version 2 once and the activated page's retry under the same key returns the stored outcome: one more revision, claim, outcome and event, no new record; the fields the command does not write keep their values",
+        json!({"record_id": FORMS_R1, "grew": [0, 1, 1, 1, 1], "record_rows": [2, 2, 2], "fields": revised}),
+    );
+
+    // --- the server judges every value of a general form ---
+    let start = footprint(fixture).await;
+    let mut refused_edits = Vec::new();
+    for (name, text) in [
+        ("value.title", ""),
+        ("value.kind", "meeting"),
+        ("value.state", "closed"),
+        ("value.day", "12/02/2026"),
+        ("value.seen_at", "yesterday"),
+        ("value.count", "1.5"),
+        ("value.hours", "one"),
+        ("value.place", "not-a-record"),
+        ("spec.count", "{\"type\":\"text\"}"),
+        (
+            "spec.place",
+            "{\"type\":\"reference\",\"target_input\":\"entries\"}",
+        ),
+    ] {
+        let page = forms.page(cookie, FORMS_R3).await;
+        let mut pairs = forms.native(&page, &create, FORMS_R3);
+        set(&mut pairs, name, text);
+        forms
+            .noticed(cookie, "log", FORMS_R3, &pairs, "refused")
+            .await;
+        refused_edits.push(json!([name, text]));
+    }
+    // A multi-select out of the declared order, or with an undeclared value.
+    for forged in [vec!["blue", "red"], vec!["red", "purple"]] {
+        let page = forms.page(cookie, FORMS_R3).await;
+        let mut pairs = forms.native(&page, &create, FORMS_R3);
+        pairs.retain(|(name, _)| name != "value.tags");
+        pairs.extend(
+            forged
+                .iter()
+                .map(|value| ("value.tags".to_owned(), (*value).to_owned())),
+        );
+        forms
+            .noticed(cookie, "log", FORMS_R3, &pairs, "refused")
+            .await;
+        refused_edits.push(json!(["value.tags", forged]));
+    }
+    // Money the form cannot read exactly is malformed before storage.
+    let page = forms.page(cookie, FORMS_R3).await;
+    let mut pairs = forms.native(&page, &create, FORMS_R3);
+    set(&mut pairs, "value.cost", "12.501");
+    let malformed = forms.post_form(cookie, "log", &pairs).await;
+    assert_eq!(
+        (malformed.status, malformed.json()["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("malformed_command")),
+        "{}",
+        malformed.body
+    );
+    // A field the update does not write, added to its form.
+    let page = forms.page(cookie, FORMS_R1).await;
+    let mut pairs = forms.native(&page, &revise, FORMS_R1);
+    set(&mut pairs, "value.title", "Site visit (revised twice)");
+    pairs.push(("value.cost".to_owned(), "1.00".to_owned()));
+    pairs.push((
+        "spec.cost".to_owned(),
+        "{\"type\":\"money\",\"currency\":\"USD\",\"minor_unit_exponent\":2}".to_owned(),
+    ));
+    forms
+        .noticed(cookie, "revise", FORMS_R1, &pairs, "refused")
+        .await;
+    assert_eq!(footprint(fixture).await, start);
+    assert_eq!(record_rows(fixture, &forms.work, FORMS_R3).await, [0, 0, 0]);
+    assert_eq!(
+        field(&forms.page(cookie, FORMS_R1).await, "fields"),
+        revised
+    );
+    record(
+        checks,
+        "APP-030: on the general form the server refuses, with nothing written, a required field left empty, a value outside the enum, a create that does not start at the declared initial state, a malformed date, timestamp, integer, decimal and reference, a spec echo edited to another type or another target list, a multi-select out of the declared order or with an undeclared value, and a field the update command does not write (each returns to the record page with notice=refused); money with more decimal places than the currency is 400 malformed_command",
+        json!({"refused": refused_edits, "malformed": ["value.cost", "12.501"], "unwritable": "value.cost on revise", "grew": [0, 0, 0, 0, 0]}),
+    );
+
+    // --- the declared transition, and who may take it ---
+    for permission in ["discover", "run"] {
+        grant(fixture, REVIEWER, permission, &["--app", FORMS_APP]);
+    }
+    for permission in ["record_read", "record_write"] {
+        grant(
+            fixture,
+            REVIEWER,
+            permission,
+            &["--app", FORMS_APP, "--work", &forms.work],
+        );
+    }
+    let reviewer_reference = auth.vault.insert("northstar", &vault_token()).unwrap();
+    let reviewer_cookie = stores
+        .workspace
+        .mint_session_for_tests(ORG, REVIEWER, &reviewer_reference)
+        .await
+        .unwrap();
+    let settle = |forms: &FormsWork<'_>, page: &str, state: &str| {
+        let mut pairs = forms.premise(page, FORMS_R1);
+        pairs.push(("value.state".to_owned(), state.to_owned()));
+        pairs.push((
+            "spec.state".to_owned(),
+            "{\"type\":\"enum\",\"values\":[\"open\",\"closed\"]}".to_owned(),
+        ));
+        pairs
+    };
+    let start = footprint(fixture).await;
+    // The entry's filer never takes the transition on their own entry.
+    let page = forms.page(cookie, FORMS_R1).await;
+    forms
+        .noticed(
+            cookie,
+            "settle",
+            FORMS_R1,
+            &settle(&forms, &page, "closed"),
+            "refused",
+        )
+        .await;
+    assert_eq!(footprint(fixture).await, start);
+    let page = forms.page(&reviewer_cookie, FORMS_R1).await;
+    forms
+        .noticed(
+            &reviewer_cookie,
+            "settle",
+            FORMS_R1,
+            &settle(&forms, &page, "closed"),
+            "committed",
+        )
+        .await;
+    let once = footprint(fixture).await;
+    assert_eq!(grew(start, once), [0, 1, 1, 1, 1]);
+    // Back to open is not a declared transition; closed again changes nothing.
+    for state in ["open", "closed"] {
+        let page = forms.page(&reviewer_cookie, FORMS_R1).await;
+        forms
+            .noticed(
+                &reviewer_cookie,
+                "settle",
+                FORMS_R1,
+                &settle(&forms, &page, state),
+                "refused",
+            )
+            .await;
+    }
+    assert_eq!(footprint(fixture).await, once);
+    let settled = revised.replace("state=open", "state=closed");
+    let shown = forms.page(cookie, FORMS_R1).await;
+    assert_eq!(
+        (
+            field(&shown, "version").as_str(),
+            field(&shown, "fields").as_str()
+        ),
+        ("3", settled.as_str())
+    );
+    record(
+        checks,
+        "APP-030: the general definition's one declared transition (settle: open → closed) is refused for the entry's filer, commits once for another member with record_write (version 3), and is refused back to open and as a repeat; only the state changed",
+        json!({"record_id": FORMS_R1, "grew": [0, 1, 1, 1, 1], "record_rows": [3, 3, 3], "fields": settled}),
+    );
+
+    // --- a record id and a key belong to one saved work ---
+    let second = stores
+        .workspace
+        .create_work(
+            &author,
+            FORMS_APP,
+            &publication.publication_id,
+            "General forms, second work (synthetic campaign)",
+            &bindings,
+        )
+        .await
+        .unwrap();
+    let second_listing = stores
+        .data
+        .list_records(&author, FORMS_APP, &second.work)
+        .await
+        .unwrap();
+    let other = FormsWork {
+        app,
+        work: second.work.clone(),
+        publication: publication.publication_id.clone(),
+        entries: entries_of(&second_listing),
+    };
+    assert_ne!(other.entries, forms.entries);
+    let page = other.page(cookie, FORMS_R1).await;
+    assert_eq!(
+        (
+            field(&page, "version").as_str(),
+            field(&page, "exists").as_str()
+        ),
+        ("0", "false")
+    );
+    // The first work's collection is not one of the second work's.
+    let crossed = send(
+        app,
+        "GET",
+        &format!(
+            "/work/{FORMS_APP}/{}/records/{}/{FORMS_R1}",
+            other.work, forms.entries
+        ),
+        Some(cookie),
+        "",
+        &[],
+    )
+    .await;
+    assert_eq!(crossed.status, StatusCode::NOT_FOUND);
+    // The first work's record id under the first work's first key.
+    let start = footprint(fixture).await;
+    let mut twin = other.island(&page, &empties, FORMS_R1);
+    twin["idempotency_key"] = json!(first_key);
+    let twin_outcome = other.stored(cookie, "log", &twin).await;
+    assert_eq!(grew(start, footprint(fixture).await), [1, 1, 1, 1, 1]);
+    assert_ne!(
+        twin_outcome["audit_event_id"],
+        first_outcome["audit_event_id"]
+    );
+    assert_eq!(
+        forms.looked_up(cookie, "log", &first_key).await,
+        first_outcome
+    );
+    assert_eq!(record_rows(fixture, &forms.work, FORMS_R1).await, [3, 3, 3]);
+    assert_eq!(record_rows(fixture, &other.work, FORMS_R1).await, [1, 1, 1]);
+    assert_eq!(
+        field(&forms.page(cookie, FORMS_R1).await, "fields"),
+        settled
+    );
+    record(
+        checks,
+        "APP-030: record identity and the idempotency key are per saved work: in a second work of the same publication the first work's record id is absent (version 0) and its collection is the uniform 404; the same record id under the first work's first key commits a separate record there (version 1, its own audit event) and leaves the first work's record at version 3 and its stored outcome unchanged",
+        json!({"work_id": forms.work, "second_work_id": other.work, "record_id": FORMS_R1, "first_work_rows": [3, 3, 3], "second_work_rows": [1, 1, 1]}),
+    );
+
+    let after = footprint(fixture).await;
+    assert_eq!(grew(base, after), [4, 6, 6, 6, 6]);
+    json!({
+        "app_id": FORMS_APP,
+        "work_id": forms.work,
+        "second_work_id": other.work,
+        "collection_id": forms.entries,
+        "publication_id": forms.publication,
+        "commits": 6,
+        "vector_cases": ["create_all_kinds", "create_empties", "update_revise"],
+    })
 }

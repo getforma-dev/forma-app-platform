@@ -1920,6 +1920,133 @@ mod tests {
         assert!(!body.contains("<script src"));
     }
 
+    /// APP-030: the record page tells the states of a command apart. A
+    /// record not yet filed, a pending command (the same command still in
+    /// flight, or the record busy), a committed one (new, or already
+    /// stored), a refused one, an unconfirmed result and a conflict (the
+    /// record changed, or the saved app moved) each show their own one
+    /// message and no other state's. After any of them the form carries the
+    /// record's current version, so a resubmission cannot overwrite a newer
+    /// record without a conflict; no message speaks of a payment.
+    #[tokio::test]
+    async fn record_page_tells_absent_pending_committed_failed_unknown_and_conflict_apart() {
+        let pages = pages();
+        let view = RecordView {
+            app: "00000000-0000-4000-8000-000000003001".into(),
+            work: "00000000-0000-4000-8000-000000003011".into(),
+            collection: "00000000-0000-4000-8000-000000003012".into(),
+            record_id: "00000000-0000-4000-8000-0000000030b1".into(),
+            schema: "entries".into(),
+            schema_version: "1".into(),
+            publication: "00000000-0000-4000-8000-000000003013".into(),
+            work_version: "1".into(),
+            version: "7".into(),
+            exists: true,
+            fields: vec![commands::FieldRow {
+                id: "title".into(),
+                kind: "text".into(),
+                value: "Site visit".into(),
+                input: "value.title".into(),
+                spec: "{\"type\":\"text\"}".into(),
+                spec_input: "spec.title".into(),
+                options: String::new(),
+                nullable: false,
+                writable: true,
+                choices: Vec::new(),
+                nothing_to_choose: false,
+            }],
+            command: "revise".into(),
+            action: "/v1/work/00000000-0000-4000-8000-000000003001/00000000-0000-4000-8000-000000003011/commands/revise".into(),
+            can_write: true,
+            csrf: "C".repeat(43),
+            idempotency_key: "0123456789abcdef0123456789abcdef".into(),
+            notice: None,
+        };
+        // (state, its message, announced as an alert)
+        let states = [
+            (Notice::Committed, "The command was committed", false),
+            (Notice::Replayed, "had already been committed", false),
+            (
+                Notice::Conflict,
+                "The record changed before your command",
+                true,
+            ),
+            (Notice::Stale, "moved to a newer revision", true),
+            (Notice::InFlight, "still being committed", true),
+            (Notice::Busy, "The record was busy", true),
+            (Notice::Refused, "The command was refused", true),
+            (Notice::Unknown, "could not be confirmed", true),
+        ];
+        let current_version = |body: &str| {
+            body.contains("name=\"expected_record_version\" value=\"7\"")
+                || body.contains("value=\"7\" name=\"expected_record_version\"")
+        };
+        for (state, message, alert) in states {
+            let mut shown = view.clone();
+            shown.notice = Some(state);
+            let (status, _, body) = html(pages.record(&shown)).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert!(body.contains(message), "{}: {body}", state.name());
+            for (other, text, _) in states {
+                assert!(
+                    other == state || !body.contains(text),
+                    "{} also shows {}",
+                    state.name(),
+                    other.name()
+                );
+            }
+            assert_eq!(
+                body.matches("class=\"notice\"").count(),
+                1,
+                "{}",
+                state.name()
+            );
+            assert_eq!(
+                body.matches("role=\"alert\"").count(),
+                usize::from(alert),
+                "{}",
+                state.name()
+            );
+            assert_eq!(
+                body.matches("role=\"status\"").count(),
+                usize::from(!alert),
+                "{}",
+                state.name()
+            );
+            // Recovery is the form again: the record's current version and
+            // one key, so storage judges the resubmission against the record
+            // as it is now.
+            assert!(current_version(&body), "{}", state.name());
+            assert_eq!(body.matches("0123456789abcdef0123456789abcdef").count(), 1);
+            assert!(body.contains("Record version") && !body.contains("No record committed yet"));
+            let lower = body.to_lowercase();
+            for word in ["payment", "paid", "charged", "refund"] {
+                assert!(!lower.contains(word), "{} speaks of {word}", state.name());
+            }
+        }
+        // No command yet: no message at all.
+        let (_, _, body) = html(pages.record(&view)).await;
+        assert_eq!(body.matches("class=\"notice\"").count(), 0);
+        assert!(current_version(&body));
+        // A record not yet filed says so, and its form expects version 0.
+        let mut absent = view.clone();
+        absent.exists = false;
+        absent.version = "0".into();
+        let (_, _, body) = html(pages.record(&absent)).await;
+        assert!(body.contains("No record committed yet") && !body.contains("Record version"));
+        assert!(
+            body.contains("name=\"expected_record_version\" value=\"0\"")
+                || body.contains("value=\"0\" name=\"expected_record_version\"")
+        );
+        assert_eq!(body.matches("class=\"notice\"").count(), 0);
+        // A reader without write access is offered no form in any state.
+        let mut reader = view.clone();
+        reader.can_write = false;
+        reader.notice = Some(Notice::Conflict);
+        let (_, _, body) = html(pages.record(&reader)).await;
+        assert!(!body.contains("<form") && body.contains("The record changed before your command"));
+    }
+
     /// APP-013 (D7.16): the record page renders its field rows and a form
     /// carrying exactly the per-render key, the token and the premise as
     /// hidden fields, without JavaScript; a reader without record_write sees
