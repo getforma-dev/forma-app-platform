@@ -165,6 +165,14 @@ Below, "notice" means the existing `.notice` block, `role="alert"` for errors an
 - The record page heading reads "Record", and the enum field is a text input.
 - On the record page, the 409 recovery view is the re-rendered record, not a separate view.
 
+**Update 2026-12-02 (APP-090, [PR #185](https://github.com/getforma-dev/forma-app-platform/pull/185)).** Several lines above describe the tree on 2026-10-30 and no longer hold; read this note over them:
+
+- The landing ships no JavaScript (APP-138), and a browser gets themed HTML 404 and 503 pages (APP-217).
+- The record page's enum is a native `<select>` with the same `name` and option values. A field that may be empty offers "Not set" first. The joined values ("a | b") no longer print beside the select.
+- The receipt on the work page `/w/{app}/{work}` starts open; the canvas card's compact receipt stays folded.
+- One shared `:focus-visible` ring (2px, the accent color) covers every link, input, select, summary, text area and button on the native pages. The error page's links use the same ring in its own palette.
+- Contrast is measured in [evidence/APP-090](../../evidence/APP-090/contrast-2026-12-02.md): text and the failed/denied red clear 4.5:1 (the dark red is now `#ff8a80`, 7.04:1 or more), and input, select, button and badge borders and card edges use the edge color at 3.00:1 to 4.43:1. Table row rules, the receipt's top rule and the section and footer rules are decorative separators in a softer line and are not held to 3:1. The old 1.37:1 and 1.34:1 borders are gone.
+
 ## Current screenshots (`current/`)
 
 The screenshots were captured on 2026-10-30 from a local build of this tree (`npm ci && npm run build` in `app/admin`, `cargo build` in `app`). The binary was run as `app/runtime/smoke_http.py` runs it: a synthetic credential file, no database, and no identity provider. Headless Chrome followed the system dark color scheme. The mobile frames are 390×844.

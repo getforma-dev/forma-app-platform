@@ -283,7 +283,8 @@ button, input, select, textarea { font: inherit; }
 .entry-links a, .canvas-entry { display: inline-flex; align-items: center; padding: 12px 18px; border: 1px solid var(--border); border-radius: 4px; text-decoration: none; font-size: 14px; font-weight: 500; }
 .entry-links a:first-child, .canvas-entry { background: var(--forma-lime); border-color: var(--role-mark-edge); color: var(--role-on-mark); }
 .entry-links a:hover, .canvas-entry:hover { box-shadow: 0 0 0 2px var(--accent); }
-.view, .openable > li { background: var(--forma-surface); border-color: var(--forma-line); border-radius: 6px; padding: 24px; }
+/* APP-090 review: cards keep --border (3:1); only separators use --forma-line. */
+.view, .openable > li { background: var(--forma-surface); border-radius: 6px; padding: 24px; }
 .view { overflow-x: auto; }
 .view h2 { font-size: 19px; }
 .view th, .view td { padding: 12px 20px 12px 0; border-color: var(--forma-line); font-size: 13px; }

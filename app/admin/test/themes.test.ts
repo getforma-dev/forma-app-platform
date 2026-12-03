@@ -209,7 +209,8 @@ test('native pages meet 4.5:1 for text, 3:1 for edges and the focus ring, light 
         const ratio = contrast(decl(body, ink), decl(body, ground));
         assert.ok(ratio >= 4.5, `${name} ${ink} on ${ground}: ${ratio.toFixed(2)}`);
       }
-      // --role-edge is --border: inputs, buttons, cards; --role-accent is the ring.
+      // --role-edge is --border: inputs, selects, buttons, badges and the
+      // card edges (the next test holds cards to it); --role-accent is the ring.
       for (const edge of ['--role-edge', '--role-accent']) {
         const ratio = contrast(decl(body, edge), decl(body, ground));
         assert.ok(ratio >= 3, `${name} ${edge} on ${ground}: ${ratio.toFixed(2)}`);
@@ -241,4 +242,33 @@ test('native pages meet 4.5:1 for text, 3:1 for edges and the focus ring, light 
   // sign-out, record submit) are styled, not browser defaults.
   assert.match(app, /\.page button, \.page input, \.page select \{[^}]*border: 1px solid var\(--border\)/);
   assert.match(app, /\.page button \{[^}]*background: var\(--fg\);[^}]*color: var\(--bg\)/);
+});
+
+// APP-090 review: the 3:1 edge is the edge the page actually draws. Cards
+// (the work page's view cards, the workspace list items, the error page's
+// card) and every input, select, text area and button keep --border (the
+// error page: --lab-edge); only separators (table row rules, the receipt's
+// top rule, the footer and section rules) use the soft line. The error
+// page's links get the themed ring, not the browser's default.
+test('cards and controls draw the 3:1 edge, not the soft separator line', () => {
+  const app = readFileSync(new URL('../src/styles/app.css', import.meta.url), 'utf8');
+  const lab = readFileSync(new URL('../src/styles/error.css', import.meta.url), 'utf8');
+  const rules = (css: string) =>
+    [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .map(([, selectors, body]) => ({ selectors: selectors.split(',').map((x) => x.trim()), body }));
+  const held = (selector: string) =>
+    selector === '.view' || selector === '.openable > li' || selector === '.lab-card'
+    || /(^|[\s>+~])(input|select|button|textarea)([.:\[][^\s>+~]*)?$/.test(selector);
+  let cards = 0;
+  for (const { selectors, body } of [...rules(app), ...rules(lab)]) {
+    const subjects = selectors.filter(held);
+    if (!subjects.length) continue;
+    if (subjects.includes('.view') || subjects.includes('.openable > li') || subjects.includes('.lab-card')) cards += 1;
+    assert.doesNotMatch(body, /var\(--(forma-line|role-rule|lab-line)\)/, `${subjects.join(', ')} draws the soft line`);
+  }
+  assert.ok(cards >= 3, 'the card rules were read');
+  assert.match(app, /\n\.view \{[^}]*border: 1px solid var\(--border\)/);
+  assert.match(app, /\n\.openable > li \{[^}]*border: 1px solid var\(--border\)/);
+  assert.match(lab, /\n\.lab-card \{[^}]*border: 1px solid var\(--lab-edge\)/);
+  assert.match(lab, /\n\.lab a:focus-visible, \.lab-button:focus-visible \{\s*outline: 2px solid var\(--lab-accent\);\s*outline-offset: 2px;/);
 });

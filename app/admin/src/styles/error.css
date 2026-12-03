@@ -11,7 +11,6 @@
   --lab-ink: #1a1d18;
   --lab-muted: #555d4e;
   --lab-edge: #858c7c;
-  --lab-line: #daddd0;
   --lab-accent: #416609;
   --lab-lime: #c5f953;
   --lab-on-lime: #1a1d18;
@@ -36,7 +35,6 @@
     --lab-ink: #edf0e4;
     --lab-muted: #b3bea9;
     --lab-edge: #75836d;
-    --lab-line: #354134;
     --lab-accent: #c5f953;
     --lab-grid: rgb(255 255 255 / 4%);
     --lab-shadow: 0 1px 0 rgb(255 255 255 / 4%) inset, 0 24px 56px -16px rgb(0 0 0 / 65%);
@@ -87,7 +85,7 @@ body {
   width: 100%;
   max-width: 52rem;
   overflow: hidden;
-  border: 1px solid var(--lab-line);
+  border: 1px solid var(--lab-edge);
   border-radius: 8px;
   background: var(--lab-surface);
   box-shadow: var(--lab-shadow);
@@ -206,6 +204,13 @@ body {
 
 .lab-button:hover {
   border-color: var(--lab-accent);
+}
+
+/* APP-090 review: the same themed focus ring as the native pages, on every
+   link of the error page (its buttons and the brand link). */
+.lab a:focus-visible, .lab-button:focus-visible {
+  outline: 2px solid var(--lab-accent);
+  outline-offset: 2px;
 }
 
 .lab-primary {

@@ -1476,3 +1476,67 @@ fn money_forms_use_exact_major_units_while_json_remains_minor_units() {
         "JSON values are never converted by the form boundary; storage separately refuses this noninteger"
     );
 }
+
+/// APP-090 review: an enum's select never picks a value the member did not
+/// choose. A field that may be empty offers "Not set" first, selected while
+/// it is empty, so a submit that edits another field keeps it empty (the
+/// empty value posts as null). A held value no longer among the declared
+/// values stays offered and selected, so a submit keeps it and storage judges
+/// it. Only a field that must hold a value starts on its first value.
+#[test]
+fn offered_choices_keep_an_empty_or_stale_enum_as_it_is() {
+    let row = |value: &str, nullable: bool| super::FieldRow {
+        id: "status".into(),
+        kind: "enum".into(),
+        value: value.into(),
+        input: "value.status".into(),
+        spec: r#"{"type":"enum"}"#.into(),
+        spec_input: "spec.status".into(),
+        options: "needs_context | reviewed".into(),
+        nullable,
+        writable: true,
+        choices: Vec::new(),
+        nothing_to_choose: false,
+    };
+    let shown = |row: &super::FieldRow| {
+        super::offered_choices(row)
+            .into_iter()
+            .map(|c| (c.value, c.label, c.selected))
+            .collect::<Vec<_>>()
+    };
+    let choice =
+        |value: &str, label: &str, selected: bool| (value.to_owned(), label.to_owned(), selected);
+    // May be empty and is empty: "Not set" first and selected.
+    assert_eq!(
+        shown(&row("", true)),
+        [
+            choice("", "Not set", true),
+            choice("needs_context", "needs_context", false),
+            choice("reviewed", "reviewed", false),
+        ]
+    );
+    // May be empty and holds a value: that value selected, "Not set" offered.
+    assert_eq!(
+        shown(&row("reviewed", true)),
+        [
+            choice("", "Not set", false),
+            choice("needs_context", "needs_context", false),
+            choice("reviewed", "reviewed", true),
+        ]
+    );
+    // Must hold a value and is empty (a new record): the first value.
+    assert_eq!(
+        shown(&row("", false)),
+        [
+            choice("needs_context", "needs_context", true),
+            choice("reviewed", "reviewed", false),
+        ]
+    );
+    // Holds a value the schema no longer declares: kept, selected, first.
+    for nullable in [false, true] {
+        let offered = shown(&row("archived", nullable));
+        assert_eq!(offered[0], choice("archived", "archived", true));
+        assert_eq!(offered.iter().filter(|c| c.2).count(), 1, "{offered:?}");
+        assert_eq!(offered.len(), if nullable { 4 } else { 3 });
+    }
+}

@@ -315,6 +315,7 @@ impl RecordPage for SsrPages {
                             // text box posted); a text box only otherwise.
                             let choices = crate::commands::offered_choices(row);
                             let multi = row.kind == "multi_enum";
+                            let has_choices = row.writable && !choices.is_empty() && !multi;
                             FieldRowProps {
                                 label: crate::commands::field_label(row),
                                 input_mode: if row.kind == "money" {
@@ -329,10 +330,18 @@ impl RecordPage for SsrPages {
                                 input: row.input.clone(),
                                 spec: row.spec.clone(),
                                 spec_input: row.spec_input.clone(),
-                                options: row.options.clone(),
+                                // APP-090 review: the joined values ("a | b")
+                                // were a hint for the free-text box; beside a
+                                // select that lists them they only repeat the
+                                // values in internal notation.
+                                options: if has_choices {
+                                    String::new()
+                                } else {
+                                    row.options.clone()
+                                },
                                 nullable: row.nullable,
                                 writable: row.writable,
-                                has_choices: row.writable && !choices.is_empty() && !multi,
+                                has_choices,
                                 no_choices: row.writable && row.nothing_to_choose,
                                 has_checkboxes: row.writable && multi,
                                 has_text: row.writable
