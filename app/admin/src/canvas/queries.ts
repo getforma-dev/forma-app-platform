@@ -100,6 +100,13 @@ function failure(status: number, code: string): [string, string, string] {
   if (status === 422 && code === 'narrow_the_query') {
     return ['failed', 'failed', 'Too much data for one card. Narrow the time range.'];
   }
+  // APP-021: a condition of the data, not a calculation that is unsupported.
+  if (status === 422 && code === 'unknown_value_in_aggregate') {
+    return ['failed', 'failed', `This card adds up a value that is empty in the data. ${NO_NUMBER}`];
+  }
+  if (status === 422 && code === 'ratio_zero_denominator') {
+    return ['failed', 'failed', `This card would divide by zero. ${NO_NUMBER}`];
+  }
   if (status === 422 && code === 'query_refused') {
     return ['failed', 'failed', 'This card uses a calculation that isn’t supported yet.'];
   }

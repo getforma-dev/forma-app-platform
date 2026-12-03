@@ -1106,7 +1106,7 @@
       "Depends on": "APP-020",
       "External dependencies": "None beyond listed local predecessors",
       "Assignee": "Unassigned \u2014 GenUI",
-      "Branch / PR": "Not started",
+      "Branch / PR": "`feat/app-021-exact-arithmetic`, [PR #212](https://github.com/getforma-dev/forma-app-platform/pull/212)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",

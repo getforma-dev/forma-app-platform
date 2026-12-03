@@ -55,7 +55,9 @@
 //! admission queue → 429 `Retry-After: 2`; `NarrowTheQuery`, a query
 //! interrupted at its deadline or killed at its memory line → 422
 //! `narrow_the_query` (design §6.3: a query past the budget is 422, never a
-//! partial number); `Refused` → 422 `query_refused`; `SourceUnavailable` →
+//! partial number); `Refused` → 422 `query_refused` (APP-021: an unknown
+//! value under a total and a zero denominator keep their own code,
+//! `worker::refused_problem`); `SourceUnavailable` →
 //! 503 `source_unavailable`; an engine or protocol failure → 503
 //! `query_failed`) → the receipt, checked against the contract's receipt rule
 //! (a receipt the contract validator would refuse is a failed execution) →
@@ -378,7 +380,10 @@ pub fn engine_refusal(error: &QueryError) -> Response {
         | QueryError::Failed(Failure::Killed) => {
             problem(StatusCode::UNPROCESSABLE_ENTITY, "narrow_the_query")
         }
-        QueryError::Refused(_) => problem(StatusCode::UNPROCESSABLE_ENTITY, "query_refused"),
+        QueryError::Refused(code) => problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            super::worker::refused_problem(code),
+        ),
         QueryError::SourceUnavailable => {
             problem(StatusCode::SERVICE_UNAVAILABLE, "source_unavailable")
         }
@@ -1290,7 +1295,7 @@ async fn compute(
             &view,
             Outcome::Failed(match error {
                 QueryError::NarrowTheQuery => Reason::NarrowTheQuery,
-                QueryError::Refused(_) => Reason::NotQualified,
+                QueryError::Refused(code) => Reason::refused(code.as_str()),
                 QueryError::SourceUnavailable => Reason::SourceUnavailable,
                 QueryError::Failed(Failure::Deadline) | QueryError::Failed(Failure::Killed) => {
                     Reason::Deadline

@@ -177,12 +177,29 @@ pub enum Reason {
     SourceUnavailable,
     /// The typed query is outside the qualified operator subset.
     NotQualified,
+    /// APP-021: a value under a total is unknown (empty) in the data
+    /// (`unknown_value_in_aggregate`, ADR-009 D9.6, D9.7). A condition of the
+    /// data, not of the operation.
+    UnknownValue,
+    /// APP-021: the result would divide by zero (`ratio_zero_denominator`).
+    /// A condition of the data, not of the operation.
+    ZeroDenominator,
     /// More than one page without pagination.
     NarrowTheQuery,
     /// The workspace store is unavailable.
     Store,
 }
 impl Reason {
+    /// The reason for an engine refusal, from its fixed code (APP-021). The
+    /// two conditions of the data have their own sentence; every other code
+    /// is a query outside the qualified subset.
+    pub fn refused(code: &str) -> Self {
+        match code {
+            "unknown_value_in_aggregate" => Self::UnknownValue,
+            "ratio_zero_denominator" => Self::ZeroDenominator,
+            _ => Self::NotQualified,
+        }
+    }
     fn message(self) -> &'static str {
         match self {
             Self::Deadline => {
@@ -194,6 +211,12 @@ impl Reason {
             }
             Self::NotQualified => {
                 "This view uses an operation that is not qualified yet. No number is shown."
+            }
+            Self::UnknownValue => {
+                "This result could not be computed: a value it adds up is empty in the data. No number is shown."
+            }
+            Self::ZeroDenominator => {
+                "This result could not be computed: it would divide by zero. No number is shown."
             }
             Self::NarrowTheQuery => {
                 "This result is larger than one page. Narrow the window. No number is shown."

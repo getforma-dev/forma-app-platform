@@ -966,6 +966,19 @@ pub type Authority<'a> = std::pin::Pin<
 /// the inner result is the execution's.
 pub type Reauthorized = Result<Result<WorkerResult, QueryError>, crate::storage::Error>;
 
+/// The problem code of an engine refusal the caller sees (APP-021). The two
+/// conditions of the data keep their own code: the contract registers
+/// `unknown_value_in_aggregate` (ADR-009 D9.6), and `ratio_zero_denominator`
+/// is this layer's own, like `query_refused`. Every other engine code is a
+/// query outside the qualified subset and stays the uniform `query_refused`.
+pub fn refused_problem(code: &str) -> &'static str {
+    match code {
+        "unknown_value_in_aggregate" => "unknown_value_in_aggregate",
+        "ratio_zero_denominator" => "ratio_zero_denominator",
+        _ => "query_refused",
+    }
+}
+
 /// The stable code of an engine refusal, for the dispatch log.
 pub fn refusal_code(error: &QueryError) -> &'static str {
     match error {

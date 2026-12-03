@@ -572,6 +572,34 @@ test('a card whose view has its own window is sent no window, keeps the destinat
   assert.doesNotMatch(total.querySelector<FakeNode>('.cv-message')!.textContent, /own time range/);
 });
 
+test('an empty value under a total and a zero to divide by say what they are, with no number (APP-021)', async () => {
+  const document_ = freshDocument();
+  const { runView } = await import('../src/canvas/queries.ts');
+  const answers: Record<string, [number, string]> = {
+    unknown: [422, 'unknown_value_in_aggregate'], zero: [422, 'ratio_zero_denominator'], shape: [422, 'query_refused'],
+  };
+  const request = (async (url: string) => {
+    const [status, code] = answers[url.slice(url.lastIndexOf('/') + 1)]!;
+    return { ok: false, status, json: async () => ({ code }), headers: { get: () => null } };
+  }) as never;
+  const shown: Record<string, string> = {};
+  for (const view of Object.keys(answers)) {
+    const card = document_.createElement('article');
+    card.dataset.query = `/v1/work/${APP}/${WORK}/queries/${view}`;
+    card.dataset.kind = 'summary';
+    document_.body.append(card);
+    await runView(card as never, {}, request);
+    assert.equal(card.dataset.state, 'failed', view);
+    shown[view] = card.textContent;
+  }
+  assert.match(shown.unknown!, /adds up a value that is empty in the data\. No number is shown\./);
+  assert.match(shown.zero!, /would divide by zero\. No number is shown\./);
+  // Neither is called an unsupported calculation; a query outside the grammar still is.
+  assert.doesNotMatch(shown.unknown!, /supported/);
+  assert.doesNotMatch(shown.zero!, /supported/);
+  assert.match(shown.shape!, /calculation that isn’t supported yet/);
+});
+
 test('a ratio cell shows exactly as the work page shows it, never rounded (APP-020 review)', async () => {
   freshDocument();
   const { formatValue } = await import('../src/canvas/render.ts');
