@@ -29,7 +29,7 @@ from ops.promotion.state import Refused, Store, digest, encoded
 from ops.promotion.test_artifacts import bundle
 from ops.promotion.test_candidate import SHA
 from ops.promotion.test_github import approval, run as workflow_run
-from ops.promotion.test_runner import NOW, FakeAWS, fixture
+from ops.promotion.test_runner import NOW, FakeAWS, admitted_parser, fixture
 from ops.promotion.test_state import MemoryS3
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -444,7 +444,8 @@ class SchemaLifecycleTests(unittest.TestCase):
         self.initial['live']['outputs'].update(DatabaseEndpoint=ENDPOINT, PublicTaskSubnets=','.join(SUBNETS), TaskSecurityGroup=GROUP)
         self.s3 = MemoryS3(self.initial); self.store = Store(self.s3, 'bucket', 'beta')
         self.aws = SchemaAWS(self.initial, self.s3, self.manifest)
-        self.runner = Runner(self.aws, self.store, clock=lambda: NOW, probes=lambda: {'synthetic': True}, repo=ROOT)
+        self.runner = Runner(self.aws, self.store, clock=lambda: NOW, probes=lambda: {'synthetic': True}, repo=ROOT,
+                             parser_record=admitted_parser)
         self.request = dict(candidate_sha=self.manifest['candidate_sha'],
             qualified_artifact_manifest_sha256=hashlib.sha256((self.directory / 'manifest.json').read_bytes()).hexdigest(),
             authorization=dict(actor='fixture', run_id='42', run_attempt='1', repository=guards.REPOSITORY, workflow_ref=guards.WORKFLOW))

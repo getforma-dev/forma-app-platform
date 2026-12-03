@@ -30,6 +30,12 @@ from ops.promotion.test_github import approval
 NOW = datetime(2026, 11, 2, 6, tzinfo=timezone.utc)
 
 
+def admitted_parser(manifest):
+    """A stub parser record check (APP-087): the lifecycle suites never run scripts/check-parser-record.py,
+    so they stay hermetic and arming parser_record.ENFORCED changes only the switch. test_parser_record covers the real one."""
+    return {'admitted': True, 'reasons': [], 'wasm_sha256': 'stub', 'host_sha256': 'stub', 'run_url': None, 'enforced': True}
+
+
 def fixture(manifest):
     config, ledger = always_on(NOW)
     config['image_digest'] = f'{guards.ACCOUNT}.dkr.ecr.{guards.REGION}.amazonaws.com/{guards.REPOS["service"]}@sha256:' + 'a'*64
@@ -183,7 +189,7 @@ class LifecycleTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.directory=Path(self.tmp.name);self.manifest=bundle(self.directory)
         self.initial=fixture(self.manifest);self.s3=MemoryS3(self.initial);self.store=Store(self.s3,'bucket','beta')
-        self.aws=FakeAWS(self.initial,self.s3,self.manifest);self.runner=Runner(self.aws,self.store,clock=lambda:NOW,probes=lambda:{'synthetic':True})
+        self.aws=FakeAWS(self.initial,self.s3,self.manifest);self.runner=Runner(self.aws,self.store,clock=lambda:NOW,probes=lambda:{'synthetic':True},parser_record=admitted_parser)
         self.request=dict(candidate_sha=self.manifest['candidate_sha'],qualified_artifact_manifest_sha256=hashlib.sha256((self.directory/'manifest.json').read_bytes()).hexdigest(),
             authorization=dict(actor='fixture',run_id='42',run_attempt='1',repository=guards.REPOSITORY,workflow_ref=guards.WORKFLOW))
         self.current=patch('ops.promotion.candidate.check_current');self.current_mock=self.current.start()
