@@ -208,3 +208,43 @@ Recorded with the recheck of PR #163 (MINOR-7), which found these three changes 
 **D7.19, what the operator may reach.** The operator's reach into `genui_identity` is the ADR-014 amendment of the same date. `genui.agent_access_log` gains `scrubbed_at`, set only by `erase_member`: `genui_workspace` may SELECT it and holds no INSERT or UPDATE on it (ADR-008 amendment of the same date).
 
 **Qualified by** the tenant schema qualifier, `LifecycleTests` and `LifecycleMigrationTests` (`app/runtime/test_admission_operator.py`), and the `member-lifecycle` campaign.
+
+## Amendment, 2026-12-03: the drafter of an app is never its reviewer (APP-180)
+
+Decided by Claude (Fable 5.2) under Victor's delegation to make product and design calls and record them, for [APP-180](../../Tickets/0-backlog/APP-180.md). Victor can reverse it.
+
+**The question.** Under `independent_review` the member who drafts a revision and the member who approves it should be different people. Nothing held that:
+- `grant-permission` wrote both `edit_definition` and `review_publish` on one app for one member (`GRANTABLE`).
+- `publish_once` refuses only the app's owner as approver. A member who is not the owner and holds both rows could draft a revision and approve it.
+- The publication names the owner as `author_id`, whoever drafted.
+
+**The decision.** On one app, a member who drafts is never the member who approves, and the operator's grant holds the rule. `grant-permission` refuses, before any write:
+- `review_publish` on an app whose `edit_definition` the member holds, and `edit_definition` on an app whose `review_publish` they hold: `separation_refused`. Whichever of the pair comes second refuses.
+- `review_publish` on an app the member has drafted a revision of: `drafter_refused`. A revoked `edit_definition` does not undo a draft, and a reviewer may approve any stored revision, so one draft of the app is enough, whatever the member holds now.
+- The rule is per member and per app. Another member's draft, or a draft of another app, refuses nothing. A drafter may be granted `edit_definition` again. Every other permission is granted as before, and a repeated grant of a row the member already holds is still no change.
+- `owner_publish` is unchanged. So is `publish_once`: it still refuses the owner as approver whatever rows exist.
+
+**Where the drafter is already recorded.** No column is added. `create_definition_revision` is the only writer of `genui.definition_revisions`, and in the same transaction it appends `definition.drafted` to the workspace audit chain with the drafter as `actor_principal_id`, the app, and the revision's content digest as `outcome_digest` (`app/src/storage/definitions.rs`). The chain is hash-linked and `verify` recomputes it. The rule reads that chain: any `definition.drafted` event by the member for the app.
+
+**Why this closes it.** An approval under `independent_review` needs the approver's own `review_publish` row (`authorization.rs`: `edit_definition` and `review_publish` are grants only, never a role's). For a member, only `grant-permission` writes that row. The `genui_admit` definers write `discover`, `run` and `edit_definition` only: an access code never carries `review_publish` (`parse_grant`) and `admit_redemption` admits only a new principal, a share copies `discover` and `run`, and the authoring shell is a new app of its owner. `genui_workspace` cannot write permission rows. The one other writer is the fixture seed (`seed-spend-review`, `seed-library`, in the fixture organizations only), which gives the seed's own synthetic approver the row; where that approver is also the seeded author, they own the app and `publish_once` refuses them. A draft needs the drafter's `edit_definition` row. So a reviewer of an app held no `edit_definition` on it and had drafted nothing in it when the row was written, and cannot be granted `edit_definition` while they hold it.
+- Order: the grant holds the member's row `FOR UPDATE`. A draft or a publication by that member holds the same row `FOR SHARE` until it ends (the service's fence). Every draft the member committed is therefore visible to the rule, and none can start before the grant ends.
+- The owner: `create-app` and the authoring shell give the owner `edit_definition`, so the owner is refused `review_publish` like any editor. `grant-library-access` writes `edit_definition` on an app the member owns without the rule; `publish_once` refuses an owner as approver, so that needs none.
+
+**The recorded author stays the owner, and why that is acceptable.** `publications.author_id` is still the app's owner for every publication, old and new. The owner answers for the app's definition, and that is what the column has meant since APP-010. Who drafted a published definition is in the workspace chain: the `definition.drafted` events of the app whose `outcome_digest` equals the publication's `definition_digest`. The event carries the digest and not the revision id, so two members who draft byte-identical content in one app are both drafters of that digest. The rule bars every drafter of the app, so this never weakens the separation; it only makes the attribution less exact than a column would.
+
+**The alternative, and why it was not taken now.** Record the drafter on the revision (`definition_revisions.drafted_by`, nullable for older rows), name them as the publication's author, and refuse the approval in `publish_once` when approver and drafter are one principal.
+- It needs a migration: the column, the workspace role's column grant and the catalog pin. No migration may land now; the next slot is release I's successor migration.
+- Alone it would leave the operator able to write the conflicting pair. The grant rule is needed either way.
+- It is deferred, not refused. It is the direct record and a second check at the publication itself, which would hold even for a row written outside `grant-permission`. APP-180 keeps the clause open for that migration.
+
+**Limits.**
+- The rule judges new grants. Rows written before it are not rewritten, and no beta read was made to see whether a member holds both on one app. A repeated grant to such a member now refuses, which shows the state; revoking one of the two rows ends it.
+- Any later writer of `review_publish` or `edit_definition` rows (a product screen that names reviewers, for example) must call the same rule. Until the column exists, `require_separation` is the only place it lives.
+- The rule reads the organization's workspace chain without a new index. The grant is a rare operator command under the operator's 5 s statement timeout.
+- A member who drafted in an app can never review that app. Separation on another app is unaffected.
+
+**Where it is enforced.** `require_separation` in `app/runtime/admission_operator.py`, called by `grant_permission` after the member lock and the resource check, before the insert. `SEPARATED` names the pair.
+
+**Tests.**
+- `PureTests.test_grant_keeps_the_drafter_and_the_reviewer_of_an_app_apart` and `DatabaseTests.test_grant_permission_separates_the_drafter_from_the_reviewer_of_an_app` (`app/runtime/test_admission_operator.py`). Both fail with the rule removed ([break-and-restore](../../evidence/APP-180/break-and-restore-2026-12-03.md)).
+- The definition campaign's `independent_review` check keeps its assertion that the owner is refused even with a `review_publish` row. The operator no longer writes that row for an owner, so the campaign writes it as fixture SQL.

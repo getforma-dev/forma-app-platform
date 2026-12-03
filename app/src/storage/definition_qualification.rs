@@ -1189,7 +1189,16 @@ async fn campaign() {
         &format!("INSERT INTO genui.publication_policies VALUES ('{ORG}','{REVIEW_POLICY}',1,'independent_review');"),
     );
     grant(&fixture, REVIEWER, "review_publish", &["--app", SPEND_APP]);
-    grant(&fixture, AUTHOR, "review_publish", &["--app", SPEND_APP]);
+    // APP-180 (ADR-007 amendment of 2026-12-03): the operator no longer
+    // grants review_publish to a member who holds edit_definition on the app
+    // or drafted a revision of it, and the owner did both. The owner's row is
+    // therefore fixture SQL, so the publication's own refusal of the owner is
+    // still exercised with the row present.
+    owner_sql(
+        &fixture,
+        ORG,
+        &format!("INSERT INTO genui.app_permissions VALUES ('{ORG}','{AUTHOR}','{SPEND_APP}','review_publish');"),
+    );
     let before = footprint(&fixture).await;
     // The owner holds review_publish but may not approve its own revision;
     // a member without review_publish may not approve at all.
@@ -1443,7 +1452,9 @@ async fn campaign() {
     // the S05 work and the creator-authority probe's work.
     assert_eq!(out["chains"]["workspace"]["events"].as_i64(), Some(7));
     assert_eq!(out["chains"]["control"]["events"].as_i64(), Some(8));
-    assert_eq!(out["chains"]["operator"]["events"].as_i64(), Some(15));
+    // 14 since APP-180: the owner's review_publish row is fixture SQL, so the
+    // operator chain holds one permission.granted fewer (listed below).
+    assert_eq!(out["chains"]["operator"]["events"].as_i64(), Some(14));
     let kinds: Vec<String> = fixture
         .operator()
         .await
@@ -1459,8 +1470,10 @@ async fn campaign() {
         .collect();
     let mut expected = vec!["publication.published"; 8];
     // create-app, discover, run, source_read (S05); PRINCIPAL's
-    // edit_definition (negatives); two review_publish (m4); the creator probe.
-    expected.extend(["permission.granted"; 7]);
+    // edit_definition (negatives); the reviewer's review_publish (m4; the
+    // owner's row is fixture SQL since APP-180, so it is no operator event);
+    // the creator probe.
+    expected.extend(["permission.granted"; 6]);
     expected.extend([
         "permission.granted",
         "permission.granted",

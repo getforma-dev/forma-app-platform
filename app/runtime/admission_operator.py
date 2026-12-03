@@ -17,6 +17,14 @@ the closed GRANTABLE set (a revocation advances the member's epoch);
 appends `permission.granted`, `permission.revoked` or
 `creator_authority.revoked` to the operator chain.
 
+Drafter and reviewer of one app are different members (ADR-007 amendment of
+2026-12-03, APP-180): `grant-permission` refuses `separation_refused` for
+`review_publish` on an app whose `edit_definition` the member holds, and for
+`edit_definition` on an app whose `review_publish` they hold; it refuses
+`drafter_refused` for `review_publish` on an app the workspace audit chain says
+the member drafted a revision of (`definition.drafted`), whatever they hold
+now. A refusal writes nothing.
+
 Organization roles (ADR-021, migration 0025): `set-role` sets an active
 member's role (owner, admin, manager, member or viewer), advances the member's
 epoch and appends `membership.role_changed`; it refuses to demote the last
@@ -263,6 +271,12 @@ GRANTABLE = {"discover": "app", "run": "app", "edit_definition": "app", "review_
              "record_read": "work", "record_write": "work", "record_review": "work", "source_read": "source"}
 # Permissions whose table CHECK admits them only from a schema version: a grant below it refuses.
 GATED_PERMISSIONS = {"record_review": 24}
+# ADR-007 amendment of 2026-12-03 (APP-180): the two app permissions one member never holds
+# together on one app, each naming the other. `edit_definition` drafts a revision and
+# `review_publish` approves one under independent_review; grant_permission refuses the second
+# of the pair (require_separation). The app's owner always drafts, and publish_once refuses
+# the owner as approver whatever rows exist.
+SEPARATED = {"review_publish": "edit_definition", "edit_definition": "review_publish"}
 # The (app, work, source) arguments each resource takes, exactly.
 RESOURCE_SHAPE = {"app": (True, False, False), "work": (True, True, False), "source": (False, False, True)}
 # ADR-021 (migration 0025): the organization roles, highest first, and the two an
@@ -1747,10 +1761,36 @@ def permission_statements(args):
              (org, principal, args.source, permission)))
 
 
+def require_separation(c, org, principal, app, permission):
+    """ADR-007 amendment of 2026-12-03 (APP-180): the drafter of an app is never its reviewer.
+
+    Called with the member row locked FOR UPDATE. A draft or a publication by this member holds
+    that row FOR SHARE until it ends (the service's fence), so every draft they committed is
+    visible to these reads and none can start before this transaction ends.
+
+    - `separation_refused`: the member holds the pair's other permission on this app.
+    - `drafter_refused` (`review_publish` only): the workspace chain records a revision of this
+      app drafted by the member. `create_definition_revision` is the one writer of
+      `definition_revisions` and appends `definition.drafted` (actor, app) in the same
+      transaction, and a reviewer may approve any stored revision, so one draft is enough,
+      whatever the member holds now (a revoked `edit_definition` does not undo a draft).
+    """
+    other = SEPARATED.get(permission)
+    if other is None:
+        return
+    require(c.execute("SELECT 1 FROM genui.app_permissions WHERE organization_id=%s AND principal_id=%s AND app_id=%s AND permission=%s",
+                      (org, principal, app, other)).fetchone() is None, "separation_refused")
+    if permission == "review_publish":
+        require(c.execute("""SELECT 1 FROM genui.audit_events WHERE organization_id=%s AND writer_role='workspace'
+              AND kind='definition.drafted' AND actor_principal_id=%s AND app_id=%s LIMIT 1""", (org, principal, app)).fetchone() is None,
+                "drafter_refused")
+
+
 def grant_permission(c, args):
     """ADR-007 amendment (APP-010 review M2): org FOR SHARE, member FOR UPDATE, the row, one event.
 
     Adding authority advances no epoch; an existing grant changes nothing and is not audited again.
+    A grant that would make one member both drafter and reviewer of an app refuses (require_separation).
     """
     org, principal = args.organization, args.principal
     begin(c, org)
@@ -1760,6 +1800,7 @@ def grant_permission(c, args):
     epoch = lock_active_member(c, org, principal)
     exists, insert, _ = permission_statements(args)
     require(c.execute(*exists).fetchone() is not None, "resource_unknown")
+    require_separation(c, org, principal, args.app, args.permission)
     changed = c.execute(*insert).rowcount == 1
     if changed:
         append(c, org, "permission.granted", actor=principal, app=args.app, work=args.work)
