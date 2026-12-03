@@ -7,7 +7,7 @@ use super::{
     receipt,
     worker::{
         integer_columns, result_digest, typed_integer_columns, Engine, EngineSettings, Failure,
-        QueryError, QUEUE, RSS_LIMIT_BYTES,
+        QueryError, ORGANIZATION_RUNNING, QUEUE, RSS_LIMIT_BYTES, TASK_RUNNING,
     },
 };
 use crate::storage::QueryRun;
@@ -643,6 +643,185 @@ async fn one_organizations_full_queue_never_refuses_another_organization() {
     assert_eq!(stats.peak_organization_running, 2);
     assert!(stats.peak_task_running <= 4);
     assert!(scratch_is_empty(&root.0));
+}
+
+/// A fetch child that reports how many fetch children are alive beside it.
+/// It reads its request, leaves a marker named by its own process id, writes
+/// one `organization pid count` line when it starts and one `half` seconds
+/// later, half-way through its work (a marker whose process is gone is a
+/// killed fetch and is not counted), then writes `right` as the revision.
+fn counting_fetch(root: &Path, half: &str) -> (PathBuf, Vec<String>) {
+    let live = root.join("fetching");
+    fs::create_dir(&live).unwrap();
+    let script = format!(
+        r#"request=$(cat)
+field() {{ printf '%s' "$request" | sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p'; }}
+organization=$(field organization_id)
+revision=$(field revision_id)
+mkdir '{live}'/$$
+count() {{
+  n=0
+  for marker in '{live}'/*; do
+    kill -0 "${{marker##*/}}" 2>/dev/null && n=$((n+1))
+  done
+  echo "$organization $$ $n" >> '{log}'
+}}
+count
+sleep {half}
+count
+sleep {half}
+target='{cache}'/o/$organization/{SOURCE}.$revision.parquet
+printf 'right' > "$target"
+chmod 0400 "$target"
+rmdir '{live}'/$$"#,
+        live = live.display(),
+        log = root.join("fetch.log").display(),
+        cache = root.join("cache").display(),
+    );
+    ("/bin/sh".into(), vec!["-c".into(), script])
+}
+/// What `counting_fetch` children wrote: `(organization, pid, alive)`.
+fn fetch_log(root: &Path) -> Vec<(String, String, usize)> {
+    fs::read_to_string(root.join("fetch.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(|line| {
+            let mut words = line.split(' ');
+            (
+                words.next().unwrap().to_owned(),
+                words.next().unwrap().to_owned(),
+                words.next().unwrap().parse().unwrap(),
+            )
+        })
+        .collect()
+}
+/// A run over revision `n` of the source, which no cache holds yet.
+fn uncached_run(organization: &str, n: usize) -> QueryRun {
+    QueryRun::for_tests(
+        organization,
+        PRINCIPAL,
+        APP,
+        WORK,
+        PUBLICATION,
+        DEFINITION,
+        "total",
+        seeded_query("total"),
+        &window(),
+        (
+            SOURCE,
+            &format!("00000000-0000-4000-8000-0000000001{n:02x}"),
+            &digest_of(b"right"),
+        ),
+    )
+}
+
+/// APP-161 review, 2026-12-03 (APP-249's baseline): a revision's first fetch
+/// runs inside its request, after `admit`, so running fetch children are
+/// bounded exactly as running engines are. One organization asking for more
+/// distinct uncached revisions than its two slots and twenty queue places
+/// starts at most two fetch children at a time, the excess is 429 at once
+/// with no fetch child, and another organization's cached query is answered
+/// meanwhile. Across organizations the task never runs more than four.
+/// Break and restore (run 2026-12-03): with `ensure_cached` moved before
+/// `admit` in `Engine::execute`, the first peak below is 28, every request,
+/// the six refused ones included.
+#[tokio::test]
+async fn fetch_children_are_bounded_two_per_organization_four_per_task_then_429() {
+    const EXCESS: usize = 6;
+    let root = Directory::new("fetch-bound");
+    let mut fetching = settings(&root.0, "/bin/sh", &["-c", &answering("0", ROWS_LINE)]);
+    fetching.fetch = Some(counting_fetch(&root.0, "0.15"));
+    let engine = Arc::new(Engine::new(fetching).unwrap());
+    cache_bytes(&root.0, OTHER_ORG, CACHED_BYTES);
+    let mut fill = tokio::task::JoinSet::new();
+    for n in 0..(ORGANIZATION_RUNNING + QUEUE + EXCESS) {
+        let engine = engine.clone();
+        let run = uncached_run(ORG, n);
+        fill.spawn(async move {
+            engine
+                .execute(&run, Duration::from_millis(1800))
+                .await
+                .map(|result| result.rows)
+        });
+    }
+    // Let every request take its place: 2 fetching, 20 waiting, 6 refused.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let started = Instant::now();
+    let other = engine
+        .execute(&fake_run(OTHER_ORG), Duration::from_millis(1800))
+        .await;
+    assert_eq!(
+        other.map(|r| r.rows),
+        Ok(vec![vec![json!("1140000")]]),
+        "another organization's cached query runs while this one fetches"
+    );
+    assert!(started.elapsed() < Duration::from_millis(1800));
+    let (mut ok, mut busy, mut unanswered) = (0, 0, 0);
+    while let Some(outcome) = fill.join_next().await {
+        match outcome.unwrap() {
+            Ok(rows) => {
+                assert_eq!(rows, vec![vec![json!("1140000")]]);
+                ok += 1;
+            }
+            Err(QueryError::Busy) => busy += 1,
+            // Out of time in the queue, or a fetch or engine child cut off
+            // by what was left of the request: none of these is a number.
+            Err(
+                QueryError::Failed(Failure::QueueExpired | Failure::Deadline)
+                | QueryError::SourceUnavailable,
+            ) => unanswered += 1,
+            Err(other) => panic!("unexpected {other:?}"),
+        }
+    }
+    let stats = engine.stats();
+    let log = fetch_log(&root.0);
+    let children: BTreeSet<&str> = log.iter().map(|(_, pid, _)| pid.as_str()).collect();
+    let peak = log.iter().map(|(_, _, alive)| *alive).max().unwrap();
+    assert_eq!(busy, EXCESS, "{stats:?}");
+    assert_eq!(stats.rejected, EXCESS);
+    assert_eq!(ok + unanswered, ORGANIZATION_RUNNING + QUEUE);
+    assert!(ok >= 4, "{ok} fetched and answered");
+    assert_eq!(
+        peak, ORGANIZATION_RUNNING,
+        "fetch children alive at once for one organization: {log:?}"
+    );
+    // A refused request started no fetch child, and neither did the cached
+    // query of the other organization.
+    assert!(children.len() >= ok && children.len() <= ORGANIZATION_RUNNING + QUEUE);
+    assert!(log.iter().all(|(organization, _, _)| organization == ORG));
+    assert_eq!(stats.peak_organization_running, ORGANIZATION_RUNNING);
+    assert!(scratch_is_empty(&root.0));
+
+    // Three organizations, three uncached revisions each: four fetch
+    // children for the task, never the six their own bounds would allow.
+    let root = Directory::new("fetch-bound-task");
+    let organizations = [ORG, OTHER_ORG, "00000000-0000-4000-8000-000000000003"];
+    let mut fetching = settings(&root.0, "/bin/sh", &["-c", &answering("0", ROWS_LINE)]);
+    fetching.fetch = Some(counting_fetch(&root.0, "0.15"));
+    let engine = Arc::new(Engine::new(fetching).unwrap());
+    let mut tasks = tokio::task::JoinSet::new();
+    for organization in organizations {
+        for n in 0..3 {
+            let engine = engine.clone();
+            let run = uncached_run(organization, n);
+            tasks.spawn(async move { engine.execute(&run, Duration::from_millis(1800)).await });
+        }
+    }
+    while let Some(outcome) = tasks.join_next().await {
+        outcome.unwrap().unwrap();
+    }
+    let log = fetch_log(&root.0);
+    let children: BTreeSet<&str> = log.iter().map(|(_, pid, _)| pid.as_str()).collect();
+    assert_eq!(children.len(), 9, "one fetch child for each revision");
+    assert_eq!(
+        log.iter().map(|(_, _, alive)| *alive).max(),
+        Some(TASK_RUNNING),
+        "fetch children alive at once on the task: {log:?}"
+    );
+    let stats = engine.stats();
+    assert_eq!(stats.peak_task_running, TASK_RUNNING, "{stats:?}");
+    assert_eq!(stats.peak_organization_running, ORGANIZATION_RUNNING);
+    assert_eq!(stats.rejected, 0);
 }
 
 #[tokio::test]

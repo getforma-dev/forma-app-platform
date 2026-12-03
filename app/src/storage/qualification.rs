@@ -3906,7 +3906,10 @@ pub(super) mod idle_wake {
 
     /// `HERD` callers at once on cold stores. `shared` makes them share one
     /// wake (a once-cell around one readiness run); otherwise each runs its
-    /// own, as a first request does today.
+    /// own, as `HERD` uncoordinated callers would. No request path runs
+    /// `Stores::readiness` today (only the one background loop does), so the
+    /// unshared herd is a contrast for the rule, not present behaviour, and
+    /// its `Deadline` refusals are the readiness call's own `ACQUIRE` bound.
     async fn herd(fixture: &Fixture, operator: &super::Operator, shared: bool) -> Value {
         let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
         let once = Arc::new(tokio::sync::OnceCell::<()>::new());
