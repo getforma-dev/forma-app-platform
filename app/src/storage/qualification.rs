@@ -892,6 +892,18 @@ async fn campaign() {
     assert!(empty.readiness().await.is_err());
     fixture.sql("ALTER ROLE genui_worker NOCREATEDB", "genui");
     empty.readiness().await.unwrap();
+    // ADR-004 A6 (APP-216 part 1): readiness compares by digest, and a
+    // drift is refused through that path (a changed digest runs the full
+    // comparison, which names the refusal). The digest's own consistency
+    // with the service is checked after the drifts.
+    let pulled = super::catalog::compared_fully;
+    let before = pulled();
+    empty.readiness().await.unwrap();
+    assert_eq!(
+        pulled(),
+        before,
+        "a healthy readiness run pulls no document"
+    );
     for (mutate, restore) in [
         (
             "ALTER TABLE genui.internal_records DISABLE ROW LEVEL SECURITY",
@@ -910,11 +922,76 @@ async fn campaign() {
         ),
     ] {
         fixture.sql(mutate, "genui");
-        assert!(empty.readiness().await.is_err());
+        let before = pulled();
+        assert!(empty.readiness().await.is_err(), "{mutate}");
+        // A6: the drift changed the digest, so the full comparison ran and
+        // named the refusal; a digest that ignored the drift would have
+        // admitted it without pulling the document.
+        assert!(
+            pulled() > before,
+            "{mutate}: refused by the full comparison after a digest mismatch"
+        );
         fixture.sql(restore, "genui");
+        let before = pulled();
         empty.readiness().await.unwrap();
+        assert_eq!(
+            pulled(),
+            before,
+            "{restore}: the restored catalog matches by digest"
+        );
     }
-    check(&mut checks,"canonical catalog comparison rejects disabled RLS, extra UPDATE and missing named relation before reuse");
+    // A6: the digest the database computes is the SHA-256 of the document
+    // the full comparison would receive, and the service's expected digest,
+    // computed from the pinned document in the server's own jsonb text, is
+    // that same value on a healthy database; the text form the service
+    // writes is the server's, byte for byte, on the live document and on
+    // the characters `escape_json` treats specially. The two sides cannot
+    // diverge silently: a divergence fails here, not just in the traffic.
+    {
+        use sha2::{Digest, Sha256};
+        let embedded = super::catalog::Catalog::embedded().unwrap();
+        let (full_sql, digest_sql) = embedded.statements();
+        let operator = fixture.operator().await;
+        operator
+            .client
+            .batch_execute("BEGIN READ ONLY; SET LOCAL search_path=pg_catalog,pg_temp")
+            .await
+            .unwrap();
+        let body: String = operator
+            .client
+            .query_one(full_sql, &[])
+            .await
+            .unwrap()
+            .get(0);
+        let digest: Vec<u8> = operator
+            .client
+            .query_one(digest_sql, &[])
+            .await
+            .unwrap()
+            .get(0);
+        operator.client.batch_execute("ROLLBACK").await.unwrap();
+        assert_eq!(digest, Sha256::digest(body.as_bytes()).to_vec());
+        assert_eq!(digest, embedded.expected_digest().to_vec());
+        let parsed: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(super::catalog::canonical(&parsed), body);
+        let specimen = json!({
+            "b": {},
+            "aa": [[], {"k": "v"}, {"two": 2, "one": 1, "三": 3}],
+            "a": [1, -2, 0, 9007199254740993u64, true, false, null],
+            "Z": "q\"\\/\n\r\t\u{8}\u{c}\u{1}\u{1f}\u{7f}é\u{20ac}",
+        });
+        let server: String = operator
+            .client
+            .query_one(
+                "SELECT ($1::pg_catalog.text)::pg_catalog.jsonb::pg_catalog.text",
+                &[&specimen.to_string()],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(super::catalog::canonical(&specimen), server);
+    }
+    check(&mut checks,"canonical catalog comparison rejects disabled RLS, extra UPDATE and missing named relation before reuse; a healthy readiness run pulls no document, each drift is refused after a digest mismatch, and the database's digest equals the service's digest of the pinned document (ADR-004 A6)");
     readiness_hooks.arm("recycle");
     let started = WallInstant::now();
     assert_eq!(empty.readiness().await, Err(Error::Deadline));
@@ -1684,8 +1761,10 @@ pub(super) mod refresh_herd {
     //! - Also measured alone: one page's three reads, one data-role
     //!   transaction, one catalog comparison, and the role transactions each
     //!   read takes.
-    //!   The gate's p95 bound is 8 s (test profile, 2-vCPU runner); the
-    //!   release measurement's stays 6 s.
+    //!   The gate's p95 bound is 8 s (test profile, a shared 4-vCPU runner);
+    //!   the release measurement's stays 6 s. The gate's log also carries
+    //!   the runner's own pace alone (`gate_summary`), because the p95
+    //!   follows it (follow-up A5, 2026-11-15).
     //!
     //! The workload is narrower than the class's (release B integration
     //! review, MINOR-2). The share is 25 personal Contributor shares
@@ -2064,6 +2143,74 @@ pub(super) mod refresh_herd {
             })
             .count();
         safe && full + 1 >= herds.len()
+    }
+
+    /// Gate A in one line for the CI log, and the assertion's message when it
+    /// fails (follow-up A5, 2026-11-15): each herd's p95 and slowest page
+    /// against the bounds, its first attempts answered 503 beside the run's
+    /// admission refusals (503s with none refused are the 5 s handler
+    /// deadline, `http::HANDLER_DEADLINE`, on the document's eleven serial
+    /// transactions), and this runner's own pace before any load. The runs
+    /// that passed on 2026-11-15 read one page alone in 420–580 ms and one
+    /// data transaction in 5–13 ms; the two that failed read them in 711–740
+    /// ms and 10.3 ms on a runner whose whole job ran 1.5× slower, with the
+    /// same code that passed three seconds earlier on another runner.
+    fn gate_summary(run: &Value, alone: &Value, costs: &Value) -> String {
+        let herds = run["per_herd"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let per_herd: Vec<String> = herds
+            .iter()
+            .map(|herd| {
+                format!(
+                    "herd {}: p95 {} ms, slowest {} ms, {} first attempts answered 503, criteria {}",
+                    herd["herd"],
+                    herd["current_p95_ms"],
+                    herd["current_after_send"]["max_ms"],
+                    herd["first_attempt"]["503"].as_u64().unwrap_or(0),
+                    if herd["passed"] == true { "met" } else { "missed" }
+                )
+            })
+            .collect();
+        let saturated = run["admission_saturated"]
+            .as_object()
+            .map(|roles| roles.values().filter_map(Value::as_u64).sum::<u64>())
+            .unwrap_or(0);
+        format!(
+            "{}; bounds p95 {} ms, every page {} ms, two herds of three; admission refused {saturated}; this runner alone: one page {} ms p50, one data transaction {} ms p50 (runs that passed on 2026-11-15: 420-580 and 5-13)",
+            per_herd.join("; "),
+            millis(GATE_P95_WITHIN),
+            millis(CURRENT_MAX),
+            alone["p50_ms"],
+            costs["data_transaction"]["p50_ms"],
+        )
+    }
+
+    #[test]
+    fn gate_summary_names_the_herds_the_deadline_503s_and_the_runners_pace() {
+        let run = json!({
+            "per_herd": [
+                {"herd": 0, "current_p95_ms": 7476.8, "current_after_send": {"max_ms": 7568.2}, "first_attempt": {"200": 48}, "passed": true},
+                {"herd": 1, "current_p95_ms": 9974.1, "current_after_send": {"max_ms": 13762.9}, "first_attempt": {"200": 43, "503": 5}, "passed": false}
+            ],
+            "admission_saturated": {"workspace": 0, "control": 0, "data": 0, "worker": 0},
+        });
+        let alone = json!({"p50_ms": 711.2});
+        let costs = json!({"data_transaction": {"p50_ms": 10.3}});
+        let summary = gate_summary(&run, &alone, &costs);
+        assert_eq!(
+            summary,
+            "herd 0: p95 7476.8 ms, slowest 7568.2 ms, 0 first attempts answered 503, criteria met; \
+             herd 1: p95 9974.1 ms, slowest 13762.9 ms, 5 first attempts answered 503, criteria missed; \
+             bounds p95 8000 ms, every page 10000 ms, two herds of three; admission refused 0; \
+             this runner alone: one page 711.2 ms p50, one data transaction 10.3 ms p50 \
+             (runs that passed on 2026-11-15: 420-580 and 5-13)"
+        );
+        // A report without the fields still summarizes.
+        let bare = gate_summary(&json!({}), &json!({}), &json!({}));
+        assert!(bare.starts_with("; bounds p95 8000 ms"), "{bare}");
+        assert!(bare.contains("one page null ms p50"), "{bare}");
     }
 
     /// The 26-page measurement's own criteria (APP-197, Fable advisor in lieu
@@ -2959,8 +3106,14 @@ pub(super) mod refresh_herd {
         };
         let (gate_a, every_herd) = run(&bench, gate, &operator).await;
         let passed_gate = gate_verdict(&gate_a);
+        let gate_summary = gate_summary(
+            &gate_a,
+            report.get("one_page_alone").unwrap_or(&Value::Null),
+            report.get("costs_alone").unwrap_or(&Value::Null),
+        );
         report.insert("gate_every_herd".into(), json!(every_herd));
         println!("APP195 gate A: {gate_a}");
+        println!("APP195 gate A summary: {gate_summary}");
         runs.push(gate_a);
         let gate_c = Plan {
             name: "gate C: 15 pages at one instant, no retry, admitted 8 per role (before APP-195)",
@@ -3084,7 +3237,123 @@ pub(super) mod refresh_herd {
         );
         assert!(
             passed_gate,
-            "gate A: every herd safe and at least two of three meet every APP-195 run A criterion with {GATE_PAGES} pages"
+            "gate A: every herd safe and at least two of three meet every APP-195 run A criterion with {GATE_PAGES} pages. {gate_summary}"
+        );
+    }
+}
+
+pub(super) mod readiness_traffic {
+    //! APP-216 part 1 `readiness-traffic` campaign: the bytes the database
+    //! transmits for one readiness run, read from the local Docker fixture's
+    //! network interface, with the number of catalog comparisons that ran and
+    //! how many of them pulled the whole document. The same probe measured
+    //! the code before and after ADR-004 amendment A6 (the catalog digest);
+    //! both reports are in `evidence/APP-216/`. Local evidence only, not run
+    //! in CI: the beta's figure is the RDS `NetworkTransmitThroughput` metric
+    //! after the release.
+    use super::{docker, Fixture, Stores, IMAGE};
+    use crate::storage::catalog;
+    use serde_json::json;
+    use std::time::Instant;
+
+    /// `(rx_bytes, tx_bytes)` of the container's `eth0`, from `/proc/net/dev`:
+    /// what the database received from and transmitted to the service.
+    fn interface_bytes(container: &str) -> (u64, u64) {
+        let text = docker(
+            &["exec", container, "cat", "/proc/net/dev"],
+            b"",
+            "interface counters",
+        );
+        for line in text.lines() {
+            let Some((name, rest)) = line.split_once(':') else {
+                continue;
+            };
+            if name.trim() != "eth0" {
+                continue;
+            }
+            let fields: Vec<u64> = rest
+                .split_whitespace()
+                .map(|field| field.parse().expect("a /proc/net/dev counter"))
+                .collect();
+            // receive: bytes packets errs drop fifo frame compressed multicast;
+            // then transmit: bytes ...
+            return (fields[0], fields[8]);
+        }
+        panic!("no eth0 in /proc/net/dev:\n{text}");
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn native_readiness_traffic_campaign() {
+        const RUNS: u64 = 20;
+        let fixture = Fixture::new();
+        let stores = Stores::new(fixture.settings()).unwrap();
+        // The first run creates the four connections (TLS, admission); the
+        // measured runs reuse them, as the beta's probe does every 15 s.
+        stores.readiness().await.unwrap();
+        let embedded = catalog::Catalog::embedded().unwrap();
+        let (full_sql, digest_sql) = embedded.statements();
+        let operator = fixture.operator().await;
+        operator
+            .client
+            .batch_execute("BEGIN READ ONLY; SET LOCAL search_path=pg_catalog,pg_temp")
+            .await
+            .unwrap();
+        let body: String = operator
+            .client
+            .query_one(full_sql, &[])
+            .await
+            .unwrap()
+            .get(0);
+        let digest: Vec<u8> = operator
+            .client
+            .query_one(digest_sql, &[])
+            .await
+            .unwrap()
+            .get(0);
+        operator.client.batch_execute("ROLLBACK").await.unwrap();
+        let (rx_before, tx_before) = interface_bytes(&fixture.name);
+        let verified_before = catalog::verifications();
+        let full_before = catalog::compared_fully();
+        let started = Instant::now();
+        for _ in 0..RUNS {
+            stores.readiness().await.unwrap();
+        }
+        let elapsed = started.elapsed();
+        let (rx_after, tx_after) = interface_bytes(&fixture.name);
+        let comparisons = catalog::verifications() - verified_before;
+        let full = catalog::compared_fully() - full_before;
+        stores.close().await.unwrap();
+        let report = json!({
+            "schema_version": 1,
+            "scope": "APP-216 part 1: database bytes per readiness run on the local Docker fixture",
+            "postgres_image": IMAGE,
+            "server_version": fixture.server_version,
+            "runs": RUNS,
+            "catalog_document_octets": body.len(),
+            "catalog_digest_octets": digest.len(),
+            "comparisons": comparisons,
+            "comparisons_pulling_the_document": full,
+            "db_transmit_bytes_total": tx_after - tx_before,
+            "db_transmit_bytes_per_run": (tx_after - tx_before) / RUNS,
+            "db_receive_bytes_total": rx_after - rx_before,
+            "db_receive_bytes_per_run": (rx_after - rx_before) / RUNS,
+            "db_transmit_bytes_per_second_at_15s": (tx_after - tx_before) / RUNS / 15,
+            "db_transmit_bytes_per_day_at_15s": (tx_after - tx_before) / RUNS * 5760,
+            "elapsed_ms_per_run": elapsed.as_millis() as u64 / RUNS,
+            "limits": [
+                "Bytes are the container interface's counters: TLS records and protocol framing included, four role pools per run.",
+                "A local Docker PostgreSQL on a shared macOS host, not the beta's RDS instance; the beta's figure is its NetworkTransmitThroughput metric.",
+            ],
+        });
+        println!("APP216 report: {report}");
+        if let Some(path) = std::env::var_os("GENUI_READINESS_TRAFFIC_REPORT") {
+            std::fs::write(path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+        }
+        assert_eq!(
+            comparisons,
+            4 * RUNS as usize,
+            "readiness compares every pool on every run"
         );
     }
 }
