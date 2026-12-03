@@ -14,7 +14,7 @@ Status: built and qualified **locally**. Not an RDS run, not IAM, no independent
 | Result | 1 passed, 23.71 s: 6 cases and 8 fault runs ([report](race-coordinator-local-2026-12-03.json)) |
 | Database | disposable Docker PostgreSQL 16.15 (the fixture's pinned image), verified TLS, synthetic password authentication |
 | Host | macOS, Docker 29.8.2, rustc 1.93.1, test profile |
-| Repeats | five passing runs in a row on this host before the retained one (23.5 to 24.4 s each) |
+| Repeats | four passing runs in a row on this host before the retained one (23.5 to 24.5 s each); the first two attempts failed in the parent's reading of the child's result line, before any case was judged, and that parser was fixed |
 | Other checks | `just check fmt clippy clippy-dev admin test catalog py-qualification py-promotion py-ops msrv bash-n`: all ok (library tests 573 passed, the six protocol unit tests among them) |
 
 ### How it works
