@@ -1,0 +1,13 @@
+diff --git a/app/admin/src/canvas/queries.ts b/app/admin/src/canvas/queries.ts
+index ebc96f99..4b6ca0c7 100644
+--- a/app/admin/src/canvas/queries.ts
++++ b/app/admin/src/canvas/queries.ts
+@@ -95,7 +95,7 @@ export async function runView(card: HTMLElement, parameters: Parameters, request
+     let response: Response | null;
+     try {
+       // APP-113: a run superseded while it waited for a slot never fetches.
+-      response = await slot(() => (current()
++      response = await slot(() => (true
+         ? request(url, {
+           method: 'POST',
+           credentials: 'same-origin',

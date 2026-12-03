@@ -514,8 +514,9 @@ async fn front(
     if parts.uri.query().is_some() {
         return Err(http::not_found());
     }
-    let Some((_, member)) = crate::sharing::session(auth, &parts.headers).await else {
-        return Err(http::not_found());
+    let (_, member) = match crate::sharing::session(auth, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return Err(refused),
     };
     if let Err(retry_after) = auth
         .limits
@@ -545,8 +546,9 @@ async fn list(State(auth): State<Arc<Auth>>, request: Request) -> Response {
     if parts.uri.query().is_some() {
         return http::not_found();
     }
-    let Some((_, member)) = crate::sharing::session(&auth, &parts.headers).await else {
-        return http::not_found();
+    let (_, member) = match crate::sharing::session(&auth, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let Some(stores) = &auth.stores else {
         return http::not_found();

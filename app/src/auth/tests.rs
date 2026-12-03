@@ -360,6 +360,11 @@ impl Reply {
             // APP-215 (infra M4): HSTS on every answer, the uniform 404 too.
             && self.headers[header::STRICT_TRANSPORT_SECURITY]
                 == http::STRICT_TRANSPORT_SECURITY
+            // APP-219: a fresh, well-formed request id on every answer.
+            && self.headers.get_all(http::REQUEST_ID).iter().count() == 1
+            && self.headers.get(http::REQUEST_ID).is_some_and(|id| {
+                id.to_str().is_ok_and(http::is_request_id)
+            })
             // APP-076 G8: exactly the uniform header set; in particular no
             // `Allow`, so a method mismatch on a mounted route is
             // indistinguishable from an unknown path.
@@ -371,6 +376,7 @@ impl Reply {
                     header::REFERRER_POLICY,
                     header::STRICT_TRANSPORT_SECURITY,
                     header::CONTENT_LENGTH,
+                    http::REQUEST_ID,
                 ]
                 .contains(name)
             })

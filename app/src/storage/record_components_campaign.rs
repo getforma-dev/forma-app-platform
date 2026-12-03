@@ -113,7 +113,7 @@ async fn campaign() {
     );
     operator(&fixture, &["backfill", "--organization", ORG]);
     let stores = Stores::new(fixture.settings()).unwrap();
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let owner = request(&stores, ORG, PRINCIPAL, 1);
     let foreign = request(&stores, OTHER, PRINCIPAL, 1);
     let template = crate::composer::templates::find("dining-tracker").unwrap();

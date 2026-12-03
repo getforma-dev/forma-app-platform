@@ -2033,5 +2033,81 @@
     "value": 2,
     "expected": "only a 429, in_flight or busy does",
     "fixture": "participation"
+  },
+  {
+    "name": "locked carrying a recovery view refused",
+    "path": [
+      "locked",
+      "recovery_view"
+    ],
+    "value": {
+      "kind": "recovery_view",
+      "schema_version": 1,
+      "organization_id": "00000000-0000-4000-8000-0000000000c8",
+      "app_id": "00000000-0000-4000-8000-0000000000c9",
+      "work_id": "00000000-0000-4000-8000-0000000000cd",
+      "publication_id": "00000000-0000-4000-8000-0000000000cc",
+      "work_version": 1,
+      "record_id": "00000000-0000-4000-8000-0000000000f0",
+      "command_id": "record_decision",
+      "idempotency_key": "fedcba9876543210fedcba9876543210",
+      "reason": "expected_version",
+      "expected_record_version": 0,
+      "current_record_version": 1,
+      "current_values": [
+        {
+          "field_id": "status",
+          "value": {
+            "type": "enum",
+            "value": "needs_context"
+          }
+        },
+        {
+          "field_id": "note",
+          "value": {
+            "type": "text",
+            "value": "Review required \u2014 synthetic only"
+          }
+        }
+      ],
+      "stored_outcome": null
+    },
+    "expected": "only a conflict carries one",
+    "fixture": "locked-entry"
+  },
+  {
+    "name": "locked carrying the current revision refused",
+    "path": [
+      "locked",
+      "current_revision"
+    ],
+    "value": {
+      "publication_id": null,
+      "definition_revision_id": null,
+      "definition_digest": null,
+      "work_version": null
+    },
+    "expected": "only stale carries one",
+    "fixture": "locked-entry"
+  },
+  {
+    "name": "locked at another status refused",
+    "path": [
+      "locked",
+      "status"
+    ],
+    "value": 404,
+    "expected": "locked is 422",
+    "fixture": "locked-entry"
+  },
+  {
+    "name": "locked with Retry-After refused",
+    "path": [
+      "locked",
+      "retry_after_seconds"
+    ],
+    "value": 2,
+    "expected": "only a 429, in_flight or busy does",
+    "fixture": "locked-entry"
   }
 ]

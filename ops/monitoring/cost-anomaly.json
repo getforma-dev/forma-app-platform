@@ -1,0 +1,66 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Forma beta cost anomaly alerts (APP-218 item 2, 2026-12-02). A standalone stack in us-east-1 beside the trial alarms: one AWS Cost Anomaly Detection monitor of AWS services and one daily email subscription to Victor's address. It complements the fixed monthly budget of forma-beta-trial-alarms with 'unusual for this account' alerts. Cost Anomaly Detection is free. An account holds only one AWS services monitor: if one already exists, pass its ARN as ExistingMonitorArn and the stack subscribes to it instead of creating a second. It references nothing of the beta, creates no IAM resource and leaves promotion's infrastructure digest untouched. Deploy and delete it by hand (docs/operations/TRIAL-RUNBOOK.md 11.9).",
+  "Parameters": {
+    "NotificationEmail": {
+      "Type": "String",
+      "AllowedPattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+      "ConstraintDescription": "One email address.",
+      "Description": "Victor's address, the one the trial alarms use. Cost Anomaly Detection mails it a daily summary of the anomalies it found."
+    },
+    "ImpactThresholdDollars": {
+      "Type": "Number",
+      "Default": 5,
+      "MinValue": 1,
+      "MaxValue": 100,
+      "Description": "Mail only an anomaly whose total cost impact is at least this many US dollars. The $248 monthly budget is about $8 a day, so $5 flags a strange day long before the budget's 80% notice."
+    },
+    "ExistingMonitorArn": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^arn:aws:ce::[0-9]{12}:anomalymonitor/[0-9a-f-]{36}$",
+      "ConstraintDescription": "Empty, or the ARN of the account's existing AWS services anomaly monitor.",
+      "Description": "Empty to create the AWS services monitor. If the account already has one (an account may hold only one; get-anomaly-monitors lists it), its ARN, and the subscription attaches to it."
+    }
+  },
+  "Conditions": {
+    "CreateMonitor": {"Fn::Equals": [{"Ref": "ExistingMonitorArn"}, ""]}
+  },
+  "Resources": {
+    "ServicesMonitor": {
+      "Type": "AWS::CE::AnomalyMonitor",
+      "Condition": "CreateMonitor",
+      "Properties": {
+        "MonitorName": "forma-beta-services",
+        "MonitorType": "DIMENSIONAL",
+        "MonitorDimension": "SERVICE"
+      }
+    },
+    "DailyEmailSubscription": {
+      "Type": "AWS::CE::AnomalySubscription",
+      "Properties": {
+        "SubscriptionName": "forma-beta-cost-anomalies",
+        "Frequency": "DAILY",
+        "MonitorArnList": [
+          {"Fn::If": ["CreateMonitor", {"Ref": "ServicesMonitor"}, {"Ref": "ExistingMonitorArn"}]}
+        ],
+        "Subscribers": [
+          {"Type": "EMAIL", "Address": {"Ref": "NotificationEmail"}}
+        ],
+        "ThresholdExpression": {
+          "Fn::Sub": "{\"Dimensions\":{\"Key\":\"ANOMALY_TOTAL_IMPACT_ABSOLUTE\",\"MatchOptions\":[\"GREATER_THAN_OR_EQUAL\"],\"Values\":[\"${ImpactThresholdDollars}\"]}}"
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "MonitorArn": {
+      "Description": "The AWS services anomaly monitor the subscription watches (created here, or the existing one passed in).",
+      "Value": {"Fn::If": ["CreateMonitor", {"Ref": "ServicesMonitor"}, {"Ref": "ExistingMonitorArn"}]}
+    },
+    "SubscriptionArn": {
+      "Description": "The daily email subscription.",
+      "Value": {"Ref": "DailyEmailSubscription"}
+    }
+  }
+}

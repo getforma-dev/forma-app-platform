@@ -1,0 +1,92 @@
+[
+ {
+  "severity": "MAJOR",
+  "where": "app/runtime/record_engine.py:203-220 (matches measure); app/src/admission/validate.rs judge_matches (about line 3026); app/src/composer/prompt.rs:86 (leaderboard pattern)",
+  "what": "The score counts matching rows, not answered items, and nothing ties a matches ranking to one entry per person. Probe on main's engine: a member who files the same right answer five times scores 5 and tops the board; a member who files all four choices for both items scores 2, the same as a member who answered both right once. Admission has no rule requiring one_per_creator on the scored list, and the composer's leaderboard pattern adds one_per_creator only when the member also says 'once per'. The code does exactly what ADR-020 \u00a77 says, so this is a design gap, not a D7, receipt or bounds defect. The composer's worked example (one_per_creator: [item]) is not affected.",
+  "fix": "Open a follow-up ticket (it changes a validation rule, so it needs an ADR-020 clarification and both validators): refuse a matches measure on a ranking or summary unless the component's record schema declares one_per_creator and every key field is among the measure's fields; and make the composer's leaderboard pattern always emit one_per_creator. Add an engine or campaign test with repeated and all-option submissions. Recheck that fix when built; it does not reopen this review."
+ },
+ {
+  "severity": "MINOR",
+  "where": "app/runtime/record_engine.py:261-265 (countdown target)",
+  "what": "One out-of-range instant fails every record card of the work. Stored timestamps may be any year 1 to 9999 (admission::contract_timestamp). If the current record's timestamp plus the offset leaves that range (probe: 9999-12-31T23:59:59Z with +30, or 0001-01-01T00:00:10Z with -30) the engine raises timestamp_refused, which refuses the whole batch, so every viewer who reads that record sees 'Record views could not be computed' on all cards, the ranking included, until another commit becomes current. Any member whose command writes that timestamp field can cause it (in the class app only reviewers post, and set_now cannot).",
+  "fix": "Treat an overflowing target as no target for that one countdown (value null, closed true) instead of refusing the batch, and add an engine test for both ends of the range."
+ },
+ {
+  "severity": "MINOR",
+  "where": "app/src/storage/record_components.rs:454-462 (2,000 rows and 512 KiB across all captured inputs)",
+  "what": "The reviewer's page is the first to hit the row bound, and it fails whole. The bound sums every captured input (items, everyone's responses, the key). A reviewer reads everyone's rows, so about 50 members x 40 items, or 30 x 65, passes 2,000 and the route answers record_projection_limit: the leaderboard and the countdown both stop on the reviewer's projected page while contributors' pages keep working. Nothing partial is shown, which is correct, but the limit is not stated anywhere a class owner would see it.",
+  "fix": "State the limit in the class guide and the composer's guidance (members x items under about 1,900 per work). Longer term decide whether to raise the bound or score per item window; no code change is needed for APP-204."
+ },
+ {
+  "severity": "MINOR",
+  "where": "Tickets/0-backlog/APP-204.md (board branch) acceptance items 2 and 3; evidence/APP-204/record-components-campaign-2026-11-14.json; app/src/composer/prompt.rs:86",
+  "what": "Acceptance item 2 ticks behaviour main no longer has. It says a contributor's page 'lists only that contributor with their own score computed from zero visible key rows'. ADR-020 \u00a717.34 (APP-211, e828c87f) replaced that: the component is withheld and shows only the note. Two of the 18 checks in the 2026-11-14 APP-204 report no longer exist; today's campaign has 25 checks and the APP-211 ones in their place. The composer prompt line 86 also still tells the model 'Each person's own page ranks only themselves'.",
+  "fix": "Amend item 2 (and item 3's bracket) to cite \u00a717.34 and evidence/APP-211, and correct the composer sentence to say contributors see the reviewers-only note. Text only; batch with the next ticket edit."
+ },
+ {
+  "severity": "MINOR",
+  "where": "app/src/storage/record_components_campaign.rs participation_definition (lines 515-584) and the D7 checks (1294-1318)",
+  "what": "After APP-211 no check exercises a ranking by creator that a contributor actually sees. All three scoring views in the campaign app use the own key, so they are withheld and the contributor's responses are not even captured. The rule 'a contributor's ranking by creator has at most their own row' is now covered only indirectly: the APP-208 ranking by field under own rows, the statement scan, and an engine unit test over a hand-built payload.",
+  "fix": "Add one record_ranking with group_by creator and a count measure over responses to the campaign app, and assert under judged! that a contributor's has one group with their own label while the reviewer's has every contributor."
+ },
+ {
+  "severity": "MINOR",
+  "where": "Tickets APP-204 acceptance item 1 (last clause) and item 3 (hint clause); evidence/APP-204/checks-and-break-proofs-2026-11-14.md 'Limits'",
+  "what": "Two ticked clauses rest on reading, not on a test in this ticket. 'The card re-runs on the work's record.committed hint' and the ticking in a real browser were not run (the builder's record says so and leaves them to Victor's QA); the path exists (app/admin/src/canvas/board.ts:1514-1520, is_record_kind includes countdown). 'No contributor page receives a hint for another member's response' is proved by the delivery judgment (openable_principals), not by open streams; the private-entries campaign covers the streams and passed today.",
+  "fix": "Record Victor's browser QA result for the countdown in the ticket log, or add a board test that a record.committed hint re-runs a countdown card. No code defect found."
+ },
+ {
+  "severity": "MINOR",
+  "where": "app/src/storage/record_components.rs:474-477 (creators map); app/runtime/record_engine.py:285 (sort key)",
+  "what": "Members with the same display name are indistinguishable on the board. Display names are not unique, so two 'Ana Lima' rows appear with nothing to tell them apart (probe), ordered by the hidden principal id. A member can also take another member's name before the board is projected.",
+  "fix": "When two captured creators share a label, append the neutral handle to each (for example 'Ana Lima \u00b7 Member 1a2b3c4d') in the capture's creators map. Reviewers already see that handle elsewhere."
+ },
+ {
+  "severity": "NIT",
+  "where": "app/admin/src/record-components/render.ts and parts.tsx (groups rendered as an ordered list)",
+  "what": "Ties get different positions. Equal scores are listed in label order inside an ordered list, so tied members read as 1st, 2nd, 3rd. The order itself is deterministic and matches ADR-020 \u00a77 and \u00a717.13 (value, label, hidden id).",
+  "fix": "Either render the ranking as an unordered list or show a shared rank for equal values."
+ },
+ {
+  "severity": "NIT",
+  "where": "app/src/query/record_components.rs:700-709 (message)",
+  "what": "The truncation message counts records, not people: 'Showing a bounded page of N matching records; totals cover all matches.' For a ranking by person it does not say how many people are cut off.",
+  "fix": "For group_by creator say 'Showing the top K of M people'. Needs the group count on the wire, so leave for a later edition."
+ },
+ {
+  "severity": "NIT",
+  "where": "app/runtime/record_engine.py:93-95 (canonical), 215, 220",
+  "what": "Typed equality is exact bytes. A text answer that differs in case, a trailing space or Unicode normal form (NFD from an iOS or macOS keyboard against an NFC key) scores 0 (probe); nothing normalises text at commit. Null equals null, so an empty answer matches a key row whose answer is empty (ADR-020 \u00a73). Both are as designed.",
+  "fix": "Keep matches fields to reference and enum fields in the composer's guidance and say so in the prompt; consider NFC at commit as a separate decision."
+ },
+ {
+  "severity": "NIT",
+  "where": "app/src/query/record_components.rs:201-212, 246-248 (parse_result)",
+  "what": "The Rust parser does not re-assert the ranking page bound. It accepts up to 2,000 groups; the limit of 50 is enforced by admission and by the engine only (break E4 was caught by an engine test alone).",
+  "fix": "In parse_result require groups.len() to be at most the declared limit (default 5) for record_ranking."
+ },
+ {
+  "severity": "NIT",
+  "where": "app/runtime/record_engine.py:216-233 (measure) and 282-285",
+  "what": "The measure loops have no deadline check and match every row twice (total, then per group). At the bounds (32 matches rankings, 1,000 responses, 1,000 key rows) the engine took 1.02 s on this loaded machine against a 1.8 s deadline. The parent kills the child at the deadline, so it fails closed with no values. A class-size run (50 people x 20 items, one ranking) took 8 ms.",
+  "fix": "Compute each row's match once per component and reuse it for the total and the groups; optional."
+ },
+ {
+  "severity": "NIT",
+  "where": "app/admin/src/record-components/controller.ts:45-55, 168; app/src/query/record_routes.rs:49-54",
+  "what": "The countdown display errs on the generous side. server_time is cut to the whole second and a server-rendered timer is anchored at its first tick after the page loads, not at the response, so the first paint can show up to about a second plus page-load time more than is left. A JSON refresh anchors at arrival, and the page refreshes when it becomes visible again. Two clocks are involved: the database stamps opened_at, the binary reports server_time. Acceptance is judged on the server (C3), and ADR-020 \u00a74 accepts the display error.",
+  "fix": "None required. If tighter display is wanted, anchor server-rendered timers at the navigation's response time."
+ },
+ {
+  "severity": "NIT",
+  "where": "app/src/admission/validate.rs judge_matches; app/src/composer/prompt.rs:91",
+  "what": "A matches key list declared shared is admitted. Then every member can read the key by its own declaration, and the component is not withheld. Only the composer prompt forbids it. This is not a leak past the declared visibility, but the ticket's title says 'reviewer-only key list'.",
+  "fix": "Consider refusing a matches key_input whose schema is not visibility own in both validators, in the same follow-up as the MAJOR."
+ },
+ {
+  "severity": "NIT",
+  "where": "app/src/storage/record_components_campaign.rs:1396-1410 (APP-208 typed query step)",
+  "what": "The record-components campaign is load-sensitive. Two of three runs today failed at the APP-208 typed query with Failed(Deadline) under load average 20 to 60, after every APP-204 and APP-211 check had passed; the third run passed 25 of 25. Not an APP-204 defect.",
+  "fix": "Let that step retry once on a deadline, or run the campaign on a quiet machine. Owner: APP-208."
+ }
+]

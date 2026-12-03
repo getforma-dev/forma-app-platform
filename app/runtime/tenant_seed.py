@@ -12,6 +12,9 @@ CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
 sys.path.insert(0, str(CONTRACTS))
 from validate import canonical, digest, validate_bundle  # noqa: E402
 
+# APP-098 DS-30 and DS-42 (one register entry): every seed command, `seed-library` included, is limited to
+# these two fixture organizations on purpose, so no seed can land in the wrong tenant. The proper fix and
+# its owner are in that register entry.
 ORGANIZATIONS = ("00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002")
 SPACE = "00000000-0000-4000-8000-000000000384"
 ISSUER = "app008-fixture-only"

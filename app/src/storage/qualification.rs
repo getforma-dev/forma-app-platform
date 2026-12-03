@@ -500,7 +500,197 @@ fn native_postgres_campaign() {
         .join()
         .unwrap();
 }
+/// APP-086 (APP-074 B1 review n3): how many times a campaign's setup asks
+/// for readiness before it gives up.
+pub(crate) const COLD_START_ATTEMPTS: u32 = 3;
+/// APP-086 (review of PR #184): how long a campaign's setup waits after a
+/// pass that met the deadline before it asks again, so a host that is busy
+/// for a moment gets time to recover instead of three passes back to back.
+pub(crate) const COLD_START_PAUSE: Duration = Duration::from_secs(2);
+/// APP-086 (APP-074 B1 review n3): the cold-start allowance of a campaign's
+/// **setup**, never of a check. The first `Stores::readiness` of a campaign
+/// opens four role pools at once against a database that was created seconds
+/// ago and is capped at one CPU: four TLS and SCRAM handshakes and four
+/// catalog comparisons, in an unoptimized executable, under the one
+/// aggregate `ACQUIRE` deadline. On a Docker host still busy with the
+/// campaign before it, that first pass can take longer than the deadline
+/// and answer `Deadline` although nothing is wrong.
+///
+/// What the `readiness-cold-start` probe shows, and what it does not: the
+/// cause is inferred from a database throttled to a fraction of a CPU, not
+/// from the back-to-back sequence itself. A later pass is not cheap: a warm
+/// readiness runs the catalog comparison again on every pool, so with the
+/// database at a steady 0.12 CPU the second pass on the same stores met the
+/// deadline again, and the allowance was at the edge (ready on its second
+/// pass in one run, refused after all three in others). What the allowance
+/// carries is a busy moment: a database starved for 6 s and then restored
+/// was ready on the second pass. It therefore bounds the flake; it does not
+/// remove it. A host that stays that busy for longer than the passes and
+/// the pauses between them (about 19 s in all) still fails, and that is
+/// then a real environment failure.
+///
+/// Only `Deadline` is asked again, after `COLD_START_PAUSE`, and at most
+/// `COLD_START_ATTEMPTS` times in all; every other error is returned at
+/// once, and each extra pass is printed. The attempts used are returned.
+///
+/// The signal that a cold first readiness fits the deadline is kept where
+/// it is a named check: the `postgres` campaign and the managed entry call
+/// `cases::readiness` on fresh stores with no allowance in front.
+pub(crate) async fn try_cold_start(stores: &Stores) -> Result<u32> {
+    let mut attempt = 1;
+    loop {
+        let started = WallInstant::now();
+        match stores.readiness().await {
+            Ok(()) => {
+                if attempt > 1 {
+                    println!("APP086 cold start: ready on attempt {attempt}");
+                }
+                return Ok(attempt);
+            }
+            Err(Error::Deadline) if attempt < COLD_START_ATTEMPTS => {
+                println!(
+                    "APP086 cold start: attempt {attempt} met the readiness deadline after {} ms; asking again in {} ms",
+                    started.elapsed().as_millis(),
+                    COLD_START_PAUSE.as_millis()
+                );
+                tokio::time::sleep(COLD_START_PAUSE).await;
+                attempt += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+/// [`try_cold_start`] for a campaign's setup: ready, or the campaign stops.
+pub(crate) async fn cold_start(stores: &Stores) -> u32 {
+    match try_cold_start(stores).await {
+        Ok(attempts) => attempts,
+        Err(error) => panic!(
+            "campaign setup: readiness refused with {error:?} within {COLD_START_ATTEMPTS} attempts"
+        ),
+    }
+}
+/// APP-008 review F5 (APP-086): what tells one run of the native campaign
+/// from another and from a reused transcript. The nonce is 122 random bits
+/// drawn when the run starts; the hashes are of the sources compiled into
+/// this executable (the managed entry's inventory), never of files read at
+/// run time. The same object is printed at the start of the run and written,
+/// with the end time, into the report.
+pub(crate) struct RunIdentity {
+    nonce: String,
+    started_at_utc: String,
+    sources: Value,
+}
+/// The campaign's own sources, named in the report beside the whole bundle.
+const RUN_SOURCES: [&str; 3] = [
+    "app/src/storage/qualification.rs",
+    "app/src/storage/qualification_cases.rs",
+    "app/src/storage/pool.rs",
+];
+impl RunIdentity {
+    pub(crate) fn start() -> Self {
+        let files: serde_json::Map<String, Value> = RUN_SOURCES
+            .iter()
+            .map(|name| {
+                let sha256 = super::managed_qualification::source_sha256(name)
+                    .expect("a campaign source of the compiled inventory");
+                ((*name).to_owned(), Value::from(sha256))
+            })
+            .collect();
+        let identity = Self {
+            nonce: super::sessions::fresh_uuid().unwrap(),
+            started_at_utc: crate::boxes::register::utc_now(),
+            sources: json!({
+                "bundle_sha256": super::managed_qualification::source_bundle_sha256(),
+                "files": files,
+            }),
+        };
+        println!(
+            "APP008 run: {}",
+            json!({"nonce": identity.nonce, "started_at_utc": identity.started_at_utc, "sources": identity.sources})
+        );
+        identity
+    }
+    /// The report member: the identity and the end time, read now.
+    pub(crate) fn finish(&self) -> Value {
+        let finished_at_utc = crate::boxes::register::utc_now();
+        println!(
+            "APP008 run finished: {}",
+            json!({"nonce": self.nonce, "finished_at_utc": finished_at_utc})
+        );
+        json!({
+            "nonce": self.nonce,
+            "started_at_utc": self.started_at_utc,
+            "finished_at_utc": finished_at_utc,
+            "sources": self.sources,
+        })
+    }
+}
+#[test]
+fn a_run_identity_names_a_fresh_nonce_utc_times_and_the_compiled_sources() {
+    let utc = |value: &Value| {
+        let text = value.as_str().unwrap();
+        text.len() == 20
+            && text.ends_with('Z')
+            && text.as_bytes()[10] == b'T'
+            && text.bytes().enumerate().all(|(at, byte)| match at {
+                4 | 7 => byte == b'-',
+                10 => byte == b'T',
+                13 | 16 => byte == b':',
+                19 => byte == b'Z',
+                _ => byte.is_ascii_digit(),
+            })
+    };
+    let sha256 = |value: &Value| {
+        let text = value.as_str().unwrap();
+        text.len() == 64
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    };
+    let (first, second) = (RunIdentity::start(), RunIdentity::start());
+    let (one, two) = (first.finish(), second.finish());
+    // Two runs of one executable differ by nonce alone in what they bind.
+    assert_ne!(one["nonce"], two["nonce"]);
+    assert_eq!(one["sources"], two["sources"]);
+    for run in [&one, &two] {
+        let mut members: Vec<&str> = run
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        members.sort_unstable();
+        assert_eq!(
+            members,
+            ["finished_at_utc", "nonce", "sources", "started_at_utc"]
+        );
+        let nonce = run["nonce"].as_str().unwrap();
+        assert_eq!(nonce.len(), 36);
+        assert_eq!(nonce.as_bytes()[14], b'4', "a version 4 identifier");
+        assert!(utc(&run["started_at_utc"]) && utc(&run["finished_at_utc"]));
+        // Same-length UTC text orders as time does.
+        assert!(run["started_at_utc"].as_str() <= run["finished_at_utc"].as_str());
+        assert!(sha256(&run["sources"]["bundle_sha256"]));
+        let files = run["sources"]["files"].as_object().unwrap();
+        assert_eq!(files.len(), RUN_SOURCES.len());
+        for name in RUN_SOURCES {
+            assert!(sha256(&files[name]), "{name}");
+        }
+    }
+    // The hashes are of this checkout's files: the compiled bytes are the
+    // repository's (an edited source is a new executable and a new hash).
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    for name in RUN_SOURCES {
+        let bytes = fs::read(root.join(name)).unwrap();
+        let digest: String = <sha2::Sha256 as sha2::Digest>::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(one["sources"]["files"][name], digest.as_str(), "{name}");
+    }
+}
 async fn campaign() {
+    let run = RunIdentity::start();
     let mut fixture = Fixture::new();
     let manifest: Value =
         serde_json::from_str(include_str!("../../migrations/manifest.json")).unwrap();
@@ -511,6 +701,8 @@ async fn campaign() {
     let stores = Arc::new(Stores::new(settings).unwrap());
     let request = fixture.request(&stores, ORG, PRINCIPAL, 1);
     let mut checks = Vec::new();
+    // No cold-start allowance here (review of PR #184): this named check is
+    // the one place CI sees that a cold first readiness fits the deadline.
     cases::readiness(&stores, &mut checks).await;
     let positive = fixture.directory.0.join("synthetic-positive-helper.py");
     let negative = fixture.directory.0.join("synthetic-negative-helper.py");
@@ -1716,8 +1908,11 @@ async fn campaign() {
         &mut checks,
         "local database and private fixture files removed",
     );
+    // APP-008 review F5 (APP-086): the run identity closes the transcript
+    // and the report alike; schema_version 2 adds the `run` member.
+    let run = run.finish();
     if let Some(path) = std::env::var_os("GENUI_NATIVE_REPORT") {
-        fs::write(path,serde_json::to_vec_pretty(&json!({"schema_version":1,"scope":"APP-008 isolated native PostgreSQL TLS qualification","managed_acceptance":false,"postgres_image":IMAGE,"server_version":fixture.server_version,"checks":checks,"passed":true,"limits":["Synthetic local password authentication is not RDS IAM.","Fixture identities do not establish APP-006/009/073/074 readiness.","Initial application access is read-only; business writes remain denied."]})).unwrap()).unwrap();
+        fs::write(path,serde_json::to_vec_pretty(&json!({"schema_version":2,"scope":"APP-008 isolated native PostgreSQL TLS qualification","managed_acceptance":false,"run":run,"postgres_image":IMAGE,"server_version":fixture.server_version,"checks":checks,"passed":true,"limits":["Synthetic local password authentication is not RDS IAM.","Fixture identities do not establish APP-006/009/073/074 readiness.","Initial application access is read-only; business writes remain denied."]})).unwrap()).unwrap();
     }
 }
 
@@ -3239,6 +3434,170 @@ pub(super) mod refresh_herd {
             passed_gate,
             "gate A: every herd safe and at least two of three meet every APP-195 run A criterion with {GATE_PAGES} pages. {gate_summary}"
         );
+    }
+}
+
+pub(super) mod readiness_cold_start {
+    //! APP-086 `readiness-cold-start` probe (APP-074 B1 review n3): what a
+    //! campaign's first readiness costs, and where it stands when the
+    //! deadline arrives. It lives in this file for the reason `refresh_herd`
+    //! does. For each CPU share of the database container it opens fresh
+    //! stores and records the cold aggregate readiness, the warm one, each
+    //! pool's stage from `readiness_diagnosis` on other fresh stores, and
+    //! what the setup allowance (`try_cold_start`) then needed. A share
+    //! below one CPU stands in for a Docker host busy with other work. A
+    //! last case starves the database for a moment and then restores it
+    //! while the allowance is asking. Only the full share is asserted; the
+    //! rest is a record.
+    use super::*;
+
+    const SHARES: [&str; 4] = ["1", "0.5", "0.25", "0.12"];
+    /// The share of the busy moment: low enough that no first pass finishes.
+    const TRANSIENT_SHARE: &str = "0.05";
+    /// How long the busy moment lasts: past the first pass's deadline, inside
+    /// the pause before the second.
+    const TRANSIENT_BUSY: Duration = Duration::from_secs(6);
+
+    fn probe_json(probe: &pool::trace::Probe) -> Value {
+        json!({
+            "stage": probe.stage,
+            "step": probe.step,
+            "error": probe.error.map(|error| format!("{error:?}")),
+            "elapsed_ms": probe.elapsed_ms,
+            "finished": probe.finished,
+        })
+    }
+
+    #[test]
+    #[ignore = "requires local Docker, OpenSSL and the locked migration/contract Python environments"]
+    fn native_readiness_cold_start_probe() {
+        std::thread::Builder::new()
+            .name("app086-cold-start".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(2)
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(probe());
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+    async fn probe() {
+        let run = RunIdentity::start();
+        let fixture = Fixture::new();
+        let mut shares = Vec::new();
+        for share in SHARES {
+            docker(
+                &["update", "--cpus", share, &fixture.name],
+                b"",
+                "database CPU share",
+            );
+            // Cold then warm on one set of stores: the plain probe, no allowance.
+            let stores = Stores::new(fixture.settings()).unwrap();
+            let started = WallInstant::now();
+            let cold = stores.readiness().await;
+            let cold_ms = started.elapsed().as_millis() as u64;
+            let started = WallInstant::now();
+            let warm = stores.readiness().await;
+            let warm_ms = started.elapsed().as_millis() as u64;
+            stores.close().await.unwrap();
+            // Where each pool stands at the deadline, on fresh stores.
+            let stores = Stores::new(fixture.settings()).unwrap();
+            let stages: Vec<Value> = stores
+                .readiness_diagnosis()
+                .await
+                .iter()
+                .zip(["workspace", "control", "data", "worker"])
+                .map(|(probe, pool)| {
+                    let mut value = probe_json(probe);
+                    value["pool"] = json!(pool);
+                    value
+                })
+                .collect();
+            stores.close().await.unwrap();
+            // The setup allowance, on fresh stores again.
+            let stores = Stores::new(fixture.settings()).unwrap();
+            let started = WallInstant::now();
+            let allowance = try_cold_start(&stores).await;
+            let allowance_ms = started.elapsed().as_millis() as u64;
+            stores.close().await.unwrap();
+            println!(
+                "APP086 probe: cpus {share}: cold {cold:?} in {cold_ms} ms, warm {warm:?} in {warm_ms} ms, allowance {allowance:?} in {allowance_ms} ms"
+            );
+            if share == "1" {
+                assert_eq!(cold, Ok(()), "a full CPU share is ready on the first pass");
+                assert_eq!(warm, Ok(()));
+                assert_eq!(allowance, Ok(1));
+            }
+            shares.push(json!({
+                "database_cpus": share,
+                "cold": {"result": format!("{cold:?}"), "elapsed_ms": cold_ms},
+                "warm": {"result": format!("{warm:?}"), "elapsed_ms": warm_ms},
+                "pools_at_deadline": stages,
+                "allowance": {"result": format!("{allowance:?}"), "elapsed_ms": allowance_ms},
+            }));
+        }
+        // What the allowance is for (review of PR #184): a host that is busy
+        // for a moment. The database starts starved, so the first pass
+        // cannot finish, and gets its full share back while the allowance
+        // is still asking. A record, not an assertion.
+        docker(
+            &["update", "--cpus", TRANSIENT_SHARE, &fixture.name],
+            b"",
+            "database CPU share",
+        );
+        let stores = Stores::new(fixture.settings()).unwrap();
+        let name = fixture.name.clone();
+        let restore = std::thread::spawn(move || {
+            std::thread::sleep(TRANSIENT_BUSY);
+            docker(&["update", "--cpus", "1", &name], b"", "database CPU share");
+        });
+        let started = WallInstant::now();
+        let transient = try_cold_start(&stores).await;
+        let transient_ms = started.elapsed().as_millis() as u64;
+        restore.join().unwrap();
+        stores.close().await.unwrap();
+        println!(
+            "APP086 probe: cpus {TRANSIENT_SHARE} for {} ms, then 1: allowance {transient:?} in {transient_ms} ms",
+            TRANSIENT_BUSY.as_millis()
+        );
+        docker(
+            &["update", "--cpus", "1", &fixture.name],
+            b"",
+            "database CPU share",
+        );
+        let run = run.finish();
+        if let Some(path) = std::env::var_os("GENUI_READINESS_COLD_START_REPORT") {
+            fs::write(
+                path,
+                serde_json::to_vec_pretty(&json!({
+                    "schema_version": 1,
+                    "scope": "APP-086 campaign cold-start readiness probe (local Docker)",
+                    "managed_acceptance": false,
+                    "run": run,
+                    "acquire_deadline_ms": pool::ACQUIRE.as_millis() as u64,
+                    "attempts_allowed": COLD_START_ATTEMPTS,
+                    "pause_between_attempts_ms": COLD_START_PAUSE.as_millis() as u64,
+                    "shares": shares,
+                    "transient": {
+                        "database_cpus": TRANSIENT_SHARE,
+                        "busy_ms": TRANSIENT_BUSY.as_millis() as u64,
+                        "then_database_cpus": "1",
+                        "allowance": {"result": format!("{transient:?}"), "elapsed_ms": transient_ms},
+                    },
+                    "limits": [
+                        "A reduced CPU share of the database container stands in for a busy Docker host; it is not the Fargate task.",
+                        "The executable is the unoptimized test profile; a release build is faster.",
+                    ],
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        }
     }
 }
 

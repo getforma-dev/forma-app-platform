@@ -315,10 +315,14 @@ pub mod logs {
             Format::Json => Box::new(
                 registry.with(
                     tracing_subscriber::fmt::layer()
-                        .json()
-                        .flatten_event(true)
-                        .with_current_span(false)
-                        .with_span_list(false)
+                        .fmt_fields(tracing_subscriber::fmt::format::JsonFields::new())
+                        .event_format(WithRequestId(
+                            tracing_subscriber::fmt::format()
+                                .json()
+                                .flatten_event(true)
+                                .with_current_span(false)
+                                .with_span_list(false),
+                        ))
                         .with_ansi(false)
                         .with_writer(writer),
                 ),
@@ -330,6 +334,87 @@ pub mod logs {
                         .with_writer(writer),
                 ),
             ),
+        }
+    }
+
+    tokio::task_local! {
+        static REQUEST_ID: String;
+    }
+
+    /// APP-219 item 4: runs `future` as the request `id`, so every line it
+    /// logs (on its own task) carries `request_id` beside the fixed keys.
+    /// `http::request_id` gives each request its id and sends it back as
+    /// the `x-request-id` header, so the id a user reports finds the request's
+    /// lines, its `http.server_error` included. A line logged outside any
+    /// request (startup, readiness, the sweeper) has no `request_id`.
+    ///
+    /// The id lives in a task-local, so it does not follow work that leaves
+    /// the request's task. Work spawned off a request keeps the id only when
+    /// it is spawned under [`in_current_request`], as the composer's
+    /// background transform is. Known gaps, whose lines carry no
+    /// `request_id`: the events pump (`events::routes`, one task for the
+    /// whole life of a stream), and anything logged while a streaming body
+    /// is polled after `http::request_id` has returned the answer.
+    pub async fn in_request<F: std::future::Future>(id: String, future: F) -> F::Output {
+        REQUEST_ID.scope(id, future).await
+    }
+
+    /// `future`, to run as the request the caller is serving now: the id is
+    /// read here, on the request's task, and scoped again wherever the
+    /// future runs. For work a handler spawns (`tokio::spawn`) that should
+    /// log under the request that started it. Outside any request it is
+    /// `future` unchanged.
+    pub fn in_current_request<F: std::future::Future>(
+        future: F,
+    ) -> impl std::future::Future<Output = F::Output> {
+        let id = request_id();
+        async move {
+            match id {
+                Some(id) => in_request(id, future).await,
+                None => future.await,
+            }
+        }
+    }
+
+    /// The id of the request the current task is serving, if any.
+    pub fn request_id() -> Option<String> {
+        REQUEST_ID.try_with(Clone::clone).ok()
+    }
+
+    /// The JSON line of `F`, with `request_id` added last when the line is
+    /// logged under [`in_request`]. The id is written as a JSON string
+    /// (escaped), so the line stays one object whatever the id holds.
+    struct WithRequestId<F>(F);
+    impl<S, N, F> tracing_subscriber::fmt::FormatEvent<S, N> for WithRequestId<F>
+    where
+        F: tracing_subscriber::fmt::FormatEvent<S, N>,
+        S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+        N: for<'a> tracing_subscriber::fmt::FormatFields<'a> + 'static,
+    {
+        fn format_event(
+            &self,
+            ctx: &tracing_subscriber::fmt::FmtContext<'_, S, N>,
+            mut writer: tracing_subscriber::fmt::format::Writer<'_>,
+            event: &tracing::Event<'_>,
+        ) -> std::fmt::Result {
+            let Some(id) = request_id() else {
+                return self.0.format_event(ctx, writer, event);
+            };
+            let mut line = String::new();
+            self.0.format_event(
+                ctx,
+                tracing_subscriber::fmt::format::Writer::new(&mut line),
+                event,
+            )?;
+            let encoded = serde_json::to_string(&id).map_err(|_| std::fmt::Error)?;
+            match line.rfind('}') {
+                Some(end) if line.starts_with('{') && end > 1 => {
+                    let (head, tail) = line.split_at(end);
+                    write!(writer, "{head},\"request_id\":{encoded}{tail}")
+                }
+                // Not the object the JSON formatter writes: left as it is.
+                _ => writer.write_str(&line),
+            }
         }
     }
 
@@ -478,6 +563,93 @@ pub mod logs {
             assert!(
                 parsed.iter().all(|line| line.get("fields").is_none()),
                 "flattened"
+            );
+        }
+
+        /// APP-219 item 4: a line logged under `in_request` carries the id
+        /// as `request_id` after the event's fields, written as an escaped
+        /// JSON string, so even an id holding quotes, a brace or an escape
+        /// keeps the line one object with the fixed keys; a line outside
+        /// carries none.
+        #[tokio::test]
+        async fn a_line_logged_in_a_request_carries_its_id_as_one_escaped_field() {
+            let lines = Lines::default();
+            let _logs = tracing::subscriber::set_default(lines.subscriber());
+            let plain = "0123456789abcdef0123456789abcdef".to_owned();
+            in_request(plain.clone(), async {
+                assert_eq!(request_id().as_deref(), Some(plain.as_str()));
+                tracing::error!(event = "http.server_error", status = 500u16);
+            })
+            .await;
+            let odd = "a\"}, {\"level\":\"INFO\u{1b}".to_owned();
+            in_request(odd.clone(), async {
+                tracing::info!(event = "auth.signin_refused", kind = "test");
+            })
+            .await;
+            tracing::info!(event = "outside");
+            assert_eq!(request_id(), None);
+            let text = lines.text();
+            assert!(!text.as_bytes().contains(&0x1b), "{text}");
+            let parsed = lines.parsed();
+            assert_eq!(parsed.len(), 3, "{text}");
+            assert_eq!(parsed[0]["request_id"], plain.as_str());
+            assert_eq!(parsed[0]["event"], "http.server_error");
+            assert_eq!(parsed[0]["status"], 500);
+            assert_eq!(parsed[1]["request_id"], odd.as_str());
+            assert_eq!(parsed[1]["level"], "INFO");
+            assert_eq!(parsed[1]["kind"], "test");
+            assert!(parsed[2].get("request_id").is_none(), "{text}");
+            for line in &parsed {
+                for key in ["timestamp", "level", "target"] {
+                    assert!(line[key].is_string(), "{key}: {line}");
+                }
+            }
+        }
+
+        /// APP-219 item 4 (review of PR #179): the id is a task-local, so a
+        /// task spawned off a request loses it, and its lines carry no
+        /// `request_id`. Spawned under `in_current_request` the task logs
+        /// under the request that started it, also after that request has
+        /// ended; outside any request the helper adds nothing.
+        #[tokio::test]
+        async fn work_spawned_off_a_request_keeps_its_id_only_when_carried() {
+            let lines = Lines::default();
+            let _logs = tracing::subscriber::set_default(lines.subscriber());
+            let id = "fedcba9876543210fedcba9876543210".to_owned();
+            let (bare, carried) = in_request(id.clone(), async {
+                let bare = tokio::spawn(async {
+                    tracing::info!(event = "spawned.bare");
+                    request_id()
+                });
+                let carried = tokio::spawn(in_current_request(async {
+                    tracing::info!(event = "spawned.carried");
+                    request_id()
+                }));
+                (bare, carried)
+            })
+            .await;
+            // Both run only now, after the request that spawned them ended.
+            assert_eq!(bare.await.unwrap(), None);
+            assert_eq!(carried.await.unwrap().as_deref(), Some(id.as_str()));
+            let outside = tokio::spawn(in_current_request(async {
+                tracing::info!(event = "spawned.outside");
+                request_id()
+            }));
+            assert_eq!(outside.await.unwrap(), None);
+            let text = lines.text();
+            let parsed = lines.parsed();
+            assert_eq!(parsed.len(), 3, "{text}");
+            let line = |event: &str| {
+                parsed
+                    .iter()
+                    .find(|line| line["event"] == event)
+                    .unwrap_or_else(|| panic!("{event}: {text}"))
+            };
+            assert!(line("spawned.bare").get("request_id").is_none(), "{text}");
+            assert_eq!(line("spawned.carried")["request_id"], id.as_str());
+            assert!(
+                line("spawned.outside").get("request_id").is_none(),
+                "{text}"
             );
         }
 

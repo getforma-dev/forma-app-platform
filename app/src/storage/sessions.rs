@@ -389,6 +389,15 @@ pub enum Lookup<T> {
     /// The record existed but no longer admits anything and was deleted.
     Ended(Ended),
     Absent,
+    /// ADR-007 D7.9 (APP-086, APP-014 finding F1): the lookup waited past
+    /// `lock_timeout` on the member fence (55P03) or lost a deadlock
+    /// (40P01), as when an operator membership change holds this member's
+    /// row. Nothing was judged and nothing was written: the session is
+    /// neither live nor ended, and the route answers 409 `busy` with
+    /// `Retry-After` (`http::busy`). Only a cookie that names a stored
+    /// session record reaches the fence, so an unknown or guessed cookie is
+    /// still `Absent`.
+    Busy,
 }
 
 /// Sign-out of one workspace session: the destroyed record and the epoch the
@@ -865,13 +874,14 @@ impl Workspace {
     /// identity, or a vault that no longer holds the refresh reference (a
     /// restart: D7.11, D7.18) each delete the record and report `Ended`.
     ///
-    /// ADR-007 D7.9 (Phase 1): a lock wait past `lock_timeout` (or a lost
-    /// deadlock) during session resolution itself, such as an operator
-    /// membership change holding this member's row `FOR UPDATE` while the
-    /// fence takes it `FOR SHARE`, is `Error::Denied`, the uniform 404 like
-    /// any other session-lookup failure (it fails closed; a typed busy
-    /// answer on session routes is APP-086). Only a genuine store outage is
-    /// `Error::Unavailable` (503). APP-012 review M4.
+    /// ADR-007 D7.9: a lock wait past `lock_timeout` (or a lost deadlock)
+    /// during session resolution itself, such as an operator membership
+    /// change holding this member's row `FOR UPDATE` while the fence takes
+    /// it `FOR SHARE`, is `Lookup::Busy`: the aborted transaction is rolled
+    /// back, nothing is judged, and every session route answers 409 `busy`
+    /// with `Retry-After: 2` (APP-086; Phase 1 answered the uniform 404).
+    /// It still fails closed: no `TrustedRequest` exists. Only a genuine
+    /// store outage is `Error::Unavailable` (503). APP-012 review M4.
     pub async fn resolve_session(
         &self,
         cookie: &str,
@@ -921,13 +931,13 @@ impl Workspace {
             }))
         }
         .await;
-        // D7.9: a lock wait on this cookie's own member row is a session-lookup
-        // failure (uniform 404), not an outage; the aborted transaction is
-        // rolled back either way.
+        // D7.9: a lock wait on this cookie's own member row is the typed
+        // busy answer, not an outage and not a refusal; the aborted
+        // transaction is rolled back either way.
         let lock_wait = result.is_err() && transaction.lock_timed_out();
         let finished = transaction.finish(result.is_ok()).await;
         if lock_wait {
-            return Err(Error::Denied);
+            return Ok(Lookup::Busy);
         }
         finished?;
         result
@@ -945,7 +955,7 @@ impl Workspace {
     /// the registry agrees, exactly the session path's judgment. `None` for
     /// no row, a stale or revoked row, or more than one organization
     /// answering (an ambiguous Slack user is never guessed at). Nothing is
-    /// written. A lock wait is `Denied` as in `resolve_session`.
+    /// written. A lock wait is `Denied` (a Slack request has no retry page).
     pub async fn resolve_slack_link(
         &self,
         team: &str,

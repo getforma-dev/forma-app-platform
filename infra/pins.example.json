@@ -1,0 +1,5 @@
+{
+  "aws_account": "<the 12-digit beta AWS account id>",
+  "rds_host": "<the beta RDS endpoint, ending .us-east-1.rds.amazonaws.com>",
+  "rds_resource_id": "<the beta RDS resource id, db- followed by 26 characters>"
+}

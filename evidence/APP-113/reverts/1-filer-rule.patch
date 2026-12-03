@@ -1,0 +1,12 @@
+diff --git a/app/src/storage/commands.rs b/app/src/storage/commands.rs
+index e90a64f1..55cfabe0 100644
+--- a/app/src/storage/commands.rs
++++ b/app/src/storage/commands.rs
+@@ -1015,7 +1015,6 @@ pub(super) fn compose(
+     }
+     if !creating {
+         require(changed && (fired || declaration.operation == "update"))?;
+-        require(!(fired && by_filer))?;
+     }
+     let bytes = admission::encode(&Value::Array(state)).map_err(|_| Error::Denied)?;
+     require(bytes.len() <= MAX_CANONICAL_BYTES)?;

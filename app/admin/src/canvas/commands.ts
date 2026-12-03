@@ -72,6 +72,31 @@ export function multiEnumValue(spec: Record<string, unknown>, checked: readonly 
   return values.length === 0 ? { type: 'null' } : { type: 'multi_enum', values };
 }
 
+/**
+ * APP-030: freezes the form's controls while its command is unresolved, so a
+ * retry under the same key reads the same values. Only the controls this call
+ * disables are marked (`data-command-frozen`); `commandRequest` still reads
+ * those. A control that was already disabled (APP-205's empty reference
+ * picker) stays unmarked: it is not posted, and `thawControls` leaves it
+ * disabled.
+ */
+export function freezeControls(form: HTMLFormElement): void {
+  for (const control of Array.from(form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select'))) {
+    if (control.disabled) continue;
+    control.disabled = true;
+    control.dataset.commandFrozen = 'true';
+  }
+}
+
+/** Re-enables exactly the controls `freezeControls` disabled. */
+export function thawControls(form: HTMLFormElement): void {
+  for (const control of Array.from(form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select'))) {
+    if (control.dataset.commandFrozen === undefined) continue;
+    delete control.dataset.commandFrozen;
+    control.disabled = false;
+  }
+}
+
 /** The `command_request` for the form, or null if a value cannot be typed. */
 export function commandRequest(form: HTMLFormElement, app: string, work: string): Record<string, unknown> | null {
   const values: Record<string, unknown>[] = [];
@@ -80,9 +105,13 @@ export function commandRequest(form: HTMLFormElement, app: string, work: string)
   for (const element of Array.from(form.elements)) {
     if (!(element instanceof HTMLInputElement || element instanceof HTMLSelectElement)) continue;
     if (!element.name.startsWith('value.')) continue;
-    // As a native submission: a disabled control (APP-205's empty reference
-    // picker, "Nothing to choose yet") is never posted.
-    if (element.disabled) continue;
+    // As a native submission: a control the server rendered disabled
+    // (APP-205's empty reference picker, "Nothing to choose yet") is never
+    // posted. A control `freezeControls` disabled while this command is
+    // unresolved still carries its value (APP-030): the request built after
+    // the freeze, and every retry under the same key, is the one the native
+    // form would have posted.
+    if (element.disabled && element.dataset.commandFrozen === undefined) continue;
     const id = element.name.slice('value.'.length);
     let spec: Record<string, unknown>;
     try {
@@ -157,6 +186,8 @@ const sleep = (seconds: number) => new Promise((resolve) => setTimeout(resolve, 
 export const REFUSAL_COPY: Readonly<Record<string, string>> = {
   requirement_not_met: 'Not saved: the item this refers to is no longer open.',
   unchanged: 'Already locked in: your entry already holds these values.',
+  // APP-236 (edition impl-2026-12-02.1): a reviewer already acted on the entry.
+  locked: "This entry was already reviewed, so it can't be changed. Ask the person who reviewed it.",
 };
 
 /** The outcome copy a caller may tailor (the form, a confirmed draft, a note). */

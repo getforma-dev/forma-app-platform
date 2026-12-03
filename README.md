@@ -35,7 +35,7 @@ The pitch is over. Its trunk landed on `main` at `bbb926d`, and pitch-era branch
 | Work and acceptance | [Ticket board](Tickets/TRACKER.md), [board guide](Tickets/README.md), [phase gates](docs/planning/QUALITY-GATES.md) |
 | Architecture and design precedence | [ADRs](docs/architecture), [source guide](docs/planning/SOURCE-GUIDE.md), [framework baseline](docs/architecture/FRAMEWORK-BASELINE.md) |
 | Framework/fAuth integration | [Cross-team handoff](docs/planning/CROSS-TEAM-HANDOFF.md), [upstream blockers](Tickets/BLOCKERS.md) |
-| Deferred platform work | [APP-097](Tickets/0-backlog/APP-097.md), [roadmap](docs/planning/ROADMAP.md), [phase board](Tickets/PHASES.md) |
+| Deferred platform work | [APP-110](Tickets/0-backlog/APP-110.md) (the ledger; the umbrella [APP-097](Tickets/4-done/APP-097.md) closed by re-scope on 2026-12-02), [roadmap](docs/planning/ROADMAP.md), [phase board](Tickets/PHASES.md) |
 
 ## Repository map
 

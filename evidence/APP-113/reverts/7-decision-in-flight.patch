@@ -1,0 +1,12 @@
+diff --git a/app/admin/src/canvas/records.ts b/app/admin/src/canvas/records.ts
+index 2766e337..c15b6e8b 100644
+--- a/app/admin/src/canvas/records.ts
++++ b/app/admin/src/canvas/records.ts
+@@ -251,7 +251,6 @@ export async function refreshRecords(card: HTMLElement, live = false, request: F
+ async function decideRecord(card: HTMLElement, listing: RecordsJson, record: RecordJson, to: string): Promise<void> {
+   const id = record.record_id;
+   if (deciding.has(id)) return;
+-  deciding.add(id);
+   const outcome = card.querySelector<HTMLElement>('[data-outcome]');
+   for (const button of rowButtons(card, id)) button.disabled = true;
+   if (outcome) {

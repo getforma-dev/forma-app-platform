@@ -1,0 +1,35 @@
+$ git apply evidence/APP-113/reverts/3b-modal-shortcut-guard.patch
+$ admin_test 'canvas-review.test.ts' 'another modal owns the keyboard'
+TAP version 13
+# Subtest: shortcuts stand down while another modal owns the keyboard (finding 2)
+not ok 1 - shortcuts stand down while another modal owns the keyboard (finding 2)
+  ---
+  duration_ms: 72.637042
+  type: 'test'
+  location: '<checkout>/app/admin/test/canvas-review.test.ts:10:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<checkout>/app/admin/test/canvas-review.test.ts:20:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 195.651125
+exit 1

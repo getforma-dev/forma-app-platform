@@ -1,0 +1,12 @@
+diff --git a/app/admin/src/canvas/controls.ts b/app/admin/src/canvas/controls.ts
+index a8106c13..e4f13de5 100644
+--- a/app/admin/src/canvas/controls.ts
++++ b/app/admin/src/canvas/controls.ts
+@@ -61,6 +61,7 @@ const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
+  * and none fires from inside one.
+  */
+ export function modalOwnsKeys(event: Event, document_: Document): boolean {
++  return false; // planted fault: the guard never sees a modal
+   if (isModalOpen() || document_.querySelector('dialog[open], [data-modal-above]')) return true;
+   for (const node of document_.querySelectorAll<HTMLElement>('[aria-modal="true"]')) {
+     if (node.id === 'cv-focus' || node.hidden || node.closest('[hidden]')) continue;

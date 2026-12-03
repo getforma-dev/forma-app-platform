@@ -128,6 +128,25 @@ pub fn too_many_requests(retry_after: u64) -> Response {
     );
     response
 }
+/// How long a `busy` answer asks the caller to wait (ADR-007 D7.9).
+pub const BUSY_RETRY_SECONDS: u64 = 2;
+/// ADR-007 D7.9: a request that waited past `lock_timeout` on an
+/// authorization fence, such as session resolution while an operator
+/// membership change holds the member's row (APP-086). 409 `busy` with
+/// `retry_after_seconds` in the body (contract `problem`) and the same
+/// seconds in `Retry-After`. Nothing was judged or written; the same request
+/// may be sent again.
+pub fn busy() -> Response {
+    let mut response = problem_with(
+        StatusCode::CONFLICT,
+        "busy",
+        serde_json::json!({"retry_after_seconds": BUSY_RETRY_SECONDS}),
+    );
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from(BUSY_RETRY_SECONDS));
+    response
+}
 /// `303 See Other` with the security headers.
 pub fn see_other(location: &str) -> Response {
     let mut response = StatusCode::SEE_OTHER.into_response();
@@ -162,6 +181,7 @@ pub fn uniform(router: Router) -> Router {
         .fallback_service(inner)
         .layer(middleware::from_fn(errors::error_pages))
         .layer(middleware::map_response(finish))
+        .layer(middleware::from_fn(request_id))
 }
 /// APP-215 (infrastructure review M4): `Strict-Transport-Security` on every
 /// answer of the service, one year with subdomains and no `preload`. The
@@ -211,11 +231,13 @@ pub fn uniform_with_many(router: Router, long: Vec<(&'static str, Router)>) -> R
         .fallback_service(inner)
         .layer(middleware::from_fn(errors::error_pages))
         .layer(middleware::map_response(finish))
+        .layer(middleware::from_fn(request_id))
 }
-/// The outermost pass over every answer: no `Allow` (G8) and the transport
-/// security header (APP-215). Just inside it, APP-217's `errors::error_pages`
-/// gives a browser navigation the themed page for a covered refusal; `finish`
-/// runs after it, so that page carries HSTS and no `Allow` like the JSON.
+/// The pass over every answer just inside `request_id`, which is the
+/// outermost layer: no `Allow` (G8) and the transport security header
+/// (APP-215). Inside `finish`, APP-217's `errors::error_pages` gives a browser
+/// navigation the themed page for a covered refusal; `finish` runs after it,
+/// so that page carries HSTS and no `Allow` like the JSON.
 async fn finish(mut response: Response) -> Response {
     response.headers_mut().remove(header::ALLOW);
     response.headers_mut().insert(
@@ -223,6 +245,89 @@ async fn finish(mut response: Response) -> Response {
         HeaderValue::from_static(STRICT_TRANSPORT_SECURITY),
     );
     response
+}
+
+/// APP-219 item 4: the response header carrying the request's id.
+pub const REQUEST_ID: header::HeaderName = header::HeaderName::from_static("x-request-id");
+
+/// APP-219 item 4, the outermost pass: every request gets a fresh id,
+/// generated here (32 lowercase hex digits, 128 random bits), every line it
+/// logs carries it as `request_id` (`config::logs::in_request`), and every
+/// answer (page, JSON, refusal, themed error page or 5xx) sends it back as
+/// `x-request-id`, so the id a user reports finds the request's lines.
+///
+/// An incoming `x-request-id` is ignored, never echoed or logged: the id is
+/// the service's own, so a caller can neither forge another request's id nor
+/// put its own text into a log line or a header. The header is appended last,
+/// after `finish`, with the same name on every answer, so the uniform 404's
+/// header order is unchanged (only the value differs, as `Date` does).
+///
+/// The id is scoped to the request's own task. `config::logs::in_request`
+/// names what that leaves out: spawned work not carried with
+/// `in_current_request`, the events pump, and a streaming body polled after
+/// this pass has returned.
+pub async fn request_id(request: Request, next: Next) -> Response {
+    let id = new_request_id();
+    let mut response = crate::config::logs::in_request(id.clone(), next.run(request)).await;
+    if let Ok(value) = HeaderValue::from_str(&id) {
+        response.headers_mut().insert(REQUEST_ID, value);
+    }
+    response
+}
+/// A fresh request id: 16 bytes from the system's random source, as hex.
+/// Should that source ever fail, a process counter keeps ids distinct (an id
+/// is a log key, not a secret).
+fn new_request_id() -> String {
+    use ring::rand::SecureRandom as _;
+    static FALLBACK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut bytes = [0u8; 16];
+    if ring::rand::SystemRandom::new().fill(&mut bytes).is_err() {
+        let count = FALLBACK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        bytes[8..].copy_from_slice(&count.to_be_bytes());
+    }
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+/// A well-formed request id, as this service generates them.
+pub fn is_request_id(value: &str) -> bool {
+    value.len() == 32
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// The value `fixed_request_id` puts in place of an answer's request id.
+pub const FIXED_REQUEST_ID: &str = "<request-id>";
+/// Test support for the uniform-refusal checks (APP-219): an answer's headers,
+/// in their own order, with its request id checked and replaced by
+/// `FIXED_REQUEST_ID`, so whole header sets compare across answers. The id is
+/// fresh on every answer, like `Date`, and says nothing about the case that
+/// was answered; any other difference of name, value, count or order still
+/// shows, and so does an answer that lost its id.
+///
+/// Panics unless the headers carry exactly one `x-request-id` and it is
+/// well-formed (`is_request_id`). Takes any header iterator (`&HeaderMap`, or
+/// one filtered of `Date`); the map is rebuilt, never edited in place, because
+/// `HeaderMap::remove` moves the last header and the order is on the wire.
+#[track_caller]
+pub fn fixed_request_id<'a>(
+    headers: impl IntoIterator<Item = (&'a header::HeaderName, &'a HeaderValue)>,
+) -> HeaderMap {
+    let mut fixed = HeaderMap::new();
+    let mut ids = 0;
+    for (name, value) in headers {
+        if name == REQUEST_ID {
+            assert!(
+                value.to_str().is_ok_and(is_request_id),
+                "a malformed request id: {value:?}"
+            );
+            ids += 1;
+            fixed.append(name.clone(), HeaderValue::from_static(FIXED_REQUEST_ID));
+        } else {
+            fixed.append(name.clone(), value.clone());
+        }
+    }
+    assert_eq!(ids, 1, "exactly one request id on every answer: {fixed:?}");
+    fixed
 }
 
 /// A path extractor whose every rejection is the uniform 404 (APP-076 G7):
@@ -270,13 +375,14 @@ pub async fn deadline(request: Request, next: Next) -> Response {
 /// as `/w/{app}/{work}`), never the raw path, which can carry an identifier
 /// or a capability; a request no route matched logs `unmatched`. Logging
 /// only: the answer, its headers included, is passed on untouched (the
-/// uniform 404 compares headers, `errors.rs`).
+/// uniform 404 compares headers, `errors.rs`). A 503 that carries
+/// [`NotReady`] is a readiness state, not a fault, and is not logged here.
 pub async fn server_errors(request: Request, next: Next) -> Response {
     let route = request.extensions().get::<MatchedPath>().cloned();
     let method = request.method().clone();
     let response = next.run(request).await;
     let status = response.status();
-    if status.is_server_error() {
+    if status.is_server_error() && response.extensions().get::<NotReady>().is_none() {
         tracing::error!(
             event = "http.server_error",
             status = status.as_u16(),
@@ -286,6 +392,22 @@ pub async fn server_errors(request: Request, next: Next) -> Response {
         );
     }
     response
+}
+/// APP-233: marks `/health/ready`'s 503, which says the service is not ready
+/// (a credential refresh being re-checked, or credentials that fail), so
+/// [`server_errors`] leaves it out of `http.server_error`. Readiness logs its
+/// own changes as `readiness.changed`.
+#[derive(Clone, Copy, Debug)]
+pub struct NotReady;
+/// `/health/ready`'s answer: 200, or 503 marked [`NotReady`].
+pub fn readiness(ready: bool) -> Response {
+    if ready {
+        StatusCode::OK.into_response()
+    } else {
+        let mut response = StatusCode::SERVICE_UNAVAILABLE.into_response();
+        response.extensions_mut().insert(NotReady);
+        response
+    }
 }
 /// The `route` of a server error no route matched.
 pub const UNMATCHED: &str = "unmatched";
@@ -316,6 +438,36 @@ pub async fn bounded(body: Body, limit: usize) -> Option<axum::body::Bytes> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ADR-007 D7.9 (APP-086): the one busy answer of a session route. 409
+    /// `busy`, the same seconds in the body and in `Retry-After`, the
+    /// security headers of every refusal, and a body the contract's
+    /// `problem` definition accepts.
+    #[tokio::test]
+    async fn busy_is_409_with_retry_after_in_the_header_and_the_body() {
+        let response = busy();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(response.headers()[header::RETRY_AFTER], "2");
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/problem+json"
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+            "nosniff"
+        );
+        assert!(response.headers().get(header::SET_COOKIE).is_none());
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        assert_eq!(
+            bytes.as_ref(),
+            b"{\"code\":\"busy\",\"retry_after_seconds\":2,\"status\":409}"
+        );
+        let value = crate::admission::decode(&bytes).unwrap();
+        crate::admission::validate::admit_problem(&value).expect("contract problem");
+    }
 
     /// APP-219: a 5xx is logged as `http.server_error` with the route
     /// template, never the raw path (a marker in the path appears in no
@@ -400,6 +552,193 @@ mod tests {
         assert_eq!(bare.headers(), logged.headers());
     }
 
+    /// APP-233: `/health/ready`'s 503 is a readiness state, not a server
+    /// fault: it logs no `http.server_error`, while any other 503 on the same
+    /// router still does, and the answer is the plain 503 it was.
+    #[tokio::test]
+    async fn the_readiness_503_is_not_a_server_error() {
+        use axum::routing::get;
+        use tower::ServiceExt;
+        let lines = crate::config::logs::testing::Lines::default();
+        let _logs = tracing::subscriber::set_default(lines.subscriber());
+        let app = uniform(
+            Router::new()
+                .route("/health/ready", get(|| async { readiness(false) }))
+                .route("/v1/down", get(|| async { unavailable() })),
+        );
+        let request = |path: &str| Request::builder().uri(path).body(Body::empty()).unwrap();
+        let ready = app.clone().oneshot(request("/health/ready")).await.unwrap();
+        assert_eq!(ready.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(to_bytes(ready.into_body(), 64).await.unwrap().is_empty());
+        let down = app.clone().oneshot(request("/v1/down")).await.unwrap();
+        assert_eq!(down.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let routes: Vec<_> = lines
+            .events("http.server_error")
+            .iter()
+            .map(|e| e["route"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(routes, ["/v1/down"], "{}", lines.text());
+        assert_eq!(readiness(true).status(), StatusCode::OK);
+        assert!(readiness(true).extensions().get::<NotReady>().is_none());
+    }
+
+    /// The shared rule of the uniform-refusal checks: two answers that differ
+    /// only in their request ids compare equal, in order; a different header
+    /// value, an extra header, a missing, malformed or doubled id does not
+    /// pass.
+    #[test]
+    fn fixed_request_id_hides_only_a_single_well_formed_id() {
+        let answer = |id: &[&'static str], cache: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+            for id in id {
+                headers.append(REQUEST_ID, HeaderValue::from_static(id));
+            }
+            headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static("0"));
+            headers
+        };
+        const A: &str = "0123456789abcdef0123456789abcdef";
+        const B: &str = "fedcba9876543210fedcba9876543210";
+        let fixed = fixed_request_id(&answer(&[A], "no-store"));
+        assert_eq!(fixed, fixed_request_id(&answer(&[B], "no-store")));
+        assert_eq!(
+            fixed.iter().collect::<Vec<_>>(),
+            [
+                (
+                    &header::CACHE_CONTROL,
+                    &HeaderValue::from_static("no-store")
+                ),
+                (&REQUEST_ID, &HeaderValue::from_static(FIXED_REQUEST_ID)),
+                (&header::CONTENT_LENGTH, &HeaderValue::from_static("0")),
+            ],
+            "every header kept, in order, the id under its own name"
+        );
+        assert_ne!(fixed, fixed_request_id(&answer(&[B], "private")));
+        let mut extra = answer(&[B], "no-store");
+        extra.insert(header::ALLOW, HeaderValue::from_static("GET"));
+        assert_ne!(fixed, fixed_request_id(&extra));
+        for refused in [
+            answer(&[], "no-store"),
+            answer(&[A, B], "no-store"),
+            answer(&["0123456789ABCDEF0123456789ABCDEF"], "no-store"),
+            answer(&["0123456789abcdef"], "no-store"),
+            answer(&[FIXED_REQUEST_ID], "no-store"),
+        ] {
+            assert!(
+                std::panic::catch_unwind(|| fixed_request_id(&refused)).is_err(),
+                "{refused:?}"
+            );
+        }
+    }
+
+    /// APP-219 item 4: every answer (success, refusal, the uniform 404, a
+    /// handler 5xx, the long router's 503) carries a fresh, well-formed
+    /// `x-request-id`; the lines a request logs carry the same id, its
+    /// `http.server_error` included; a line outside any request carries none;
+    /// and a caller's own `x-request-id` (JSON-breaking text, oversized, a
+    /// well-formed id, duplicated) is ignored: never echoed, never logged.
+    #[tokio::test]
+    async fn every_answer_carries_a_fresh_request_id_and_its_lines_carry_it() {
+        use axum::routing::get;
+        use tower::ServiceExt;
+        let lines = crate::config::logs::testing::Lines::default();
+        let _logs = tracing::subscriber::set_default(lines.subscriber());
+        let app = uniform_with_many(
+            Router::new()
+                .route(
+                    "/v1/fine",
+                    get(|| async {
+                        tracing::info!(event = "auth.signin_refused", kind = "test");
+                        StatusCode::OK
+                    }),
+                )
+                .route("/v1/refuse", get(|| async { cross_site() }))
+                .route(
+                    "/v1/boom",
+                    get(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "boom").into_response() }),
+                ),
+            vec![(
+                "/v1/long",
+                Router::new().route("/v1/long", get(|| async { unavailable() })),
+            )],
+        );
+        let send = |path: &str, incoming: &[&str]| {
+            let mut request = Request::builder().uri(path);
+            for value in incoming {
+                request = request.header("x-request-id", *value);
+            }
+            let request = request.body(Body::empty()).unwrap();
+            let app = app.clone();
+            async move {
+                let answer = app.oneshot(request).await.unwrap();
+                let ids: Vec<String> = answer
+                    .headers()
+                    .get_all(REQUEST_ID)
+                    .iter()
+                    .map(|value| value.to_str().unwrap().to_owned())
+                    .collect();
+                assert_eq!(ids.len(), 1, "exactly one id: {ids:?}");
+                assert!(is_request_id(&ids[0]), "{ids:?}");
+                (answer.status(), ids[0].clone())
+            }
+        };
+        tracing::info!(event = "outside.request");
+        let mut seen = std::collections::HashSet::new();
+        let mut ids = std::collections::HashMap::new();
+        for (path, status) in [
+            ("/v1/fine", 200),
+            ("/v1/refuse", 403),
+            ("/nowhere", 404),
+            ("/v1/boom", 500),
+            ("/v1/long", 503),
+        ] {
+            let (answered, id) = send(path, &[]).await;
+            assert_eq!(answered.as_u16(), status, "{path}");
+            assert!(seen.insert(id.clone()), "a fresh id per request");
+            ids.insert(path, id);
+        }
+        const FORGED: &str = "0123456789abcdef0123456789abcdef";
+        const BREAKING: &str = "zq7\",\"level\":\"INFO\",\"event\":\"forged";
+        let oversized = "zq7".repeat(3000);
+        let mut hostile = Vec::new();
+        for incoming in [
+            vec![BREAKING],
+            vec![oversized.as_str()],
+            vec![FORGED],
+            vec![FORGED, BREAKING],
+        ] {
+            let (answered, id) = send("/v1/boom", &incoming).await;
+            assert_eq!(answered, StatusCode::INTERNAL_SERVER_ERROR);
+            assert!(!incoming.contains(&id.as_str()), "never echoed");
+            assert!(seen.insert(id.clone()), "a fresh id per request");
+            hostile.push(id);
+        }
+        let text = lines.text();
+        assert!(!text.contains("zq7") && !text.contains(FORGED), "{text}");
+        let outside = lines.events("outside.request");
+        assert_eq!(outside.len(), 1);
+        assert!(outside[0].get("request_id").is_none(), "{text}");
+        let refused = lines.events("auth.signin_refused");
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0]["request_id"], ids["/v1/fine"].as_str());
+        let errors: Vec<(String, u64)> = lines
+            .events("http.server_error")
+            .iter()
+            .map(|e| {
+                (
+                    e["request_id"].as_str().unwrap().to_owned(),
+                    e["status"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        let mut expected = vec![
+            (ids["/v1/boom"].clone(), 500),
+            (ids["/v1/long"].clone(), 503),
+        ];
+        expected.extend(hostile.into_iter().map(|id| (id, 500)));
+        assert_eq!(errors, expected, "{text}");
+    }
+
     #[tokio::test]
     async fn refusals_are_problem_json_with_a_stable_code_and_no_store() {
         for (response, status, code) in [
@@ -448,8 +787,13 @@ mod tests {
             async move {
                 let response = app.oneshot(request).await.unwrap();
                 let status = response.status();
-                let mut headers = response.headers().clone();
-                headers.remove(header::DATE);
+                // APP-219: fresh per answer, like `Date`; checked, then fixed.
+                let headers = fixed_request_id(
+                    response
+                        .headers()
+                        .iter()
+                        .filter(|(name, _)| *name != header::DATE),
+                );
                 let body = to_bytes(response.into_body(), 1024).await.unwrap();
                 (status, headers, body)
             }

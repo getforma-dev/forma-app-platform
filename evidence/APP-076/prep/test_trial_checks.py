@@ -78,24 +78,34 @@ class Stub:
         self.server.server_close()
 
     # -- responses
-    def send(self, h, status, body, headers, cookies=()):
+    def send(self, h, status, body, headers, cookies=(), request_ids=None):
         h.send_response(status)
         for name, value in headers:
             h.send_header(name, value)
+        # APP-219: a fresh request id on every answer.
+        if "no_request_ids" in self.faults:
+            request_ids = []
+        for value in [secrets.token_hex(16)] if request_ids is None else request_ids:
+            h.send_header("X-Request-Id", value)
         for value in cookies:
             h.send_header("Set-Cookie", value)
         h.send_header("Content-Length", str(len(body)))
         h.end_headers()
         h.wfile.write(body)
 
-    def problem(self, h, status, code, extra_headers=(), cookies=()):
+    def problem(self, h, status, code, extra_headers=(), cookies=(), request_ids=None):
         body = json.dumps({"code": code, "status": status}, separators=(",", ":"), sort_keys=True).encode()
-        self.send(h, status, body, PROBLEM_HEADERS + list(extra_headers), cookies)
+        self.send(h, status, body, PROBLEM_HEADERS + list(extra_headers), cookies, request_ids)
 
     def not_found(self, h, path=""):
         extra = [("X-Debug", "1")] if "extra_header" in self.faults and path.startswith("/auth/pending") else []
         cookies = ["__Host-genui_trace=abc123; Path=/"] if "set_cookie_refusal" in self.faults and path == "/workspace" else []
-        self.problem(h, 404, "not_found", extra, cookies)
+        ids = None
+        if path == "/workspace":
+            ids = {"missing_request_id": [], "malformed_request_id": [secrets.token_hex(16).upper()],
+                   "doubled_request_id": [secrets.token_hex(16), secrets.token_hex(16)]}
+            ids = next((ids[fault] for fault in ids if fault in self.faults), None)
+        self.problem(h, 404, "not_found", extra, cookies, ids)
 
     def page(self, h, status, text, cookies=()):
         nonce = secrets.token_urlsafe(16)
@@ -296,6 +306,15 @@ class StubMatrixTests(unittest.TestCase):
     def test_a_differing_header_set_is_caught(self):
         report = self.assert_fails({"extra_header"}, "class:not_found")
         self.assertEqual(report["classes"]["not_found"]["distinct_header_sets"], 2)
+
+    def test_a_missing_malformed_or_doubled_request_id_is_caught(self):
+        # APP-219: the fresh id never splits the class (the faithful stub
+        # passes), but one row without exactly one well-formed id, or every
+        # row without one, fails it.
+        for fault in ("missing_request_id", "malformed_request_id", "doubled_request_id", "no_request_ids"):
+            with self.subTest(fault):
+                report = self.assert_fails({fault}, "class:not_found")
+                self.assertGreater(report["classes"]["not_found"]["rows_without_one_well_formed_request_id"], 0)
 
     def test_a_cookie_on_a_refusal_is_caught(self):
         self.assert_fails({"set_cookie_refusal"}, "anonymous.workspace")

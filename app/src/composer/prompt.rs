@@ -63,7 +63,9 @@ Output: exactly one JSON object and nothing else, no prose, no code fences:\n\
 {\"choice\": <a library app id or \"none\">, \"confidence\": \"high\" | \"medium\" | \"low\", \"reason\": <at most 120 characters>, \"title\": <at most 80 characters: a title for the app the member described>}\n\
 Rules: choose an app with confidence \"high\" only when its existing views and fields serve the request as they are. Use \"medium\" when the app is the right starting point but its title or framing should change. Use \"none\" with \"low\" when no library app fits or the request needs data fields no library app reads. Never invent an id.";
 
-/// The contract edition the generation prompt states (ADR-020 §11).
+/// The contract edition the generation prompt states (ADR-020 §11): the
+/// definition grammar it names. Edition impl-2026-12-02.1 (APP-236) adds only
+/// the `locked` problem code, so the grammar and this prompt are unchanged.
 pub const EDITION: &str = "impl-2026-11-14.2";
 
 /// APP-207 (ADR-020 §§4, 7, 10): the records views a participation app uses.
@@ -83,12 +85,12 @@ const PLAIN_WORDS: &str = "PLAIN WORDS TO MEMBERS. The member's words name their
 - \"each person answers, submits or checks in once per <thing> (a question, an assignment, a session, a day) and can change it\": a shared list of the things and an `own` list of entries with a reference field to the things' records input; one_per_creator: [that reference field]; the entry create writes it.\n\
 - \"until it closes\", \"while it is open\": the things carry state (enum open, closed); the entry create requires {via: <reference field>, field_id: state, comparison: eq, value: {type: enum, value: open}}; the owner closes (and may reopen) with a reviewer_only update writing state, transitions: [].\n\
 - \"closes after N seconds\" (or minutes), \"a timer\": the things also carry opened_at (timestamp); the reviewer_only create that posts a thing and the reopen update carry set_now: [opened_at]; the entry create also requires {via: <reference field>, field_id: opened_at, comparison: gte, value: {type: now, offset_seconds: -N, in seconds}}; add a countdown over the things with timestamp_field opened_at, offset_seconds N and closed_when {field_id: state, comparison: eq, value: {type: enum, value: closed}}.\n\
-- \"a leaderboard\", \"a scoreboard\", \"who got the most right\", \"on my screen\": an `own` list of expected entries (the same reference field and answer field as the entries) with a reviewer_only create, and a record_ranking over the entries with group_by: \"creator\" and measure {op: matches, key_input: <the expected input>, fields: [<reference field>, <answer field>]}. Each person's own page ranks only themselves; the owner and reviewers see everyone.\n\
+- \"a leaderboard\", \"a scoreboard\", \"who got the most right\", \"on my screen\": the list of entries being scored ALWAYS carries visibility: \"own\" and one_per_creator: [<reference field>], whether or not the member says \"once per\" (matches counts entries, so only one entry per person per thing keeps a score honest: filing again replaces the entry and never adds to the score); an `own` list of expected entries (the same reference field and answer field as the entries) with a reviewer_only create, and a record_ranking over the entries with group_by: \"creator\" and measure {op: matches, key_input: <the expected input>, fields: [<reference field>, <answer field>]}, whose fields include every one_per_creator field. Each person's own page ranks only themselves; the owner and reviewers see everyone.\n\
 - \"once per <thing>\" without closing or timer words: one_per_creator and no requires.\n\
 - \"only I\" (or reviewers) \"post\", \"close\", \"grade\", \"mark\": reviewer_only: true on that command; a grade or mark is a reviewer_only update writing its own field (never a key field), transitions: [].\n\
 - how many entries: record_summary {op: count}; entries per person: record_ranking with group_by: \"creator\" and {op: count}.\n\
 When two records inputs have the same fields, give each the id of its record_schema (input expected with record_schema expected) so their entries stay apart.\n\
-NEVER: {type: now} outside requires (not in a query filter, a transition's or initial rule's when, or a closed_when); one_per_creator on a list without visibility: \"own\"; a set_now field in writable_fields; a declared transition for the owner's post, close or reopen; offset_seconds: 0; group_by beside group_field, or any group_by but \"creator\"; a reference field to a `source` input; a matches key_input whose list lacks visibility: \"own\" (contributors would read the expected values).";
+NEVER: {type: now} outside requires (not in a query filter, a transition's or initial rule's when, or a closed_when); one_per_creator on a list without visibility: \"own\"; a set_now field in writable_fields; a declared transition for the owner's post, close or reopen; offset_seconds: 0; group_by beside group_field, or any group_by but \"creator\"; a reference field to a `source` input; a matches key_input whose list lacks visibility: \"own\" (contributors would read the expected values); a matches measure over a list without one_per_creator (a person could file the same right answer twice and score twice).";
 
 /// ADR-020 §9: `multi_enum` once APP-208 lands, and until then the refusal.
 const MULTI_ENUM_ON: &str = "CHOOSE ALL THAT APPLY: a field {type: multi_enum, values: [1..32 ids]} lets a member pick several values; its value is {type: multi_enum, values: [the chosen ids, in declaration order]}, and none chosen is {type: null} (make the field nullable unless a choice is required). Never use a multi_enum field in requires, closed_when, a query filter, a record filter, one_per_creator, a matches measure, a records_list order or a transition.";
@@ -960,6 +962,69 @@ mod tests {
         assert!(ids(&example)
             .iter()
             .all(|id| CLASSROOM.iter().all(|word| !id.contains(word))));
+    }
+
+    /// APP-204 Tier A review (MAJOR, the composer's half): `matches` counts
+    /// matching entries, so a leaderboard is honest only over a list that
+    /// keeps one entry per person per thing. The leaderboard pattern says so
+    /// without waiting for the member's "once per", the NEVER line names the
+    /// unkeyed shape, and the worked example scores a keyed list whose key
+    /// field is among the measure's fields.
+    #[test]
+    fn the_leaderboard_pattern_always_emits_one_per_creator() {
+        let system = generation_system();
+        let pattern = system
+            .lines()
+            .find(|line| line.starts_with("- \"a leaderboard\""))
+            .expect("the leaderboard pattern");
+        for part in [
+            "the list of entries being scored ALWAYS carries visibility: \"own\" and one_per_creator: [<reference field>]",
+            "whether or not the member says \"once per\"",
+            "filing again replaces the entry and never adds to the score",
+            "measure {op: matches, key_input: <the expected input>, fields: [<reference field>, <answer field>]}",
+            "whose fields include every one_per_creator field",
+        ] {
+            assert!(pattern.contains(part), "{part}");
+        }
+        // The rule comes before the views it protects.
+        assert!(
+            pattern
+                .find("one_per_creator: [<reference field>]")
+                .unwrap()
+                < pattern.find("record_ranking").unwrap()
+        );
+        let never = system
+            .lines()
+            .find(|line| line.starts_with("NEVER: "))
+            .expect("the never line");
+        assert!(never.contains("a matches measure over a list without one_per_creator"));
+        // The worked example: every matches view reads a keyed own list, and
+        // the key is among the measure's fields.
+        let content = participation_example();
+        let mut scored = 0;
+        for view in content["views"].as_array().unwrap() {
+            let Some(records) = view.get("records") else {
+                continue;
+            };
+            if records["measure"]["op"] != "matches" {
+                continue;
+            }
+            scored += 1;
+            let schema = content["record_schemas"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|schema| schema["id"] == records["schema_id"])
+                .expect("the scored schema");
+            assert_eq!(schema["visibility"], "own");
+            let keys = schema["one_per_creator"]
+                .as_array()
+                .expect("the scored list is keyed");
+            assert!(!keys.is_empty());
+            let fields = records["measure"]["fields"].as_array().unwrap();
+            assert!(keys.iter().all(|key| fields.contains(key)));
+        }
+        assert!(scored >= 1);
     }
 
     /// APP-207 acceptance 1: the grammar lines, the plain-words mapping and

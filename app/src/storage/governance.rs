@@ -451,6 +451,20 @@ impl Workspace {
 
     /// Test executable only: whether the organization's whole agent access
     /// chain verifies (sequence, link and hash of every row).
+    ///
+    /// A row the member erasure scrubbed (migration 0026: `scrubbed_at` set,
+    /// no `resource_label`; ADR-008 amendment 2026-12-02) keeps the
+    /// `previous_hash` and `hash` it was written with but no longer the
+    /// title its hash covered, so it is checked for its sequence, its link
+    /// to the row before it and its scrubbed shape, and its stored hash is
+    /// carried forward as the next row's link. It is never recomputed. The
+    /// scrubbed shape is the table's own CHECK: no title. The erased
+    /// member's own rows also carry the label `erased`; another member's
+    /// row over what the erasure deleted keeps that member's token label
+    /// (recheck 2 of PR #163), so the label is not part of the shape here:
+    /// the erasure's own proof and the campaign pin it row by row. Every
+    /// other row recomputes exactly as it always did; the application role
+    /// can read `scrubbed_at` and cannot write it.
     #[cfg(test)]
     pub(crate) async fn agent_access_chain_verifies(
         &self,
@@ -459,7 +473,7 @@ impl Workspace {
         let cap = Instant::now() + GOVERNANCE_DEADLINE;
         let transaction = Transaction::begin_until(&self.inner, request, cap).await?;
         let result = async {
-            let rows = transaction.query(&format!("SELECT l.entry_id::text,l.chain_sequence::bigint,l.token_id::text,l.principal_id::text,l.agent_label,l.tool,array(SELECT a::text FROM unnest(l.touched_apps) a),array(SELECT a::text FROM unnest(l.touched_works) a),array(SELECT a::text FROM unnest(l.touched_records) a),array(SELECT a::text FROM unnest(l.touched_folders) a),array(SELECT a::text FROM unnest(l.touched_files) a),l.reason,l.space,l.resource_label,l.duration_ms,to_char(l.occurred_at AT TIME ZONE 'UTC',{UTC}),l.previous_hash,l.hash,l.outcome FROM genui.agent_access_log l WHERE l.organization_id=$1::text::uuid ORDER BY l.chain_sequence"), &[&request.organization]).await?;
+            let rows = transaction.query(&format!("SELECT l.entry_id::text,l.chain_sequence::bigint,l.token_id::text,l.principal_id::text,l.agent_label,l.tool,array(SELECT a::text FROM unnest(l.touched_apps) a),array(SELECT a::text FROM unnest(l.touched_works) a),array(SELECT a::text FROM unnest(l.touched_records) a),array(SELECT a::text FROM unnest(l.touched_folders) a),array(SELECT a::text FROM unnest(l.touched_files) a),l.reason,l.space,l.resource_label,l.duration_ms,to_char(l.occurred_at AT TIME ZONE 'UTC',{UTC}),l.previous_hash,l.hash,l.outcome,l.scrubbed_at IS NOT NULL FROM genui.agent_access_log l WHERE l.organization_id=$1::text::uuid ORDER BY l.chain_sequence"), &[&request.organization]).await?;
             let mut previous = GENESIS.to_owned();
             let mut expected = 1_i64;
             for row in &rows {
@@ -491,9 +505,15 @@ impl Workspace {
                 let stored_previous = text(row, 16)?;
                 let hash = text(row, 17)?;
                 let consistent_outcome = (outcome == "refused") == entry.refused.is_some();
+                let scrubbed: bool = row.try_get(19).map_err(|_| Error::Unavailable)?;
+                let content_holds = if scrubbed {
+                    entry.resource_label.is_none()
+                } else {
+                    access_hash(&previous, &body)? == hash
+                };
                 if sequence != expected
                     || stored_previous != previous
-                    || access_hash(&previous, &body)? != hash
+                    || !content_holds
                     || !consistent_outcome
                 {
                     return Ok((false, sequence));

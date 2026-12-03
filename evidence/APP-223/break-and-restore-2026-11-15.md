@@ -11,7 +11,7 @@ Branch `feat/app-223-site-footer`, built on `origin/main` `b1c7fcd6`, rebased on
 | `6056c14a` | The canvas's Feedback, Beta terms and About under one Help menu (found by the canvas measurement below) |
 | `44d63939` | The coordinator's scope addition: Contact mails support@, a Security link, the privacy@ sentence on `/notice`, and `/.well-known/security.txt` |
 
-The decisions are the coordinator's brief for [APP-223](../../Tickets/0-backlog/APP-223.md) and its scope addition the same day.
+The decisions are the coordinator's brief for [APP-223](../../Tickets/4-done/APP-223.md) and its scope addition the same day.
 
 ## The invariant and how it is held
 
@@ -96,7 +96,7 @@ Local macOS, toolchains from `just setup` in the worktree `forma-footer`, Docker
 
 ## APP-224: the canvas top bar
 
-The coordinator's follow-up the same day ([APP-224](../../Tickets/0-backlog/APP-224.md)), on this branch after the Help menu: fit the bar at every desktop and tablet width. CSS and markup only, in `canvas/app.tsx` and `canvas.css`, in commit `658b615a`.
+The coordinator's follow-up the same day ([APP-224](../../Tickets/4-done/APP-224.md)), on this branch after the Help menu: fit the bar at every desktop and tablet width. CSS and markup only, in `canvas/app.tsx` and `canvas.css`, in commit `658b615a`.
 
 ### Measured
 

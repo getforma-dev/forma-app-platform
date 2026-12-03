@@ -51,6 +51,8 @@ pub(crate) async fn home_organization(
     {
         Lookup::Live(member) => Ok(Some(member.organization().to_owned())),
         Lookup::Absent | Lookup::Ended(_) => Ok(None),
+        // Uncertain, as before APP-086: never a fall back to another tenant.
+        Lookup::Busy => Err(storage::Error::Denied),
     }
 }
 fn start_binding(headers: &HeaderMap, key: &str) -> Option<String> {

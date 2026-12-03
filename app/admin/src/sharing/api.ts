@@ -22,6 +22,8 @@ export function sharesPath(app: string, work: string): string {
   if (!isUuid(app) || !isUuid(work)) throw new Error('This app is not available for sharing.');
   return `/v1/work/${app}/${work}/shares`;
 }
+/** A sharing request that met `busy`: nothing changed, and a retry is safe. It names nobody. */
+export const SHARING_BUSY = 'Sharing is busy right now. Nothing was changed. Try again in a moment.';
 export class ShareError extends Error {
   constructor(message: string, readonly uncertain = false) { super(message); }
 }
@@ -34,6 +36,11 @@ export async function sharingRequest(path: string, method = 'GET', body?: unknow
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   } catch { throw new ShareError('The result could not be confirmed. Retry the same request when you are connected.', method !== 'GET'); }
   if (!response.ok) {
+    // The problem's code before its status: a 409 `busy` is a session that
+    // had to wait (nothing was changed), not a change from another window.
+    let code = '';
+    try { code = String((await response.json() as { code?: unknown } | null)?.code ?? ''); } catch { code = ''; }
+    if (code === 'busy') throw new ShareError(SHARING_BUSY);
     if (response.status === 409) throw new ShareError('Sharing changed in another window. Refresh the list and try again.');
     if (response.status === 404) throw new ShareError('This share is not available, or you cannot change it.');
     if (response.status === 400 || response.status === 422) throw new ShareError('Check the email address and expiry, then try again.');
@@ -169,7 +176,7 @@ export function teamRefusal(status: number, code: string): string {
   if (code === 'organization_share_unavailable') return UNAVAILABLE_FOR_EVERYONE;
   // A sharing change that met another at the same moment (busy): nothing
   // changed, and a retry is safe. It names nobody.
-  if (code === 'busy') return 'Sharing is busy right now. Nothing was changed. Try again in a moment.';
+  if (code === 'busy') return SHARING_BUSY;
   if (status === 404) return 'That share was refused. Refresh the list and try again.';
   if (status === 400) return 'That request was not understood. Refresh the list and try again.';
   if (status === 403) return 'This page could not confirm the request. Reload the page and try again.';

@@ -9,7 +9,7 @@ Branch `feat/app-217-error-pages`, built on `origin/main` `36f6acac` and rebased
 | `943b81df` | The surge-ring tweak | `a49eb07b` |
 | `a980ae24` | The image allowlists | — |
 
-The breaks and the first full check ran on the pre-rebase ids named below. The decisions are the coordinator's brief for [APP-217](../../Tickets/0-backlog/APP-217.md).
+The breaks and the first full check ran on the pre-rebase ids named below. The decisions are the coordinator's brief for [APP-217](../../Tickets/4-done/APP-217.md).
 
 ## Security invariant and how it is held
 
