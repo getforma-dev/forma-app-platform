@@ -19,7 +19,13 @@
 //! and the phase. A beacon says "I reached this phase" and nothing else: never
 //! SQL, a credential, a permission or a result. An actor reads its peer's
 //! beacons in `pg_locks`, and the operator's observer proves contention with
-//! `pg_blocking_pids` and `pg_locks`. A sleep or a process start is never the
+//! `pg_blocking_pids` and `pg_locks`. A lock wait alone does not name the
+//! fence: the command's claim row has foreign keys to the member and the work,
+//! and their `FOR KEY SHARE` check already blocks a writer's `FOR UPDATE`. So
+//! application first, before the writer asks for anything, the observer
+//! probes each fenced row with `FOR NO KEY UPDATE NOWAIT`, which a fence's
+//! `FOR SHARE` refuses and a foreign-key check does not, and the case stops
+//! unless every fence is held. A sleep or a process start is never the
 //! barrier: both actors are armed and idle before a timed transaction begins,
 //! and every step waits for an observed beacon or an observed lock wait
 //! inside a short deadline. The three-second application transaction is never
@@ -64,7 +70,7 @@ use std::{
     time::{Duration, Instant as WallInstant},
 };
 use tokio::{task::JoinHandle, time::timeout};
-use tokio_postgres::{config::SslMode, Client};
+use tokio_postgres::{config::SslMode, error::SqlState, Client};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 const RESULT: &str = "APP080_ACTOR_RESULT ";
@@ -97,9 +103,23 @@ enum Abort {
     ConflictingOwner,
     ConnectionLost,
     UnexpectedResult,
+    /// Application first: a row the command must fence was not locked
+    /// `FOR SHARE` or stronger while the application said it was paused.
+    FenceNotHeld,
     Refused,
 }
 impl Abort {
+    const CODES: [&'static str; 9] = [
+        "timeout",
+        "beacon_lost",
+        "unexpected_owner",
+        "unexpected_phase",
+        "conflicting_owner",
+        "connection_lost",
+        "unexpected_result",
+        "fence_not_held",
+        "refused",
+    ];
     fn code(self) -> &'static str {
         match self {
             Self::Timeout => "timeout",
@@ -109,6 +129,7 @@ impl Abort {
             Self::ConflictingOwner => "conflicting_owner",
             Self::ConnectionLost => "connection_lost",
             Self::UnexpectedResult => "unexpected_result",
+            Self::FenceNotHeld => "fence_not_held",
             Self::Refused => "refused",
         }
     }
@@ -204,6 +225,30 @@ impl Case {
             Writer::Revocation => "memberships",
             Writer::Suspension => "organizations",
             Writer::WorkVersion => "saved_work",
+        }
+    }
+    /// The row-lock strength the case's waiter asks for, and the statement
+    /// that asks. Application first the waiter is the writer. Writer first
+    /// it is the record command, which inserts its claim before its fences:
+    /// the claim's foreign keys check the member and the work `FOR KEY
+    /// SHARE`, so there the wait is that check, not a fence, and the refusal
+    /// is the fence's re-read after the wait. Nothing references the
+    /// organization from the claim, so a suspension is met by the fence.
+    fn waits(self) -> (&'static str, &'static str) {
+        match (self.order, self.writer) {
+            (Order::ApplicationFirst, _) => ("for_update", "the writer's FOR UPDATE of the row"),
+            (Order::WriterFirst, Writer::Revocation) => (
+                "for_key_share",
+                "the command's claim insert: its foreign-key check of the member row, before the fences",
+            ),
+            (Order::WriterFirst, Writer::Suspension) => (
+                "for_share",
+                "the command's member fence: its FOR SHARE of the organization row",
+            ),
+            (Order::WriterFirst, Writer::WorkVersion) => (
+                "for_key_share",
+                "the command's claim insert: its foreign-key check of the work row, before the fences",
+            ),
         }
     }
     /// The fixed order in which `actor` raises its beacons in this case.
@@ -551,18 +596,26 @@ enum Fault {
     StallAfterEntered,
     /// The operator stops with its locks held until the parent ends it.
     StallAfterObserved,
+    /// The planted fault a lock wait alone cannot see: the application pauses
+    /// after its claim and before its fences, and still raises `Entered`.
+    PauseBeforeFences,
 }
 impl Fault {
     fn name(self) -> &'static str {
         match self {
             Self::StallAfterEntered => "stall_after_entered",
             Self::StallAfterObserved => "stall_after_observed",
+            Self::PauseBeforeFences => "pause_before_fences",
         }
     }
     fn parse(name: &str) -> Option<Self> {
-        [Self::StallAfterEntered, Self::StallAfterObserved]
-            .into_iter()
-            .find(|fault| fault.name() == name)
+        [
+            Self::StallAfterEntered,
+            Self::StallAfterObserved,
+            Self::PauseBeforeFences,
+        ]
+        .into_iter()
+        .find(|fault| fault.name() == name)
     }
 }
 
@@ -790,16 +843,24 @@ async fn application_case(
         "both actors were running, armed and idle before the timed transaction began",
         json!({"armed_wait_ms": arming.elapsed().as_millis() as u64,
                "coordination_role": Actor::Application.role(),
-               "application_transports": connections, "by_role": by_role, "transport_cap": 8}),
+               "application_transports": connections, "by_role": by_role,
+               "transport_cap": pool::TRANSPORTS}),
     );
     let main = manifest.command(0, 0, version);
     match case.order {
         Order::ApplicationFirst => {
-            hooks.arm("record_lock");
+            // Paused after both fences: organization and member FOR SHARE,
+            // the work FOR SHARE, the record FOR UPDATE. The planted fault
+            // pauses after the claim instead, before any fence: the claim's
+            // foreign keys then hold FOR KEY SHARE on the member and the
+            // work, and nothing holds the organization.
+            hooks.arm(if manifest.fault == Some(Fault::PauseBeforeFences) {
+                "outcome"
+            } else {
+                "record_lock"
+            });
             let started = WallInstant::now();
             let mut running = spawn_command(stores, epoch, &main);
-            // Paused after both fences: organization and member FOR SHARE,
-            // the work FOR SHARE, the record FOR UPDATE.
             let step = async {
                 timeout(STEP, hooks.reached.notified())
                     .await
@@ -837,7 +898,7 @@ async fn application_case(
             }
             beacons.raise(Phase::Finished).await?;
             evidence.check(
-                "application first: the command stayed paused under its held fences until the operator's observer reported the writer blocked, then committed inside its own transaction deadline",
+                "application first: the command stayed paused under its held fences until the operator's observer reported the fences held and the writer blocked, then committed inside its own transaction deadline",
                 json!({"result": "committed", "record_version": 1, "work_version": version,
                        "held_under_fence_ms": held.as_millis() as u64,
                        "transaction_ms": transaction.as_millis() as u64,
@@ -870,7 +931,7 @@ async fn application_case(
             let after = refused(outcome, case, version)?;
             beacons.raise(Phase::Finished).await?;
             evidence.check(
-                "writer first: the command waited on the writer's lock, the writer committed during the wait, and the command was refused on current state",
+                "writer first: the command waited behind the writer's row lock, the writer committed during the wait, and the command's re-read after the wait refused it on current state (the operator's check names the statement that waited)",
                 json!({"result": after, "transaction_ms": waited.as_millis() as u64,
                        "transaction_deadline_ms": pool::TRANSACTION.as_millis() as u64}),
             );
@@ -969,6 +1030,8 @@ struct Channel {
     client: Arc<Client>,
     driver: JoinHandle<()>,
     pid: i32,
+    /// As `pg_stat_ssl` reports this very backend.
+    tls: bool,
 }
 impl Drop for Channel {
     fn drop(&mut self) {
@@ -1037,6 +1100,7 @@ async fn channel(ca: &Path, port: u16) -> Step<Channel> {
         client: Arc::new(client),
         driver,
         pid: row.get(4),
+        tls: identity.3,
     })
 }
 
@@ -1158,6 +1222,188 @@ async fn facts(observer: &Client, work: &str) -> Step<Facts> {
     read.map_err(lost)
 }
 
+/// A row the record command fences, in the operator channel's lock order.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Fenced {
+    Organization,
+    Member,
+    Work,
+}
+impl Fenced {
+    const ALL: [Fenced; 3] = [Fenced::Organization, Fenced::Member, Fenced::Work];
+    fn table(self) -> &'static str {
+        match self {
+            Self::Organization => "organizations",
+            Self::Member => "memberships",
+            Self::Work => "saved_work",
+        }
+    }
+    /// The one row, without a locking clause.
+    fn row(self) -> &'static str {
+        match self {
+            Self::Organization => "SELECT 1 FROM genui.organizations WHERE organization_id=$1::text::uuid",
+            Self::Member => "SELECT 1 FROM genui.memberships WHERE organization_id=$1::text::uuid AND principal_id=$2::text::uuid",
+            Self::Work => "SELECT 1 FROM genui.saved_work WHERE organization_id=$1::text::uuid AND app_id=$2::text::uuid AND work_id=$3::text::uuid",
+        }
+    }
+}
+
+/// What one `NOWAIT` row-lock request met.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Probe {
+    Taken,
+    Refused,
+}
+impl Probe {
+    /// One locked row, or SQLSTATE 55P03 (`lock_not_available`). Anything
+    /// else is no answer.
+    fn read(met: std::result::Result<usize, Option<&str>>) -> Option<Self> {
+        match met {
+            Ok(1) => Some(Self::Taken),
+            Err(Some("55P03")) => Some(Self::Refused),
+            _ => None,
+        }
+    }
+    fn name(self) -> &'static str {
+        match self {
+            Self::Taken => "taken",
+            Self::Refused => "refused_55P03",
+        }
+    }
+}
+
+/// What another transaction holds on one row, read from two probes.
+/// `FOR NO KEY UPDATE` conflicts with `FOR SHARE` and stronger and not with
+/// `FOR KEY SHARE`; `FOR UPDATE` conflicts with every row lock. A fence is
+/// `FOR SHARE`; a foreign-key check is `FOR KEY SHARE`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RowLock {
+    Share,
+    KeyShare,
+    Free,
+}
+impl RowLock {
+    fn read(no_key_update: Probe, update: Probe) -> Option<Self> {
+        match (no_key_update, update) {
+            (Probe::Refused, Probe::Refused) => Some(Self::Share),
+            (Probe::Taken, Probe::Refused) => Some(Self::KeyShare),
+            (Probe::Taken, Probe::Taken) => Some(Self::Free),
+            // No row lock refuses the weaker request and grants the stronger.
+            (Probe::Refused, Probe::Taken) => None,
+        }
+    }
+    fn name(self) -> &'static str {
+        match self {
+            Self::Share => "for_share_or_stronger",
+            Self::KeyShare => "for_key_share_only",
+            Self::Free => "none",
+        }
+    }
+}
+
+const FENCES: &str = "application first, before the writer's mutation: what the observer's NOWAIT probes met on the three rows the command fences";
+
+/// The fences themselves, read while the application's `Entered` beacon is
+/// held and before the writer asks for anything. A row lock needs a
+/// transaction id, so `others` (every other session of this database that
+/// holds one) names who can hold them.
+#[derive(Clone, Debug)]
+struct Fences {
+    rows: Vec<(Fenced, Probe, Probe)>,
+    others: Vec<(i32, String)>,
+    /// How long the probes kept the application paused.
+    took: Duration,
+}
+impl Fences {
+    /// The one data-role transaction that can hold the row locks.
+    fn holder(&self) -> Option<i32> {
+        match self.others.as_slice() {
+            [(backend, role)] if role == "genui_data" => Some(*backend),
+            _ => None,
+        }
+    }
+    /// Every fenced row is locked `FOR SHARE` or stronger, by that one
+    /// transaction.
+    fn held(&self) -> bool {
+        self.holder().is_some()
+            && Fenced::ALL.iter().all(|fenced| {
+                self.rows
+                    .iter()
+                    .filter(|(row, _, _)| row == fenced)
+                    .map(|(_, no_key_update, update)| RowLock::read(*no_key_update, *update))
+                    .eq([Some(RowLock::Share)])
+            })
+    }
+    /// Without a backend identity.
+    fn json(&self) -> Value {
+        let rows: Vec<Value> = self
+            .rows
+            .iter()
+            .map(|(row, no_key_update, update)| {
+                json!({"row": format!("genui.{}", row.table()),
+                       "for_no_key_update_nowait": no_key_update.name(),
+                       "for_update_nowait": update.name(),
+                       "another_transaction_holds":
+                           RowLock::read(*no_key_update, *update).map(RowLock::name)})
+            })
+            .collect();
+        let roles: Vec<&str> = self.others.iter().map(|(_, role)| role.as_str()).collect();
+        json!({"rows": rows,
+               "roles_of_the_other_sessions_holding_a_transaction_id": roles,
+               "probes_ms": self.took.as_millis() as u64,
+               "every_fence_held": self.held()})
+    }
+}
+/// One probe in its own transaction of the operator channel, rolled back at
+/// once: a lock it takes is gone before the next statement.
+async fn probe(client: &Client, row: Fenced, work: &str, strength: &str) -> Step<Probe> {
+    let sql = format!("{} FOR {strength} NOWAIT", row.row());
+    let met = match begin(client, false).await {
+        Err(error) => Err(lost(error)),
+        Ok(()) => {
+            let met = match row {
+                Fenced::Organization => client.query(&sql, &[&ORG]).await,
+                Fenced::Member => client.query(&sql, &[&ORG, &REVIEWER]).await,
+                Fenced::Work => client.query(&sql, &[&ORG, &SPEND_APP, &work]).await,
+            };
+            Probe::read(match &met {
+                Ok(rows) => Ok(rows.len()),
+                Err(error) => Err(error.code().map(SqlState::code)),
+            })
+            .ok_or_else(|| {
+                let met = met.as_ref().map(Vec::len).map_err(ToString::to_string);
+                unexpected(("a fence probe gave no answer", row, met))
+            })
+        }
+    };
+    if !rollback(client).await {
+        return Err(Abort::ConnectionLost);
+    }
+    met
+}
+const OTHERS: &str = "SELECT l.pid, a.usename::text FROM pg_locks l     JOIN pg_stat_activity a ON a.pid = l.pid     WHERE l.locktype = 'transactionid' AND l.granted AND a.usename IS NOT NULL     AND a.datname = current_database() AND l.pid <> ALL($1) ORDER BY l.pid";
+async fn fences(observer: &Client, own: &[i32], work: &str) -> Step<Fences> {
+    let started = WallInstant::now();
+    let mut rows = Vec::new();
+    for row in Fenced::ALL {
+        let no_key_update = probe(observer, row, work, "NO KEY UPDATE").await?;
+        let update = probe(observer, row, work, "UPDATE").await?;
+        rows.push((row, no_key_update, update));
+    }
+    let others = observer
+        .query(OTHERS, &[&own])
+        .await
+        .map_err(lost)?
+        .iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    Ok(Fences {
+        rows,
+        others,
+        took: started.elapsed(),
+    })
+}
+
 /// The one backend of this database waiting on a heavyweight lock, as
 /// `genui_migration` may see it: `pg_locks` and `pg_blocking_pids` only. Every
 /// blocker must hold a granted lock on the very object waited for.
@@ -1172,6 +1418,9 @@ struct Wait {
     blocker_roles: Vec<String>,
     blocker_writes: Vec<String>,
     wait_event_visible: bool,
+    /// The modes of the waiter's granted tuple locks: the row-lock strength
+    /// it asked for.
+    modes: Vec<String>,
 }
 const WAITS: &str = "SELECT w.pid, COALESCE(a.usename::text,''), w.locktype, \
     COALESCE((SELECT array_agg(DISTINCT t.relation::regclass::text ORDER BY t.relation::regclass::text) \
@@ -1194,7 +1443,9 @@ const WAITS: &str = "SELECT w.pid, COALESCE(a.usename::text,''), w.locktype, \
       FROM pg_locks h JOIN pg_class c ON c.oid = h.relation \
       WHERE h.granted AND h.pid = ANY(pg_blocking_pids(w.pid)) \
       AND h.mode = 'RowExclusiveLock' AND c.relkind = 'r'), '{}'), \
-    a.wait_event_type IS NOT NULL \
+    a.wait_event_type IS NOT NULL, \
+    COALESCE((SELECT array_agg(DISTINCT t.mode ORDER BY t.mode) \
+      FROM pg_locks t WHERE t.pid = w.pid AND t.locktype = 'tuple' AND t.granted), '{}') \
     FROM pg_locks w JOIN pg_stat_activity a ON a.pid = w.pid \
     WHERE NOT w.granted AND a.datname = current_database()";
 
@@ -1208,18 +1459,46 @@ impl Wait {
     fn concerns(&self, table: &str) -> bool {
         Self::names(&self.relations, table) || Self::names(&self.blocker_writes, table)
     }
+    /// Every blocker holds a granted lock on the very object waited for.
+    fn held(&self) -> bool {
+        self.blockers.iter().all(|pid| self.holders.contains(pid))
+    }
+    /// The row-lock strength the waiter asked for: PostgreSQL takes the
+    /// heavyweight tuple lock in a mode fixed by that strength before it
+    /// waits for the row's locker.
+    fn requests(&self) -> Option<&'static str> {
+        match self.modes.as_slice() {
+            [mode] => match mode.as_str() {
+                "AccessShareLock" => Some("for_key_share"),
+                "RowShareLock" => Some("for_share"),
+                "ExclusiveLock" => Some("for_no_key_update"),
+                "AccessExclusiveLock" => Some("for_update"),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
     /// The relationship the case expects, against the backends this actor
-    /// knows: its own writer and the application's coordination backend.
-    fn expected(&self, case: Case, writer: i32, coordination: Option<i32>) -> bool {
-        let held = self.blockers.iter().all(|pid| self.holders.contains(pid));
+    /// knows: its own writer, the application's coordination backend and,
+    /// application first, the transaction that held the fences (`fence`).
+    fn expected(
+        &self,
+        case: Case,
+        writer: i32,
+        coordination: Option<i32>,
+        fence: Option<i32>,
+    ) -> bool {
         let data = "genui_data";
-        held && self.blockers.len() == 1
+        self.held()
+            && self.blockers.len() == 1
             && self.concerns(case.table())
+            && self.requests() == Some(case.waits().0)
             && match case.order {
                 Order::ApplicationFirst => {
                     self.pid == writer
                         && self.blocker_roles == [data]
                         && Some(self.blockers[0]) != coordination
+                        && Some(self.blockers[0]) == fence
                 }
                 Order::WriterFirst => {
                     self.role == data && self.blockers == [writer] && Some(self.pid) != coordination
@@ -1227,18 +1506,26 @@ impl Wait {
             }
     }
     /// Without a backend identity.
-    fn json(&self, case: Case) -> Value {
+    fn json(&self, case: Case, fence: Option<i32>) -> Value {
         let (waiter, blocker) = match case.order {
             Order::ApplicationFirst => ("the operator's writer", "the application's data backend"),
             Order::WriterFirst => ("the application's data backend", "the operator's writer"),
         };
-        json!({"waiter": waiter, "waiter_role": self.role, "blocker": blocker,
+        let mut document = json!({"waiter": waiter, "waiter_role": self.role, "blocker": blocker,
                "blocker_roles": self.blocker_roles, "locktype": self.locktype,
-               "waiter_tuple_locks": self.relations, "blocker_writes": self.blocker_writes,
-               "every_blocker_holds_the_waited_object": true,
-               "wait_event_visible_to_the_observer": self.wait_event_visible})
+               "waiter_tuple_locks": self.relations, "waiter_tuple_lock_modes": self.modes,
+               "waiter_requests": self.requests(), "the_statement_that_waited": case.waits().1,
+               "blocker_writes": self.blocker_writes,
+               "every_blocker_holds_the_waited_object": self.held(),
+               "wait_event_visible_to_the_observer": self.wait_event_visible});
+        if case.order == Order::ApplicationFirst {
+            document["the_blocker_is_the_transaction_that_held_the_fences"] =
+                json!(fence.is_some() && self.blockers.first().copied() == fence);
+        }
+        document
     }
 }
+const WAIT: &str = "the observer saw the real blocking relationship in pg_locks and pg_blocking_pids before the writer's commit";
 /// Polls inside `within` for the single lock wait of this database. The peer
 /// must stay armed throughout; `premature` ends a wait that can no longer
 /// appear (the writer returned without ever being blocked).
@@ -1266,6 +1553,7 @@ async fn observe(
                 blocker_roles: row.get(6),
                 blocker_writes: row.get(7),
                 wait_event_visible: row.get(8),
+                modes: row.get(9),
             };
             if !wait.blockers.is_empty() {
                 return Ok(wait);
@@ -1305,12 +1593,31 @@ async fn operator_case(
     evidence.check(
         "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
         json!({"armed_wait_ms": arming.elapsed().as_millis() as u64,
-               "coordination_role": Actor::Operator.role(), "operator_connections": 2,
-               "tls": true, "premise": before.json()}),
+               "coordination_role": Actor::Operator.role(),
+               "operator_connections": if observer.pid == writer.pid { 1 } else { 2 },
+               "tls": observer.tls && writer.tls, "premise": before.json()}),
     );
+    let mut fence = None;
     let wait = match case.order {
         Order::ApplicationFirst => {
             beacons.await_peer(Phase::Entered, SETTLE).await?;
+            // The fences themselves, before the writer asks for anything: a
+            // lock wait alone cannot tell them from the claim's foreign keys.
+            let probed = fences(
+                &observer.client,
+                &[observer.pid, writer.pid],
+                &manifest.work,
+            )
+            .await?;
+            // The application is still where it raised `Entered`.
+            if beacons.seen(Phase::Resumed).await? {
+                return Err(Abort::UnexpectedPhase);
+            }
+            evidence.check(FENCES, probed.json());
+            if !probed.held() {
+                return Err(Abort::FenceNotHeld);
+            }
+            fence = probed.holder();
             begin(&writer.client, false).await.map_err(lost)?;
             let mut task = tokio::spawn(mutate(
                 writer.client.clone(),
@@ -1319,7 +1626,7 @@ async fn operator_case(
             ));
             let observed = async {
                 let wait = observe(&observer.client, beacons, &|| task.is_finished(), STEP).await?;
-                if !wait.expected(case, writer.pid, beacons.watch.peer) {
+                if !wait.expected(case, writer.pid, beacons.watch.peer, fence) {
                     return Err(unexpected(&wait));
                 }
                 beacons.raise(Phase::Observed).await?;
@@ -1372,7 +1679,7 @@ async fn operator_case(
             beacons.await_peer(Phase::Entered, SETTLE).await?;
             // Inside the application's one-second lock wait.
             let wait = observe(&observer.client, beacons, &|| false, STEP).await?;
-            if !wait.expected(case, writer.pid, beacons.watch.peer) {
+            if !wait.expected(case, writer.pid, beacons.watch.peer, None) {
                 return Err(unexpected(&wait));
             }
             beacons.raise(Phase::Observed).await?;
@@ -1393,10 +1700,7 @@ async fn operator_case(
             Order::WriterFirst => wait.pid,
         }),
     );
-    evidence.check(
-        "the observer saw the real blocking relationship in pg_locks and pg_blocking_pids before the writer's commit",
-        wait.json(case),
-    );
+    evidence.check(WAIT, wait.json(case, fence));
     let after = facts(&observer.client, &manifest.work).await?;
     let moved = match case.writer {
         Writer::Revocation => Facts {
@@ -1539,8 +1843,17 @@ fn operator_actor_entry() -> std::result::Result<(), &'static str> {
 /// A started actor process with both of its pipes drained.
 struct Running {
     child: Child,
-    out: std::thread::JoinHandle<String>,
-    err: std::thread::JoinHandle<String>,
+    out: Option<std::thread::JoinHandle<String>>,
+    err: Option<std::thread::JoinHandle<String>>,
+}
+/// A parent that panics while an actor lives ends and reaps it here, not at
+/// the actor's own deadline. After `finish` the child is already reaped and
+/// this signals nothing.
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 struct Exit {
     code: Option<i32>,
@@ -1585,16 +1898,16 @@ impl Running {
         let (mut out, mut err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
         Self {
             child,
-            out: std::thread::spawn(move || {
+            out: Some(std::thread::spawn(move || {
                 let mut text = String::new();
                 let _ = out.read_to_string(&mut text);
                 text
-            }),
-            err: std::thread::spawn(move || {
+            })),
+            err: Some(std::thread::spawn(move || {
                 let mut text = String::new();
                 let _ = err.read_to_string(&mut text);
                 text
-            }),
+            })),
         }
     }
     fn kill(&mut self) {
@@ -1612,7 +1925,7 @@ impl Running {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         };
-        let stdout = self.out.join().unwrap();
+        let stdout = self.out.take().unwrap().join().unwrap();
         let lines: Vec<&str> = stdout
             .lines()
             // The harness prints the test's name in front of the first line.
@@ -1624,7 +1937,7 @@ impl Running {
             result: lines
                 .first()
                 .map(|line| serde_json::from_str(line).unwrap()),
-            output: format!("{}\n{stdout}", self.err.join().unwrap()),
+            output: format!("{}\n{stdout}", self.err.take().unwrap().join().unwrap()),
         }
     }
 }
@@ -1734,6 +2047,36 @@ fn refusal(exit: &Exit, actor: Actor, code: &str) -> Value {
     );
     public(result)
 }
+/// The one check of that name in an actor's result.
+fn check<'a>(result: &'a Value, name: &str) -> &'a Value {
+    let found: Vec<&Value> = result["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|check| check["name"] == name)
+        .collect();
+    assert_eq!(found.len(), 1, "{name}: {result}");
+    &found[0]["observed"]
+}
+/// What the probes found another transaction holding on the organization,
+/// the member and the work, in that order.
+fn probed(result: &Value) -> (Vec<String>, bool) {
+    let fences = check(result, FENCES);
+    (
+        fences["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                row["another_transaction_holds"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect(),
+        fences["every_fence_held"].as_bool().unwrap(),
+    )
+}
 fn passed(exit: &Exit, actor: Actor) -> &Value {
     let result = exit
         .result
@@ -1817,6 +2160,29 @@ async fn campaign() {
         let application = bench.start(&bench.manifest(Actor::Application, case, &before));
         let operator = bench.start(&bench.manifest(Actor::Operator, case, &before));
         let (application, operator) = (application.finish().await, operator.finish().await);
+        // Both refusals, before the first one fails the campaign: the actor
+        // that refused first names the cause.
+        for (actor, exit) in [
+            (Actor::Application, &application),
+            (Actor::Operator, &operator),
+        ] {
+            let aborted = exit.result.as_ref().map(|result| &result["aborted"]);
+            if aborted.is_none_or(|code| !code.is_null()) {
+                let fences = exit.result.as_ref().and_then(|result| {
+                    result["checks"]
+                        .as_array()?
+                        .iter()
+                        .find(|check| check["name"] == FENCES)
+                        .map(|check| check["observed"]["rows"].to_string())
+                });
+                println!(
+                    "APP080 refused: {} {} {aborted:?} {}",
+                    case.name(),
+                    actor.name(),
+                    fences.unwrap_or_default()
+                );
+            }
+        }
         let (app, op) = (
             passed(&application, Actor::Application),
             passed(&operator, Actor::Operator),
@@ -1843,6 +2209,30 @@ async fn campaign() {
         all.sort_unstable();
         all.dedup();
         assert_eq!(all.len(), 5, "{case:?}");
+        // The lock wait is attributed, not assumed: application first the
+        // fences were probed held before the writer began and the writer's
+        // blocker is the transaction that held them; in both orders the
+        // waiter asked for the strength the case names.
+        let wait = check(op, WAIT);
+        assert_eq!(wait["waiter_requests"], case.waits().0, "{case:?}");
+        assert_eq!(wait["every_blocker_holds_the_waited_object"], true);
+        let fenced = op["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|check| check["name"] == FENCES);
+        assert_eq!(fenced, case.order == Order::ApplicationFirst, "{case:?}");
+        if fenced {
+            assert_eq!(
+                probed(op),
+                (vec!["for_share_or_stronger".to_owned(); 3], true),
+                "{case:?}"
+            );
+            assert_eq!(
+                wait["the_blocker_is_the_transaction_that_held_the_fences"], true,
+                "{case:?}"
+            );
+        }
         // The database itself, as the superuser reads it.
         let after = bench.facts().await;
         let expected = Facts {
@@ -1923,9 +2313,19 @@ async fn campaign() {
                 )
             }
         };
-        // No mutation of the unfinished case is committed.
+        // The writer's mutation of the unfinished case is never committed.
         assert_eq!(bench.facts().await, before, "{case:?}");
         let left = bench.settled().await;
+        // The application's own record: lost under its fence, it wrote
+        // nothing. When the operator is lost the dead writer's lock is
+        // released, the command's authority is still current and its record
+        // commits; the surviving actor refuses the case all the same.
+        let record = bench.tally(0).await;
+        let committed = match lost_actor {
+            Actor::Application => [0, 0, 0],
+            Actor::Operator => [1, 1, 1],
+        };
+        assert_eq!(record, committed, "{case:?}");
         println!("APP080 peer loss: {}", lost_actor.name());
         faults.push(json!({
             "fault": format!("{}_lost", lost_actor.name()),
@@ -1933,8 +2333,61 @@ async fn campaign() {
             "case": case.name(),
             "number": bench.number,
             "survivor": survivor,
-            "database_unchanged": before.json(),
-            "main_record_revisions_outcomes_events": bench.tally(0).await,
+            "organization_member_and_work_unchanged": before.json(),
+            "the_applications_record_committed": record == [1, 1, 1],
+            "main_record_revisions_outcomes_events": record,
+            "left_behind": left,
+        }));
+    }
+
+    // The planted fault a lock wait alone cannot see. The application pauses
+    // after its claim and before its fences, and raises `Entered` as if it
+    // were fenced. The claim's foreign keys hold FOR KEY SHARE on the member
+    // and the work, which would block the writer's FOR UPDATE and read as
+    // the expected wait. The operator is told nothing: its probes must find
+    // no fence and it must refuse before its writer begins.
+    {
+        bench.number += 1;
+        let case = Case::ALL[0];
+        let before = bench.facts().await;
+        let mut planted = bench.manifest(Actor::Application, case, &before);
+        planted.fault = Some(Fault::PauseBeforeFences);
+        let application = bench.start(&planted);
+        let operator = bench.start(&bench.manifest(Actor::Operator, case, &before));
+        let (application, operator) = (application.finish().await, operator.finish().await);
+        let operator = refusal(&operator, Actor::Operator, "fence_not_held");
+        let application = refusal(&application, Actor::Application, "beacon_lost");
+        assert_eq!(
+            probed(&operator),
+            (
+                vec![
+                    "none".to_owned(),
+                    "for_key_share_only".to_owned(),
+                    "for_key_share_only".to_owned()
+                ],
+                false
+            )
+        );
+        // The writer never began: no wait was observed and nothing moved.
+        assert!(operator["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|check| check["name"] != WAIT));
+        assert_eq!(bench.facts().await, before);
+        let left = bench.settled().await;
+        let record = bench.tally(0).await;
+        assert_eq!(record, [0, 0, 0]);
+        println!("APP080 planted fault: fences not held");
+        faults.push(json!({
+            "fault": "fences_not_held",
+            "injected": format!("the application actor was told to pause after its claim and before its fences, and to raise Entered there ({}); the operator actor was told nothing", Fault::PauseBeforeFences.name()),
+            "case": case.name(),
+            "number": bench.number,
+            "operator": operator,
+            "application": application,
+            "organization_member_and_work_unchanged": before.json(),
+            "main_record_revisions_outcomes_events": record,
             "left_behind": left,
         }));
     }
@@ -2008,13 +2461,13 @@ async fn campaign() {
             "protocol": {
                 "beacons": "session advisory locks, pg_try_advisory_lock(class, key): class from SHA-256 of the canonical run UUID (31 bits), key = case number << 8 | actor << 4 | phase",
                 "observations": ["pg_locks", "pg_blocking_pids", "pg_stat_activity.usename"],
+                "fence_probes": "application first, before the writer's mutation: SELECT ... FOR NO KEY UPDATE NOWAIT and FOR UPDATE NOWAIT on the organization, member and work rows, each in its own rolled-back transaction of the operator channel; 55P03 on FOR NO KEY UPDATE means FOR SHARE or stronger is held (a fence), 55P03 on FOR UPDATE alone means FOR KEY SHARE (a foreign-key check)",
                 "application_actor": "production Stores; one reserved workspace lease for coordination; the record command on its own data lease",
                 "operator_actor": "two genui_migration connections over verified TLS: writer and observer",
                 "deadlines_ms": {"armed": ARM.as_millis() as u64, "inside_an_application_transaction": STEP.as_millis() as u64,
                                  "between_transactions": SETTLE.as_millis() as u64, "poll": POLL.as_millis() as u64,
                                  "application_transaction": pool::TRANSACTION.as_millis() as u64},
-                "aborts": ["timeout", "beacon_lost", "unexpected_owner", "unexpected_phase", "conflicting_owner",
-                           "connection_lost", "unexpected_result", "refused"],
+                "aborts": Abort::CODES,
             },
             "final_state": closing.json(),
             "cases": cases,
@@ -2025,7 +2478,8 @@ async fn campaign() {
                 "Local Docker PostgreSQL with synthetic password authentication: not RDS, not IAM. This qualifies the coordinator and the code; it does not pass the managed race obligation (APP-080 boxes 2 to 5).",
                 "Lock and beacon visibility is what genui_migration and genui_workspace see locally. The approved RDS roles' visibility is unproven until the managed window.",
                 "Both actors are processes of one test executable on one host; the managed run uses two tasks with separate identities.",
-                "The pause under the held fence is the test executable's record_lock checkpoint. Peer loss is an injected stop plus SIGKILL, named as such.",
+                "The pause under the held fence is the test executable's record_lock checkpoint. Peer loss is an injected stop plus SIGKILL, named as such. The fences-not-held run pauses at the test executable's checkpoint after the claim, named as such.",
+                "Writer first, a member or work change is met by the claim's foreign-key check, which comes before the fences: the observed wait is that check, and the refusal is the fence's re-read after the wait. Only a suspension is met by a fence there.",
                 "The application operation is the S05 record command; organization suspension is fixture SQL in the operator channel's order, restored by fixture SQL.",
             ],
         })).unwrap()).unwrap();
@@ -2281,6 +2735,7 @@ mod tests {
             with("role", json!("genui_owner")),
             with("case", json!("drop_everything")),
             with("fault", json!("skip_checks")),
+            with("fault", json!("pause_before_fence")),
             with("run", json!("not-a-uuid")),
             with("number", json!(0)),
             with("number", json!(256)),
@@ -2344,6 +2799,256 @@ mod tests {
         );
         let unclean = result(&manifest, Ok(()), false, Evidence::default());
         assert_eq!(unclean["passed"], false);
+    }
+
+    #[test]
+    fn every_abort_has_one_published_code() {
+        use Abort::*;
+        let all = [
+            Timeout,
+            BeaconLost,
+            UnexpectedOwner,
+            UnexpectedPhase,
+            ConflictingOwner,
+            ConnectionLost,
+            UnexpectedResult,
+            FenceNotHeld,
+            Refused,
+        ];
+        assert_eq!(all.map(Abort::code), Abort::CODES);
+        let distinct: std::collections::BTreeSet<_> = Abort::CODES.into_iter().collect();
+        assert_eq!(distinct.len(), Abort::CODES.len());
+    }
+
+    #[test]
+    fn a_fence_is_held_only_when_for_no_key_update_is_refused_on_every_row() {
+        use Probe::{Refused, Taken};
+        // A probe answers only with one locked row or 55P03.
+        assert_eq!(Probe::read(Ok(1)), Some(Taken));
+        assert_eq!(Probe::read(Err(Some("55P03"))), Some(Refused));
+        for no_answer in [
+            Ok(0),
+            Ok(2),
+            Err(None),
+            Err(Some("57014")),
+            Err(Some("42501")),
+        ] {
+            assert_eq!(Probe::read(no_answer), None);
+        }
+        // FOR SHARE refuses both requests; a foreign key's FOR KEY SHARE
+        // refuses FOR UPDATE alone; no row lock does the reverse.
+        assert_eq!(RowLock::read(Refused, Refused), Some(RowLock::Share));
+        assert_eq!(RowLock::read(Taken, Refused), Some(RowLock::KeyShare));
+        assert_eq!(RowLock::read(Taken, Taken), Some(RowLock::Free));
+        assert_eq!(RowLock::read(Refused, Taken), None);
+
+        let fences = |rows: [(Probe, Probe); 3], others: &[(i32, &str)]| Fences {
+            rows: Fenced::ALL
+                .into_iter()
+                .zip(rows)
+                .map(|(row, (no_key_update, update))| (row, no_key_update, update))
+                .collect(),
+            others: others
+                .iter()
+                .map(|(backend, role)| (*backend, (*role).to_owned()))
+                .collect(),
+            took: Duration::from_millis(9),
+        };
+        let data: &[(i32, &str)] = &[(41, "genui_data")];
+        let held = fences([(Refused, Refused); 3], data);
+        assert!(held.held());
+        assert_eq!(held.holder(), Some(41));
+        assert_eq!(held.json()["every_fence_held"], true);
+        // The planted fault: after the claim, before the fences. The member
+        // and the work carry the claim's foreign-key locks, which block a
+        // FOR UPDATE and are no fence.
+        let claim_only = fences([(Taken, Taken), (Taken, Refused), (Taken, Refused)], data);
+        assert!(!claim_only.held());
+        let document = claim_only.json();
+        assert_eq!(document["every_fence_held"], false);
+        let found: Vec<&str> = document["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["another_transaction_holds"].as_str().unwrap())
+            .collect();
+        assert_eq!(found, ["none", "for_key_share_only", "for_key_share_only"]);
+        assert!(!document.to_string().contains("41"));
+        // One missing fence is enough, whichever it is.
+        for missing in 0..3 {
+            let mut rows = [(Refused, Refused); 3];
+            rows[missing] = (Taken, Refused);
+            assert!(!fences(rows, data).held(), "{missing}");
+        }
+        // The locks need exactly one holder, and it is a data-role session.
+        assert!(!fences([(Refused, Refused); 3], &[]).held());
+        assert!(!fences([(Refused, Refused); 3], &[(41, "genui_workspace")]).held());
+        assert!(!fences(
+            [(Refused, Refused); 3],
+            &[(41, "genui_data"), (42, "genui_data")]
+        )
+        .held());
+        // A row probed twice or not at all, and an impossible pair.
+        let mut twice = held.clone();
+        twice.rows.push(twice.rows[1]);
+        assert!(!twice.held());
+        let mut short = held.clone();
+        short.rows.pop();
+        assert!(!short.held());
+        assert!(!fences(
+            [(Refused, Refused), (Refused, Taken), (Refused, Refused)],
+            data
+        )
+        .held());
+    }
+
+    fn wait(case: Case) -> Wait {
+        // The operator's writer is 30, the application's command 41, its
+        // coordination backend 10.
+        let (table, mode) = (format!("genui.{}", case.table()), case.waits().0);
+        let mode = match mode {
+            "for_key_share" => "AccessShareLock",
+            "for_share" => "RowShareLock",
+            _ => "AccessExclusiveLock",
+        };
+        match case.order {
+            Order::ApplicationFirst => Wait {
+                pid: 30,
+                role: "genui_migration".into(),
+                locktype: "transactionid".into(),
+                relations: vec![table],
+                blockers: vec![41],
+                holders: vec![41],
+                blocker_roles: vec!["genui_data".into()],
+                blocker_writes: vec!["genui.command_claims".into()],
+                wait_event_visible: true,
+                modes: vec![mode.into()],
+            },
+            Order::WriterFirst => Wait {
+                pid: 41,
+                role: "genui_data".into(),
+                locktype: "transactionid".into(),
+                relations: vec![table.clone()],
+                blockers: vec![30],
+                holders: vec![30],
+                blocker_roles: vec!["genui_migration".into()],
+                blocker_writes: vec![table],
+                wait_event_visible: false,
+                modes: vec![mode.into()],
+            },
+        }
+    }
+
+    #[test]
+    fn a_wait_is_expected_only_as_the_case_names_it() {
+        for case in Case::ALL {
+            let good = wait(case);
+            // Application first the blocker must be the transaction whose
+            // fences were probed; writer first there is none to name.
+            let fence = (case.order == Order::ApplicationFirst).then_some(41);
+            let expected = |wait: &Wait| wait.expected(case, 30, Some(10), fence);
+            assert!(expected(&good), "{case:?}");
+            assert!(good.concerns(case.table()));
+            assert_eq!(good.requests(), Some(case.waits().0));
+            let document = good.json(case, fence);
+            assert_eq!(document["every_blocker_holds_the_waited_object"], true);
+            assert!(!document.to_string().contains("41"));
+
+            // Another table: neither the waiter's tuple lock nor a write of
+            // the blocker names the case's row.
+            let other = Case::ALL
+                .into_iter()
+                .find(|other| other.table() != case.table())
+                .unwrap();
+            let mut wrong = good.clone();
+            wrong.relations = vec![format!("genui.{}", other.table())];
+            wrong.blocker_writes = vec!["genui.command_claims".into()];
+            assert!(
+                !wrong.concerns(case.table()) && !expected(&wrong),
+                "{case:?}"
+            );
+            // A name that only ends like the table is not the table.
+            wrong.relations = vec![format!("genui.old_{}", case.table())];
+            assert!(!wrong.concerns(case.table()));
+
+            // Two blockers.
+            let mut two = good.clone();
+            two.blockers.push(77);
+            two.holders.push(77);
+            two.blocker_roles.push("genui_data".into());
+            assert!(!expected(&two), "{case:?}");
+
+            // A blocker that does not hold the waited object.
+            let mut unheld = good.clone();
+            unheld.holders.clear();
+            assert!(!unheld.held() && !expected(&unheld), "{case:?}");
+            assert_eq!(
+                unheld.json(case, fence)["every_blocker_holds_the_waited_object"],
+                false
+            );
+
+            // Another strength than the case's statement asks for, or none
+            // that can be read.
+            for modes in [
+                vec![],
+                vec!["ShareLock".to_owned()],
+                vec!["AccessShareLock".to_owned(), "RowShareLock".to_owned()],
+                vec![if case.waits().0 == "for_update" {
+                    "RowShareLock".to_owned()
+                } else {
+                    "AccessExclusiveLock".to_owned()
+                }],
+            ] {
+                let mut strength = good.clone();
+                strength.modes = modes;
+                assert!(!expected(&strength), "{case:?} {:?}", strength.modes);
+            }
+
+            match case.order {
+                Order::ApplicationFirst => {
+                    // Not this operator's writer waiting, a blocker of
+                    // another role, the coordination backend as the
+                    // blocker, and a blocker that did not hold the fences.
+                    assert!(!good.expected(case, 31, Some(10), fence));
+                    let mut role = good.clone();
+                    role.blocker_roles = vec!["genui_workspace".into()];
+                    assert!(!expected(&role));
+                    assert!(!good.expected(case, 30, Some(41), fence));
+                    assert!(!good.expected(case, 30, Some(10), Some(42)));
+                    assert!(!good.expected(case, 30, Some(10), None));
+                    assert_eq!(
+                        good.json(case, None)
+                            ["the_blocker_is_the_transaction_that_held_the_fences"],
+                        false
+                    );
+                    assert_eq!(
+                        document["the_blocker_is_the_transaction_that_held_the_fences"],
+                        true
+                    );
+                }
+                Order::WriterFirst => {
+                    // Blocked by another backend than this writer, a waiter
+                    // of another role, and the coordination backend waiting.
+                    assert!(!good.expected(case, 31, Some(10), fence));
+                    let mut role = good.clone();
+                    role.role = "genui_workspace".into();
+                    assert!(!expected(&role));
+                    assert!(!good.expected(case, 30, Some(41), fence));
+                    assert!(document
+                        .get("the_blocker_is_the_transaction_that_held_the_fences")
+                        .is_none());
+                }
+            }
+            // The other order's relationship is never this case's.
+            let reversed = wait(Case::new(
+                case.writer,
+                match case.order {
+                    Order::ApplicationFirst => Order::WriterFirst,
+                    Order::WriterFirst => Order::ApplicationFirst,
+                },
+            ));
+            assert!(!expected(&reversed), "{case:?}");
+        }
     }
 
     #[test]
