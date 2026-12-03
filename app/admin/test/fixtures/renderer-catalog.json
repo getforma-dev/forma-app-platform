@@ -1,0 +1,4794 @@
+{
+  "title": "title <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+  "can_share": false,
+  "can_edit_presentation": false,
+  "presentation": {
+    "has_description": false,
+    "description": "",
+    "mode": "default",
+    "accent": "default",
+    "density": "default",
+    "font": "default",
+    "actions": [],
+    "json": "{}"
+  },
+  "app": "app",
+  "work": "work",
+  "forms": [
+    {
+      "id": "form",
+      "component": "form",
+      "title": "form <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "command": "file_claim",
+      "action": "/v1/work/app/work/commands/file_claim",
+      "csrf": "QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+      "idempotency_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "collection": "collection",
+      "publication": "",
+      "schema": "items",
+      "schema_version": "1",
+      "record": "",
+      "record_version": "0",
+      "work_version": "3",
+      "fields": [
+        {
+          "input_mode": "",
+          "id": "description",
+          "kind": "",
+          "label": "field <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "input": "value.description",
+          "value": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW<script>alert(1)</script>",
+          "spec": "{\"type\":\"text\"}",
+          "spec_input": "spec.description",
+          "writable": true,
+          "read_only": false,
+          "has_text": true,
+          "has_choices": false,
+          "no_choices": false,
+          "has_checkboxes": false,
+          "choices": []
+        },
+        {
+          "input_mode": "",
+          "id": "status",
+          "kind": "enum",
+          "label": "choice field <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "input": "value.status",
+          "value": "choice <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "spec": "{\"type\":\"enum\"}",
+          "spec_input": "spec.status",
+          "writable": true,
+          "read_only": false,
+          "has_text": false,
+          "has_choices": true,
+          "no_choices": false,
+          "has_checkboxes": false,
+          "choices": [
+            {
+              "id": "o0",
+              "value": "choice <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "label": "choice label <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "selected": true
+            }
+          ]
+        }
+      ],
+      "submit": "submit <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+    }
+  ],
+  "record_cards": [],
+  "records_truncated": false,
+  "action": "/w/app/work",
+  "csrf": "QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+  "window_start": "",
+  "window_end": "",
+  "destination": "",
+  "form_error": false,
+  "views": [
+    {
+      "id": "summary",
+      "title": "summary <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "summary",
+      "state": "ready",
+      "badge": "ready",
+      "message": "",
+      "idle": false,
+      "loading": false,
+      "ready": true,
+      "empty": false,
+      "failed": false,
+      "denied": false,
+      "has_summary": true,
+      "summary": [
+        {
+          "id": "m0",
+          "label": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "value": "summary value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "raw": "summary value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+        },
+        {
+          "id": "m1",
+          "label": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "value": "1,140,000",
+          "raw": "1140000"
+        }
+      ],
+      "has_table": false,
+      "columns": [],
+      "rows": [],
+      "has_chart": false,
+      "chart": {
+        "label": "",
+        "caption": "",
+        "view_box": "",
+        "has_bars": false,
+        "bars": [],
+        "has_line": false,
+        "line": "",
+        "area": "",
+        "grid": [],
+        "ticks": []
+      },
+      "has_receipt": true,
+      "receipt_digest": "sha256:receipt-summary",
+      "receipt": [
+        {
+          "id": "digest",
+          "label": "Receipt digest",
+          "value": "sha256:receipt-summary",
+          "raw": ""
+        },
+        {
+          "id": "result",
+          "label": "Result digest",
+          "value": "sha256:7b963af80a69354a7df697684644c325753390eff52b244b5d5e03094dfeb170",
+          "raw": ""
+        },
+        {
+          "id": "mode",
+          "label": "Mode",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "app",
+          "label": "App",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "work",
+          "label": "Saved work",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "publication",
+          "label": "Publication",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "definition",
+          "label": "Definition digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "view",
+          "label": "View",
+          "value": "summary",
+          "raw": ""
+        },
+        {
+          "id": "operator",
+          "label": "Operator version",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "snapshot",
+          "label": "Record snapshot sequence",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "principal",
+          "label": "Principal",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "membership",
+          "label": "Membership epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "policy",
+          "label": "Policy epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "filter",
+          "label": "Filter epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "query",
+          "label": "Query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "predicate",
+          "label": "Effective query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "scope",
+          "label": "Total scope",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "partial",
+          "label": "Partial",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "truncated",
+          "label": "Truncated page",
+          "value": "",
+          "raw": ""
+        }
+      ],
+      "receipt_json": "{\n  \"digest\": \"sha256:receipt-summary\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:7b963af80a69354a7df697684644c325753390eff52b244b5d5e03094dfeb170\",\n  \"source_revisions\": [],\n  \"view_id\": \"summary\"\n}"
+    },
+    {
+      "id": "status",
+      "title": "status <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "status",
+      "state": "ready",
+      "badge": "ready",
+      "message": "",
+      "idle": false,
+      "loading": false,
+      "ready": true,
+      "empty": false,
+      "failed": false,
+      "denied": false,
+      "has_summary": true,
+      "summary": [
+        {
+          "id": "m0",
+          "label": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "value": "status value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "raw": "status value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+        },
+        {
+          "id": "m1",
+          "label": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "value": "1,140,000",
+          "raw": "1140000"
+        }
+      ],
+      "has_table": false,
+      "columns": [],
+      "rows": [],
+      "has_chart": false,
+      "chart": {
+        "label": "",
+        "caption": "",
+        "view_box": "",
+        "has_bars": false,
+        "bars": [],
+        "has_line": false,
+        "line": "",
+        "area": "",
+        "grid": [],
+        "ticks": []
+      },
+      "has_receipt": true,
+      "receipt_digest": "sha256:receipt-status",
+      "receipt": [
+        {
+          "id": "digest",
+          "label": "Receipt digest",
+          "value": "sha256:receipt-status",
+          "raw": ""
+        },
+        {
+          "id": "result",
+          "label": "Result digest",
+          "value": "sha256:279b29202bac25920489a149086c7f5cc509b3e9dbcb33be4200fe16eb871347",
+          "raw": ""
+        },
+        {
+          "id": "mode",
+          "label": "Mode",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "app",
+          "label": "App",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "work",
+          "label": "Saved work",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "publication",
+          "label": "Publication",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "definition",
+          "label": "Definition digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "view",
+          "label": "View",
+          "value": "status",
+          "raw": ""
+        },
+        {
+          "id": "operator",
+          "label": "Operator version",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "snapshot",
+          "label": "Record snapshot sequence",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "principal",
+          "label": "Principal",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "membership",
+          "label": "Membership epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "policy",
+          "label": "Policy epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "filter",
+          "label": "Filter epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "query",
+          "label": "Query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "predicate",
+          "label": "Effective query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "scope",
+          "label": "Total scope",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "partial",
+          "label": "Partial",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "truncated",
+          "label": "Truncated page",
+          "value": "",
+          "raw": ""
+        }
+      ],
+      "receipt_json": "{\n  \"digest\": \"sha256:receipt-status\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:279b29202bac25920489a149086c7f5cc509b3e9dbcb33be4200fe16eb871347\",\n  \"source_revisions\": [],\n  \"view_id\": \"status\"\n}"
+    },
+    {
+      "id": "detail",
+      "title": "detail <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "detail",
+      "state": "ready",
+      "badge": "ready",
+      "message": "",
+      "idle": false,
+      "loading": false,
+      "ready": true,
+      "empty": false,
+      "failed": false,
+      "denied": false,
+      "has_summary": true,
+      "summary": [
+        {
+          "id": "m0",
+          "label": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "value": "detail value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "raw": "detail value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+        },
+        {
+          "id": "m1",
+          "label": "note <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "value": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW<script>alert(1)</script>",
+          "raw": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW<script>alert(1)</script>"
+        },
+        {
+          "id": "m2",
+          "label": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "value": "42",
+          "raw": "42"
+        }
+      ],
+      "has_table": false,
+      "columns": [],
+      "rows": [],
+      "has_chart": false,
+      "chart": {
+        "label": "",
+        "caption": "",
+        "view_box": "",
+        "has_bars": false,
+        "bars": [],
+        "has_line": false,
+        "line": "",
+        "area": "",
+        "grid": [],
+        "ticks": []
+      },
+      "has_receipt": true,
+      "receipt_digest": "sha256:receipt-detail",
+      "receipt": [
+        {
+          "id": "digest",
+          "label": "Receipt digest",
+          "value": "sha256:receipt-detail",
+          "raw": ""
+        },
+        {
+          "id": "result",
+          "label": "Result digest",
+          "value": "sha256:eb0b7f87e9cc524df00eb14ed6957e9bc13da3d282c41287c72792e52ea0f2b3",
+          "raw": ""
+        },
+        {
+          "id": "mode",
+          "label": "Mode",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "app",
+          "label": "App",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "work",
+          "label": "Saved work",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "publication",
+          "label": "Publication",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "definition",
+          "label": "Definition digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "view",
+          "label": "View",
+          "value": "detail",
+          "raw": ""
+        },
+        {
+          "id": "operator",
+          "label": "Operator version",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "snapshot",
+          "label": "Record snapshot sequence",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "principal",
+          "label": "Principal",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "membership",
+          "label": "Membership epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "policy",
+          "label": "Policy epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "filter",
+          "label": "Filter epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "query",
+          "label": "Query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "predicate",
+          "label": "Effective query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "scope",
+          "label": "Total scope",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "partial",
+          "label": "Partial",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "truncated",
+          "label": "Truncated page",
+          "value": "",
+          "raw": ""
+        }
+      ],
+      "receipt_json": "{\n  \"digest\": \"sha256:receipt-detail\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:eb0b7f87e9cc524df00eb14ed6957e9bc13da3d282c41287c72792e52ea0f2b3\",\n  \"source_revisions\": [],\n  \"view_id\": \"detail\"\n}"
+    },
+    {
+      "id": "table",
+      "title": "table <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "table",
+      "state": "ready",
+      "badge": "ready",
+      "message": "",
+      "idle": false,
+      "loading": false,
+      "ready": true,
+      "empty": false,
+      "failed": false,
+      "denied": false,
+      "has_summary": false,
+      "summary": [],
+      "has_table": true,
+      "columns": [
+        {
+          "id": "c0",
+          "text": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "raw": ""
+        },
+        {
+          "id": "c1",
+          "text": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "raw": ""
+        }
+      ],
+      "rows": [
+        {
+          "id": "r0",
+          "cells": [
+            {
+              "id": "r0c0",
+              "text": "row 0 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "row 0 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r0c1",
+              "text": "1",
+              "raw": "1"
+            }
+          ]
+        },
+        {
+          "id": "r1",
+          "cells": [
+            {
+              "id": "r1c0",
+              "text": "row 1 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "row 1 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r1c1",
+              "text": "2",
+              "raw": "2"
+            }
+          ]
+        },
+        {
+          "id": "r2",
+          "cells": [
+            {
+              "id": "r2c0",
+              "text": "row 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "row 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r2c1",
+              "text": "3",
+              "raw": "3"
+            }
+          ]
+        }
+      ],
+      "has_chart": false,
+      "chart": {
+        "label": "",
+        "caption": "",
+        "view_box": "",
+        "has_bars": false,
+        "bars": [],
+        "has_line": false,
+        "line": "",
+        "area": "",
+        "grid": [],
+        "ticks": []
+      },
+      "has_receipt": true,
+      "receipt_digest": "sha256:receipt-table",
+      "receipt": [
+        {
+          "id": "digest",
+          "label": "Receipt digest",
+          "value": "sha256:receipt-table",
+          "raw": ""
+        },
+        {
+          "id": "result",
+          "label": "Result digest",
+          "value": "sha256:bb05471294d8ee8b1ee2eec595b33c72d7522efcde84ec2f8766f3b77a4978b7",
+          "raw": ""
+        },
+        {
+          "id": "mode",
+          "label": "Mode",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "app",
+          "label": "App",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "work",
+          "label": "Saved work",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "publication",
+          "label": "Publication",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "definition",
+          "label": "Definition digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "view",
+          "label": "View",
+          "value": "table",
+          "raw": ""
+        },
+        {
+          "id": "operator",
+          "label": "Operator version",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "snapshot",
+          "label": "Record snapshot sequence",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "principal",
+          "label": "Principal",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "membership",
+          "label": "Membership epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "policy",
+          "label": "Policy epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "filter",
+          "label": "Filter epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "query",
+          "label": "Query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "predicate",
+          "label": "Effective query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "scope",
+          "label": "Total scope",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "partial",
+          "label": "Partial",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "truncated",
+          "label": "Truncated page",
+          "value": "",
+          "raw": ""
+        }
+      ],
+      "receipt_json": "{\n  \"digest\": \"sha256:receipt-table\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:bb05471294d8ee8b1ee2eec595b33c72d7522efcde84ec2f8766f3b77a4978b7\",\n  \"source_revisions\": [],\n  \"view_id\": \"table\"\n}"
+    },
+    {
+      "id": "filter",
+      "title": "filter <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "filter",
+      "state": "ready",
+      "badge": "ready",
+      "message": "",
+      "idle": false,
+      "loading": false,
+      "ready": true,
+      "empty": false,
+      "failed": false,
+      "denied": false,
+      "has_summary": false,
+      "summary": [],
+      "has_table": true,
+      "columns": [
+        {
+          "id": "c0",
+          "text": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "raw": ""
+        },
+        {
+          "id": "c1",
+          "text": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "raw": ""
+        }
+      ],
+      "rows": [
+        {
+          "id": "r0",
+          "cells": [
+            {
+              "id": "r0c0",
+              "text": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW<script>alert(1)</script>",
+              "raw": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW<script>alert(1)</script>"
+            },
+            {
+              "id": "r0c1",
+              "text": "7",
+              "raw": "7"
+            }
+          ]
+        },
+        {
+          "id": "r1",
+          "cells": [
+            {
+              "id": "r1c0",
+              "text": "filter value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "filter value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r1c1",
+              "text": "9",
+              "raw": "9"
+            }
+          ]
+        }
+      ],
+      "has_chart": false,
+      "chart": {
+        "label": "",
+        "caption": "",
+        "view_box": "",
+        "has_bars": false,
+        "bars": [],
+        "has_line": false,
+        "line": "",
+        "area": "",
+        "grid": [],
+        "ticks": []
+      },
+      "has_receipt": true,
+      "receipt_digest": "sha256:receipt-filter",
+      "receipt": [
+        {
+          "id": "digest",
+          "label": "Receipt digest",
+          "value": "sha256:receipt-filter",
+          "raw": ""
+        },
+        {
+          "id": "result",
+          "label": "Result digest",
+          "value": "sha256:4c1872933dbc045ac96e72b0896413c05399aa56fb75809358eaee42209648dc",
+          "raw": ""
+        },
+        {
+          "id": "mode",
+          "label": "Mode",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "app",
+          "label": "App",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "work",
+          "label": "Saved work",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "publication",
+          "label": "Publication",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "definition",
+          "label": "Definition digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "view",
+          "label": "View",
+          "value": "filter",
+          "raw": ""
+        },
+        {
+          "id": "operator",
+          "label": "Operator version",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "snapshot",
+          "label": "Record snapshot sequence",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "principal",
+          "label": "Principal",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "membership",
+          "label": "Membership epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "policy",
+          "label": "Policy epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "filter",
+          "label": "Filter epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "query",
+          "label": "Query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "predicate",
+          "label": "Effective query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "scope",
+          "label": "Total scope",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "partial",
+          "label": "Partial",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "truncated",
+          "label": "Truncated page",
+          "value": "",
+          "raw": ""
+        }
+      ],
+      "receipt_json": "{\n  \"digest\": \"sha256:receipt-filter\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:4c1872933dbc045ac96e72b0896413c05399aa56fb75809358eaee42209648dc\",\n  \"source_revisions\": [],\n  \"view_id\": \"filter\"\n}"
+    },
+    {
+      "id": "chart",
+      "title": "chart <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "chart",
+      "state": "ready",
+      "badge": "ready",
+      "message": "",
+      "idle": false,
+      "loading": false,
+      "ready": true,
+      "empty": false,
+      "failed": false,
+      "denied": false,
+      "has_summary": false,
+      "summary": [],
+      "has_table": true,
+      "columns": [
+        {
+          "id": "c0",
+          "text": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "raw": ""
+        },
+        {
+          "id": "c1",
+          "text": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "raw": ""
+        }
+      ],
+      "rows": [
+        {
+          "id": "r0",
+          "cells": [
+            {
+              "id": "r0c0",
+              "text": "bar 0 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "bar 0 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r0c1",
+              "text": "10",
+              "raw": "10"
+            }
+          ]
+        },
+        {
+          "id": "r1",
+          "cells": [
+            {
+              "id": "r1c0",
+              "text": "bar 1 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "bar 1 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r1c1",
+              "text": "20",
+              "raw": "20"
+            }
+          ]
+        },
+        {
+          "id": "r2",
+          "cells": [
+            {
+              "id": "r2c0",
+              "text": "bar 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "bar 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r2c1",
+              "text": "30",
+              "raw": "30"
+            }
+          ]
+        }
+      ],
+      "has_chart": true,
+      "chart": {
+        "label": "Amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏ by column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3c;i&#x3e;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏, 3 bars. Peak 30: bar 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏.",
+        "caption": "Peak 30: bar 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏.",
+        "view_box": "0 0 560 188",
+        "has_bars": true,
+        "bars": [
+          {
+            "id": "b0",
+            "x": "82",
+            "y": "111.3",
+            "width": "106.7",
+            "height": "50.7",
+            "class": "cv-bar",
+            "tip": "bar 0 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏ · 10"
+          },
+          {
+            "id": "b1",
+            "x": "248.7",
+            "y": "60.7",
+            "width": "106.7",
+            "height": "101.3",
+            "class": "cv-bar",
+            "tip": "bar 1 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏ · 20"
+          },
+          {
+            "id": "b2",
+            "x": "415.3",
+            "y": "10",
+            "width": "106.7",
+            "height": "152",
+            "class": "cv-bar is-peak",
+            "tip": "bar 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏ · 30"
+          }
+        ],
+        "has_line": false,
+        "line": "",
+        "area": "",
+        "grid": [
+          {
+            "id": "g0",
+            "y": "162",
+            "label_y": "165.5",
+            "text": "0"
+          },
+          {
+            "id": "g1",
+            "y": "111.3",
+            "label_y": "114.8",
+            "text": "10"
+          },
+          {
+            "id": "g2",
+            "y": "60.7",
+            "label_y": "64.2",
+            "text": "20"
+          },
+          {
+            "id": "g3",
+            "y": "10",
+            "label_y": "13.5",
+            "text": "30"
+          }
+        ],
+        "ticks": [
+          {
+            "id": "t0",
+            "x": "135.3",
+            "anchor": "middle",
+            "text": "bar 0 <scri…"
+          },
+          {
+            "id": "t1",
+            "x": "302",
+            "anchor": "middle",
+            "text": "bar 1 <scri…"
+          },
+          {
+            "id": "t2",
+            "x": "468.7",
+            "anchor": "middle",
+            "text": "bar 2 <scri…"
+          }
+        ]
+      },
+      "has_receipt": true,
+      "receipt_digest": "sha256:receipt-chart",
+      "receipt": [
+        {
+          "id": "digest",
+          "label": "Receipt digest",
+          "value": "sha256:receipt-chart",
+          "raw": ""
+        },
+        {
+          "id": "result",
+          "label": "Result digest",
+          "value": "sha256:0e870755f73f7b84cb7e70eef90839fda9c21dff10c8cfe85e699a6464e345da",
+          "raw": ""
+        },
+        {
+          "id": "mode",
+          "label": "Mode",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "app",
+          "label": "App",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "work",
+          "label": "Saved work",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "publication",
+          "label": "Publication",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "definition",
+          "label": "Definition digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "view",
+          "label": "View",
+          "value": "chart",
+          "raw": ""
+        },
+        {
+          "id": "operator",
+          "label": "Operator version",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "snapshot",
+          "label": "Record snapshot sequence",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "principal",
+          "label": "Principal",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "membership",
+          "label": "Membership epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "policy",
+          "label": "Policy epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "filter",
+          "label": "Filter epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "query",
+          "label": "Query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "predicate",
+          "label": "Effective query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "scope",
+          "label": "Total scope",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "partial",
+          "label": "Partial",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "truncated",
+          "label": "Truncated page",
+          "value": "",
+          "raw": ""
+        }
+      ],
+      "receipt_json": "{\n  \"digest\": \"sha256:receipt-chart\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:0e870755f73f7b84cb7e70eef90839fda9c21dff10c8cfe85e699a6464e345da\",\n  \"source_revisions\": [],\n  \"view_id\": \"chart\"\n}"
+    },
+    {
+      "id": "timeline",
+      "title": "timeline <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "timeline",
+      "state": "ready",
+      "badge": "ready",
+      "message": "",
+      "idle": false,
+      "loading": false,
+      "ready": true,
+      "empty": false,
+      "failed": false,
+      "denied": false,
+      "has_summary": false,
+      "summary": [],
+      "has_table": true,
+      "columns": [
+        {
+          "id": "c0",
+          "text": "minute",
+          "raw": ""
+        },
+        {
+          "id": "c1",
+          "text": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "raw": ""
+        },
+        {
+          "id": "c2",
+          "text": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "raw": ""
+        }
+      ],
+      "rows": [
+        {
+          "id": "r0",
+          "cells": [
+            {
+              "id": "r0c0",
+              "text": "2026-10-22T10:00:00Z",
+              "raw": "2026-10-22T10:00:00Z"
+            },
+            {
+              "id": "r0c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r0c2",
+              "text": "60,000",
+              "raw": "60000"
+            }
+          ]
+        },
+        {
+          "id": "r1",
+          "cells": [
+            {
+              "id": "r1c0",
+              "text": "2026-10-22T10:01:00Z",
+              "raw": "2026-10-22T10:01:00Z"
+            },
+            {
+              "id": "r1c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r1c2",
+              "text": "61,000",
+              "raw": "61000"
+            }
+          ]
+        },
+        {
+          "id": "r2",
+          "cells": [
+            {
+              "id": "r2c0",
+              "text": "2026-10-22T10:02:00Z",
+              "raw": "2026-10-22T10:02:00Z"
+            },
+            {
+              "id": "r2c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r2c2",
+              "text": "62,000",
+              "raw": "62000"
+            }
+          ]
+        },
+        {
+          "id": "r3",
+          "cells": [
+            {
+              "id": "r3c0",
+              "text": "2026-10-22T10:03:00Z",
+              "raw": "2026-10-22T10:03:00Z"
+            },
+            {
+              "id": "r3c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r3c2",
+              "text": "63,000",
+              "raw": "63000"
+            }
+          ]
+        },
+        {
+          "id": "r4",
+          "cells": [
+            {
+              "id": "r4c0",
+              "text": "2026-10-22T10:04:00Z",
+              "raw": "2026-10-22T10:04:00Z"
+            },
+            {
+              "id": "r4c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r4c2",
+              "text": "64,000",
+              "raw": "64000"
+            }
+          ]
+        },
+        {
+          "id": "r5",
+          "cells": [
+            {
+              "id": "r5c0",
+              "text": "2026-10-22T10:05:00Z",
+              "raw": "2026-10-22T10:05:00Z"
+            },
+            {
+              "id": "r5c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r5c2",
+              "text": "65,000",
+              "raw": "65000"
+            }
+          ]
+        },
+        {
+          "id": "r6",
+          "cells": [
+            {
+              "id": "r6c0",
+              "text": "2026-10-22T10:06:00Z",
+              "raw": "2026-10-22T10:06:00Z"
+            },
+            {
+              "id": "r6c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r6c2",
+              "text": "66,000",
+              "raw": "66000"
+            }
+          ]
+        },
+        {
+          "id": "r7",
+          "cells": [
+            {
+              "id": "r7c0",
+              "text": "2026-10-22T10:07:00Z",
+              "raw": "2026-10-22T10:07:00Z"
+            },
+            {
+              "id": "r7c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r7c2",
+              "text": "67,000",
+              "raw": "67000"
+            }
+          ]
+        },
+        {
+          "id": "r8",
+          "cells": [
+            {
+              "id": "r8c0",
+              "text": "2026-10-22T10:08:00Z",
+              "raw": "2026-10-22T10:08:00Z"
+            },
+            {
+              "id": "r8c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r8c2",
+              "text": "68,000",
+              "raw": "68000"
+            }
+          ]
+        },
+        {
+          "id": "r9",
+          "cells": [
+            {
+              "id": "r9c0",
+              "text": "2026-10-22T10:09:00Z",
+              "raw": "2026-10-22T10:09:00Z"
+            },
+            {
+              "id": "r9c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r9c2",
+              "text": "69,000",
+              "raw": "69000"
+            }
+          ]
+        },
+        {
+          "id": "r10",
+          "cells": [
+            {
+              "id": "r10c0",
+              "text": "2026-10-22T10:10:00Z",
+              "raw": "2026-10-22T10:10:00Z"
+            },
+            {
+              "id": "r10c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r10c2",
+              "text": "70,000",
+              "raw": "70000"
+            }
+          ]
+        },
+        {
+          "id": "r11",
+          "cells": [
+            {
+              "id": "r11c0",
+              "text": "2026-10-22T10:11:00Z",
+              "raw": "2026-10-22T10:11:00Z"
+            },
+            {
+              "id": "r11c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r11c2",
+              "text": "71,000",
+              "raw": "71000"
+            }
+          ]
+        },
+        {
+          "id": "r12",
+          "cells": [
+            {
+              "id": "r12c0",
+              "text": "2026-10-22T10:12:00Z",
+              "raw": "2026-10-22T10:12:00Z"
+            },
+            {
+              "id": "r12c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r12c2",
+              "text": "72,000",
+              "raw": "72000"
+            }
+          ]
+        },
+        {
+          "id": "r13",
+          "cells": [
+            {
+              "id": "r13c0",
+              "text": "2026-10-22T10:13:00Z",
+              "raw": "2026-10-22T10:13:00Z"
+            },
+            {
+              "id": "r13c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r13c2",
+              "text": "73,000",
+              "raw": "73000"
+            }
+          ]
+        },
+        {
+          "id": "r14",
+          "cells": [
+            {
+              "id": "r14c0",
+              "text": "2026-10-22T10:14:00Z",
+              "raw": "2026-10-22T10:14:00Z"
+            },
+            {
+              "id": "r14c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r14c2",
+              "text": "74,000",
+              "raw": "74000"
+            }
+          ]
+        },
+        {
+          "id": "r15",
+          "cells": [
+            {
+              "id": "r15c0",
+              "text": "2026-10-22T10:15:00Z",
+              "raw": "2026-10-22T10:15:00Z"
+            },
+            {
+              "id": "r15c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r15c2",
+              "text": "75,000",
+              "raw": "75000"
+            }
+          ]
+        },
+        {
+          "id": "r16",
+          "cells": [
+            {
+              "id": "r16c0",
+              "text": "2026-10-22T10:16:00Z",
+              "raw": "2026-10-22T10:16:00Z"
+            },
+            {
+              "id": "r16c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r16c2",
+              "text": "76,000",
+              "raw": "76000"
+            }
+          ]
+        },
+        {
+          "id": "r17",
+          "cells": [
+            {
+              "id": "r17c0",
+              "text": "2026-10-22T10:17:00Z",
+              "raw": "2026-10-22T10:17:00Z"
+            },
+            {
+              "id": "r17c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r17c2",
+              "text": "77,000",
+              "raw": "77000"
+            }
+          ]
+        },
+        {
+          "id": "r18",
+          "cells": [
+            {
+              "id": "r18c0",
+              "text": "2026-10-22T10:18:00Z",
+              "raw": "2026-10-22T10:18:00Z"
+            },
+            {
+              "id": "r18c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r18c2",
+              "text": "78,000",
+              "raw": "78000"
+            }
+          ]
+        },
+        {
+          "id": "r19",
+          "cells": [
+            {
+              "id": "r19c0",
+              "text": "2026-10-22T10:19:00Z",
+              "raw": "2026-10-22T10:19:00Z"
+            },
+            {
+              "id": "r19c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r19c2",
+              "text": "79,000",
+              "raw": "79000"
+            }
+          ]
+        },
+        {
+          "id": "r20",
+          "cells": [
+            {
+              "id": "r20c0",
+              "text": "2026-10-22T10:20:00Z",
+              "raw": "2026-10-22T10:20:00Z"
+            },
+            {
+              "id": "r20c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r20c2",
+              "text": "80,000",
+              "raw": "80000"
+            }
+          ]
+        },
+        {
+          "id": "r21",
+          "cells": [
+            {
+              "id": "r21c0",
+              "text": "2026-10-22T10:21:00Z",
+              "raw": "2026-10-22T10:21:00Z"
+            },
+            {
+              "id": "r21c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r21c2",
+              "text": "81,000",
+              "raw": "81000"
+            }
+          ]
+        },
+        {
+          "id": "r22",
+          "cells": [
+            {
+              "id": "r22c0",
+              "text": "2026-10-22T10:22:00Z",
+              "raw": "2026-10-22T10:22:00Z"
+            },
+            {
+              "id": "r22c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r22c2",
+              "text": "82,000",
+              "raw": "82000"
+            }
+          ]
+        },
+        {
+          "id": "r23",
+          "cells": [
+            {
+              "id": "r23c0",
+              "text": "2026-10-22T10:23:00Z",
+              "raw": "2026-10-22T10:23:00Z"
+            },
+            {
+              "id": "r23c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r23c2",
+              "text": "83,000",
+              "raw": "83000"
+            }
+          ]
+        },
+        {
+          "id": "r24",
+          "cells": [
+            {
+              "id": "r24c0",
+              "text": "2026-10-22T10:24:00Z",
+              "raw": "2026-10-22T10:24:00Z"
+            },
+            {
+              "id": "r24c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r24c2",
+              "text": "84,000",
+              "raw": "84000"
+            }
+          ]
+        },
+        {
+          "id": "r25",
+          "cells": [
+            {
+              "id": "r25c0",
+              "text": "2026-10-22T10:25:00Z",
+              "raw": "2026-10-22T10:25:00Z"
+            },
+            {
+              "id": "r25c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r25c2",
+              "text": "85,000",
+              "raw": "85000"
+            }
+          ]
+        },
+        {
+          "id": "r26",
+          "cells": [
+            {
+              "id": "r26c0",
+              "text": "2026-10-22T10:26:00Z",
+              "raw": "2026-10-22T10:26:00Z"
+            },
+            {
+              "id": "r26c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r26c2",
+              "text": "86,000",
+              "raw": "86000"
+            }
+          ]
+        },
+        {
+          "id": "r27",
+          "cells": [
+            {
+              "id": "r27c0",
+              "text": "2026-10-22T10:27:00Z",
+              "raw": "2026-10-22T10:27:00Z"
+            },
+            {
+              "id": "r27c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r27c2",
+              "text": "87,000",
+              "raw": "87000"
+            }
+          ]
+        },
+        {
+          "id": "r28",
+          "cells": [
+            {
+              "id": "r28c0",
+              "text": "2026-10-22T10:28:00Z",
+              "raw": "2026-10-22T10:28:00Z"
+            },
+            {
+              "id": "r28c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r28c2",
+              "text": "88,000",
+              "raw": "88000"
+            }
+          ]
+        },
+        {
+          "id": "r29",
+          "cells": [
+            {
+              "id": "r29c0",
+              "text": "2026-10-22T10:29:00Z",
+              "raw": "2026-10-22T10:29:00Z"
+            },
+            {
+              "id": "r29c1",
+              "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "r29c2",
+              "text": "89,000",
+              "raw": "89000"
+            }
+          ]
+        }
+      ],
+      "has_chart": true,
+      "chart": {
+        "label": "Amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏ by minute, 30 points. Oct 22, 10:00–10:29 UTC. Peak 89K at 10:29.",
+        "caption": "Oct 22, 10:00–10:29 UTC. Peak 89K at 10:29.",
+        "view_box": "0 0 560 188",
+        "has_bars": false,
+        "bars": [],
+        "has_line": true,
+        "line": "M52 70.8 L69.2 69.3 L86.5 67.8 L103.7 66.2 L121 64.7 L138.2 63.2 L155.4 61.7 L172.7 60.2 L189.9 58.6 L207.2 57.1 L224.4 55.6 L241.7 54.1 L258.9 52.6 L276.1 51 L293.4 49.5 L310.6 48 L327.9 46.5 L345.1 45 L362.3 43.4 L379.6 41.9 L396.8 40.4 L414.1 38.9 L431.3 37.4 L448.6 35.8 L465.8 34.3 L483 32.8 L500.3 31.3 L517.5 29.8 L534.8 28.2 L552 26.7",
+        "area": "M52 70.8 L69.2 69.3 L86.5 67.8 L103.7 66.2 L121 64.7 L138.2 63.2 L155.4 61.7 L172.7 60.2 L189.9 58.6 L207.2 57.1 L224.4 55.6 L241.7 54.1 L258.9 52.6 L276.1 51 L293.4 49.5 L310.6 48 L327.9 46.5 L345.1 45 L362.3 43.4 L379.6 41.9 L396.8 40.4 L414.1 38.9 L431.3 37.4 L448.6 35.8 L465.8 34.3 L483 32.8 L500.3 31.3 L517.5 29.8 L534.8 28.2 L552 26.7 L552 162 L52 162 Z",
+        "grid": [
+          {
+            "id": "g0",
+            "y": "162",
+            "label_y": "165.5",
+            "text": "0"
+          },
+          {
+            "id": "g1",
+            "y": "124",
+            "label_y": "127.5",
+            "text": "25K"
+          },
+          {
+            "id": "g2",
+            "y": "86",
+            "label_y": "89.5",
+            "text": "50K"
+          },
+          {
+            "id": "g3",
+            "y": "48",
+            "label_y": "51.5",
+            "text": "75K"
+          },
+          {
+            "id": "g4",
+            "y": "10",
+            "label_y": "13.5",
+            "text": "100K"
+          }
+        ],
+        "ticks": [
+          {
+            "id": "t0",
+            "x": "52",
+            "anchor": "start",
+            "text": "10:00"
+          },
+          {
+            "id": "t1",
+            "x": "172.7",
+            "anchor": "middle",
+            "text": "10:07"
+          },
+          {
+            "id": "t2",
+            "x": "310.6",
+            "anchor": "middle",
+            "text": "10:15"
+          },
+          {
+            "id": "t3",
+            "x": "431.3",
+            "anchor": "middle",
+            "text": "10:22"
+          },
+          {
+            "id": "t4",
+            "x": "552",
+            "anchor": "end",
+            "text": "10:29"
+          }
+        ]
+      },
+      "has_receipt": true,
+      "receipt_digest": "sha256:receipt-timeline",
+      "receipt": [
+        {
+          "id": "digest",
+          "label": "Receipt digest",
+          "value": "sha256:receipt-timeline",
+          "raw": ""
+        },
+        {
+          "id": "result",
+          "label": "Result digest",
+          "value": "sha256:d4d53bcf405b9065b1ef9faa5d792c1a5ac43548e9a788eaf3cb616d8f19aebf",
+          "raw": ""
+        },
+        {
+          "id": "mode",
+          "label": "Mode",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "app",
+          "label": "App",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "work",
+          "label": "Saved work",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "publication",
+          "label": "Publication",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "definition",
+          "label": "Definition digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "view",
+          "label": "View",
+          "value": "timeline",
+          "raw": ""
+        },
+        {
+          "id": "operator",
+          "label": "Operator version",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "snapshot",
+          "label": "Record snapshot sequence",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "principal",
+          "label": "Principal",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "membership",
+          "label": "Membership epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "policy",
+          "label": "Policy epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "filter",
+          "label": "Filter epoch",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "query",
+          "label": "Query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "predicate",
+          "label": "Effective query digest",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "scope",
+          "label": "Total scope",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "partial",
+          "label": "Partial",
+          "value": "",
+          "raw": ""
+        },
+        {
+          "id": "truncated",
+          "label": "Truncated page",
+          "value": "",
+          "raw": ""
+        }
+      ],
+      "receipt_json": "{\n  \"digest\": \"sha256:receipt-timeline\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:d4d53bcf405b9065b1ef9faa5d792c1a5ac43548e9a788eaf3cb616d8f19aebf\",\n  \"source_revisions\": [],\n  \"view_id\": \"timeline\"\n}"
+    }
+  ],
+  "parts": [
+    {
+      "id": "summary",
+      "anchor": "part-summary",
+      "title": "summary <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "summary",
+      "class": "document-part document-column-0 document-width-12 document-row-1",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.summary",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [
+        {
+          "id": "summary",
+          "title": "summary <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "kind": "summary",
+          "state": "ready",
+          "badge": "ready",
+          "message": "",
+          "idle": false,
+          "loading": false,
+          "ready": true,
+          "empty": false,
+          "failed": false,
+          "denied": false,
+          "has_summary": true,
+          "summary": [
+            {
+              "id": "m0",
+              "label": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "value": "summary value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "summary value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "m1",
+              "label": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "value": "1,140,000",
+              "raw": "1140000"
+            }
+          ],
+          "has_table": false,
+          "columns": [],
+          "rows": [],
+          "has_chart": false,
+          "chart": {
+            "label": "",
+            "caption": "",
+            "view_box": "",
+            "has_bars": false,
+            "bars": [],
+            "has_line": false,
+            "line": "",
+            "area": "",
+            "grid": [],
+            "ticks": []
+          },
+          "has_receipt": true,
+          "receipt_digest": "sha256:receipt-summary",
+          "receipt": [
+            {
+              "id": "digest",
+              "label": "Receipt digest",
+              "value": "sha256:receipt-summary",
+              "raw": ""
+            },
+            {
+              "id": "result",
+              "label": "Result digest",
+              "value": "sha256:7b963af80a69354a7df697684644c325753390eff52b244b5d5e03094dfeb170",
+              "raw": ""
+            },
+            {
+              "id": "mode",
+              "label": "Mode",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "app",
+              "label": "App",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "work",
+              "label": "Saved work",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "publication",
+              "label": "Publication",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "definition",
+              "label": "Definition digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "view",
+              "label": "View",
+              "value": "summary",
+              "raw": ""
+            },
+            {
+              "id": "operator",
+              "label": "Operator version",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "snapshot",
+              "label": "Record snapshot sequence",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "principal",
+              "label": "Principal",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "membership",
+              "label": "Membership epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "policy",
+              "label": "Policy epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "filter",
+              "label": "Filter epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "query",
+              "label": "Query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "predicate",
+              "label": "Effective query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "scope",
+              "label": "Total scope",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "partial",
+              "label": "Partial",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "truncated",
+              "label": "Truncated page",
+              "value": "",
+              "raw": ""
+            }
+          ],
+          "receipt_json": "{\n  \"digest\": \"sha256:receipt-summary\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:7b963af80a69354a7df697684644c325753390eff52b244b5d5e03094dfeb170\",\n  \"source_revisions\": [],\n  \"view_id\": \"summary\"\n}"
+        }
+      ],
+      "has_record_components": false,
+      "record_components": []
+    },
+    {
+      "id": "table",
+      "anchor": "part-table",
+      "title": "table <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "table",
+      "class": "document-part document-column-0 document-width-12 document-row-2",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.table",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [
+        {
+          "id": "table",
+          "title": "table <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "kind": "table",
+          "state": "ready",
+          "badge": "ready",
+          "message": "",
+          "idle": false,
+          "loading": false,
+          "ready": true,
+          "empty": false,
+          "failed": false,
+          "denied": false,
+          "has_summary": false,
+          "summary": [],
+          "has_table": true,
+          "columns": [
+            {
+              "id": "c0",
+              "text": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": ""
+            },
+            {
+              "id": "c1",
+              "text": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": ""
+            }
+          ],
+          "rows": [
+            {
+              "id": "r0",
+              "cells": [
+                {
+                  "id": "r0c0",
+                  "text": "row 0 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "row 0 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r0c1",
+                  "text": "1",
+                  "raw": "1"
+                }
+              ]
+            },
+            {
+              "id": "r1",
+              "cells": [
+                {
+                  "id": "r1c0",
+                  "text": "row 1 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "row 1 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r1c1",
+                  "text": "2",
+                  "raw": "2"
+                }
+              ]
+            },
+            {
+              "id": "r2",
+              "cells": [
+                {
+                  "id": "r2c0",
+                  "text": "row 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "row 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r2c1",
+                  "text": "3",
+                  "raw": "3"
+                }
+              ]
+            }
+          ],
+          "has_chart": false,
+          "chart": {
+            "label": "",
+            "caption": "",
+            "view_box": "",
+            "has_bars": false,
+            "bars": [],
+            "has_line": false,
+            "line": "",
+            "area": "",
+            "grid": [],
+            "ticks": []
+          },
+          "has_receipt": true,
+          "receipt_digest": "sha256:receipt-table",
+          "receipt": [
+            {
+              "id": "digest",
+              "label": "Receipt digest",
+              "value": "sha256:receipt-table",
+              "raw": ""
+            },
+            {
+              "id": "result",
+              "label": "Result digest",
+              "value": "sha256:bb05471294d8ee8b1ee2eec595b33c72d7522efcde84ec2f8766f3b77a4978b7",
+              "raw": ""
+            },
+            {
+              "id": "mode",
+              "label": "Mode",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "app",
+              "label": "App",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "work",
+              "label": "Saved work",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "publication",
+              "label": "Publication",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "definition",
+              "label": "Definition digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "view",
+              "label": "View",
+              "value": "table",
+              "raw": ""
+            },
+            {
+              "id": "operator",
+              "label": "Operator version",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "snapshot",
+              "label": "Record snapshot sequence",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "principal",
+              "label": "Principal",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "membership",
+              "label": "Membership epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "policy",
+              "label": "Policy epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "filter",
+              "label": "Filter epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "query",
+              "label": "Query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "predicate",
+              "label": "Effective query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "scope",
+              "label": "Total scope",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "partial",
+              "label": "Partial",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "truncated",
+              "label": "Truncated page",
+              "value": "",
+              "raw": ""
+            }
+          ],
+          "receipt_json": "{\n  \"digest\": \"sha256:receipt-table\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:bb05471294d8ee8b1ee2eec595b33c72d7522efcde84ec2f8766f3b77a4978b7\",\n  \"source_revisions\": [],\n  \"view_id\": \"table\"\n}"
+        }
+      ],
+      "has_record_components": false,
+      "record_components": []
+    },
+    {
+      "id": "detail",
+      "anchor": "part-detail",
+      "title": "detail <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "detail",
+      "class": "document-part document-column-0 document-width-12 document-row-3",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.detail",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [
+        {
+          "id": "detail",
+          "title": "detail <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "kind": "detail",
+          "state": "ready",
+          "badge": "ready",
+          "message": "",
+          "idle": false,
+          "loading": false,
+          "ready": true,
+          "empty": false,
+          "failed": false,
+          "denied": false,
+          "has_summary": true,
+          "summary": [
+            {
+              "id": "m0",
+              "label": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "value": "detail value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "detail value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "m1",
+              "label": "note <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "value": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW<script>alert(1)</script>",
+              "raw": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW<script>alert(1)</script>"
+            },
+            {
+              "id": "m2",
+              "label": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "value": "42",
+              "raw": "42"
+            }
+          ],
+          "has_table": false,
+          "columns": [],
+          "rows": [],
+          "has_chart": false,
+          "chart": {
+            "label": "",
+            "caption": "",
+            "view_box": "",
+            "has_bars": false,
+            "bars": [],
+            "has_line": false,
+            "line": "",
+            "area": "",
+            "grid": [],
+            "ticks": []
+          },
+          "has_receipt": true,
+          "receipt_digest": "sha256:receipt-detail",
+          "receipt": [
+            {
+              "id": "digest",
+              "label": "Receipt digest",
+              "value": "sha256:receipt-detail",
+              "raw": ""
+            },
+            {
+              "id": "result",
+              "label": "Result digest",
+              "value": "sha256:eb0b7f87e9cc524df00eb14ed6957e9bc13da3d282c41287c72792e52ea0f2b3",
+              "raw": ""
+            },
+            {
+              "id": "mode",
+              "label": "Mode",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "app",
+              "label": "App",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "work",
+              "label": "Saved work",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "publication",
+              "label": "Publication",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "definition",
+              "label": "Definition digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "view",
+              "label": "View",
+              "value": "detail",
+              "raw": ""
+            },
+            {
+              "id": "operator",
+              "label": "Operator version",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "snapshot",
+              "label": "Record snapshot sequence",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "principal",
+              "label": "Principal",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "membership",
+              "label": "Membership epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "policy",
+              "label": "Policy epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "filter",
+              "label": "Filter epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "query",
+              "label": "Query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "predicate",
+              "label": "Effective query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "scope",
+              "label": "Total scope",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "partial",
+              "label": "Partial",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "truncated",
+              "label": "Truncated page",
+              "value": "",
+              "raw": ""
+            }
+          ],
+          "receipt_json": "{\n  \"digest\": \"sha256:receipt-detail\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:eb0b7f87e9cc524df00eb14ed6957e9bc13da3d282c41287c72792e52ea0f2b3\",\n  \"source_revisions\": [],\n  \"view_id\": \"detail\"\n}"
+        }
+      ],
+      "has_record_components": false,
+      "record_components": []
+    },
+    {
+      "id": "timeline",
+      "anchor": "part-timeline",
+      "title": "timeline <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "timeline",
+      "class": "document-part document-column-0 document-width-12 document-row-4",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.timeline",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [
+        {
+          "id": "timeline",
+          "title": "timeline <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "kind": "timeline",
+          "state": "ready",
+          "badge": "ready",
+          "message": "",
+          "idle": false,
+          "loading": false,
+          "ready": true,
+          "empty": false,
+          "failed": false,
+          "denied": false,
+          "has_summary": false,
+          "summary": [],
+          "has_table": true,
+          "columns": [
+            {
+              "id": "c0",
+              "text": "minute",
+              "raw": ""
+            },
+            {
+              "id": "c1",
+              "text": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": ""
+            },
+            {
+              "id": "c2",
+              "text": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": ""
+            }
+          ],
+          "rows": [
+            {
+              "id": "r0",
+              "cells": [
+                {
+                  "id": "r0c0",
+                  "text": "2026-10-22T10:00:00Z",
+                  "raw": "2026-10-22T10:00:00Z"
+                },
+                {
+                  "id": "r0c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r0c2",
+                  "text": "60,000",
+                  "raw": "60000"
+                }
+              ]
+            },
+            {
+              "id": "r1",
+              "cells": [
+                {
+                  "id": "r1c0",
+                  "text": "2026-10-22T10:01:00Z",
+                  "raw": "2026-10-22T10:01:00Z"
+                },
+                {
+                  "id": "r1c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r1c2",
+                  "text": "61,000",
+                  "raw": "61000"
+                }
+              ]
+            },
+            {
+              "id": "r2",
+              "cells": [
+                {
+                  "id": "r2c0",
+                  "text": "2026-10-22T10:02:00Z",
+                  "raw": "2026-10-22T10:02:00Z"
+                },
+                {
+                  "id": "r2c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r2c2",
+                  "text": "62,000",
+                  "raw": "62000"
+                }
+              ]
+            },
+            {
+              "id": "r3",
+              "cells": [
+                {
+                  "id": "r3c0",
+                  "text": "2026-10-22T10:03:00Z",
+                  "raw": "2026-10-22T10:03:00Z"
+                },
+                {
+                  "id": "r3c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r3c2",
+                  "text": "63,000",
+                  "raw": "63000"
+                }
+              ]
+            },
+            {
+              "id": "r4",
+              "cells": [
+                {
+                  "id": "r4c0",
+                  "text": "2026-10-22T10:04:00Z",
+                  "raw": "2026-10-22T10:04:00Z"
+                },
+                {
+                  "id": "r4c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r4c2",
+                  "text": "64,000",
+                  "raw": "64000"
+                }
+              ]
+            },
+            {
+              "id": "r5",
+              "cells": [
+                {
+                  "id": "r5c0",
+                  "text": "2026-10-22T10:05:00Z",
+                  "raw": "2026-10-22T10:05:00Z"
+                },
+                {
+                  "id": "r5c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r5c2",
+                  "text": "65,000",
+                  "raw": "65000"
+                }
+              ]
+            },
+            {
+              "id": "r6",
+              "cells": [
+                {
+                  "id": "r6c0",
+                  "text": "2026-10-22T10:06:00Z",
+                  "raw": "2026-10-22T10:06:00Z"
+                },
+                {
+                  "id": "r6c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r6c2",
+                  "text": "66,000",
+                  "raw": "66000"
+                }
+              ]
+            },
+            {
+              "id": "r7",
+              "cells": [
+                {
+                  "id": "r7c0",
+                  "text": "2026-10-22T10:07:00Z",
+                  "raw": "2026-10-22T10:07:00Z"
+                },
+                {
+                  "id": "r7c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r7c2",
+                  "text": "67,000",
+                  "raw": "67000"
+                }
+              ]
+            },
+            {
+              "id": "r8",
+              "cells": [
+                {
+                  "id": "r8c0",
+                  "text": "2026-10-22T10:08:00Z",
+                  "raw": "2026-10-22T10:08:00Z"
+                },
+                {
+                  "id": "r8c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r8c2",
+                  "text": "68,000",
+                  "raw": "68000"
+                }
+              ]
+            },
+            {
+              "id": "r9",
+              "cells": [
+                {
+                  "id": "r9c0",
+                  "text": "2026-10-22T10:09:00Z",
+                  "raw": "2026-10-22T10:09:00Z"
+                },
+                {
+                  "id": "r9c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r9c2",
+                  "text": "69,000",
+                  "raw": "69000"
+                }
+              ]
+            },
+            {
+              "id": "r10",
+              "cells": [
+                {
+                  "id": "r10c0",
+                  "text": "2026-10-22T10:10:00Z",
+                  "raw": "2026-10-22T10:10:00Z"
+                },
+                {
+                  "id": "r10c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r10c2",
+                  "text": "70,000",
+                  "raw": "70000"
+                }
+              ]
+            },
+            {
+              "id": "r11",
+              "cells": [
+                {
+                  "id": "r11c0",
+                  "text": "2026-10-22T10:11:00Z",
+                  "raw": "2026-10-22T10:11:00Z"
+                },
+                {
+                  "id": "r11c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r11c2",
+                  "text": "71,000",
+                  "raw": "71000"
+                }
+              ]
+            },
+            {
+              "id": "r12",
+              "cells": [
+                {
+                  "id": "r12c0",
+                  "text": "2026-10-22T10:12:00Z",
+                  "raw": "2026-10-22T10:12:00Z"
+                },
+                {
+                  "id": "r12c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r12c2",
+                  "text": "72,000",
+                  "raw": "72000"
+                }
+              ]
+            },
+            {
+              "id": "r13",
+              "cells": [
+                {
+                  "id": "r13c0",
+                  "text": "2026-10-22T10:13:00Z",
+                  "raw": "2026-10-22T10:13:00Z"
+                },
+                {
+                  "id": "r13c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r13c2",
+                  "text": "73,000",
+                  "raw": "73000"
+                }
+              ]
+            },
+            {
+              "id": "r14",
+              "cells": [
+                {
+                  "id": "r14c0",
+                  "text": "2026-10-22T10:14:00Z",
+                  "raw": "2026-10-22T10:14:00Z"
+                },
+                {
+                  "id": "r14c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r14c2",
+                  "text": "74,000",
+                  "raw": "74000"
+                }
+              ]
+            },
+            {
+              "id": "r15",
+              "cells": [
+                {
+                  "id": "r15c0",
+                  "text": "2026-10-22T10:15:00Z",
+                  "raw": "2026-10-22T10:15:00Z"
+                },
+                {
+                  "id": "r15c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r15c2",
+                  "text": "75,000",
+                  "raw": "75000"
+                }
+              ]
+            },
+            {
+              "id": "r16",
+              "cells": [
+                {
+                  "id": "r16c0",
+                  "text": "2026-10-22T10:16:00Z",
+                  "raw": "2026-10-22T10:16:00Z"
+                },
+                {
+                  "id": "r16c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r16c2",
+                  "text": "76,000",
+                  "raw": "76000"
+                }
+              ]
+            },
+            {
+              "id": "r17",
+              "cells": [
+                {
+                  "id": "r17c0",
+                  "text": "2026-10-22T10:17:00Z",
+                  "raw": "2026-10-22T10:17:00Z"
+                },
+                {
+                  "id": "r17c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r17c2",
+                  "text": "77,000",
+                  "raw": "77000"
+                }
+              ]
+            },
+            {
+              "id": "r18",
+              "cells": [
+                {
+                  "id": "r18c0",
+                  "text": "2026-10-22T10:18:00Z",
+                  "raw": "2026-10-22T10:18:00Z"
+                },
+                {
+                  "id": "r18c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r18c2",
+                  "text": "78,000",
+                  "raw": "78000"
+                }
+              ]
+            },
+            {
+              "id": "r19",
+              "cells": [
+                {
+                  "id": "r19c0",
+                  "text": "2026-10-22T10:19:00Z",
+                  "raw": "2026-10-22T10:19:00Z"
+                },
+                {
+                  "id": "r19c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r19c2",
+                  "text": "79,000",
+                  "raw": "79000"
+                }
+              ]
+            },
+            {
+              "id": "r20",
+              "cells": [
+                {
+                  "id": "r20c0",
+                  "text": "2026-10-22T10:20:00Z",
+                  "raw": "2026-10-22T10:20:00Z"
+                },
+                {
+                  "id": "r20c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r20c2",
+                  "text": "80,000",
+                  "raw": "80000"
+                }
+              ]
+            },
+            {
+              "id": "r21",
+              "cells": [
+                {
+                  "id": "r21c0",
+                  "text": "2026-10-22T10:21:00Z",
+                  "raw": "2026-10-22T10:21:00Z"
+                },
+                {
+                  "id": "r21c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r21c2",
+                  "text": "81,000",
+                  "raw": "81000"
+                }
+              ]
+            },
+            {
+              "id": "r22",
+              "cells": [
+                {
+                  "id": "r22c0",
+                  "text": "2026-10-22T10:22:00Z",
+                  "raw": "2026-10-22T10:22:00Z"
+                },
+                {
+                  "id": "r22c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r22c2",
+                  "text": "82,000",
+                  "raw": "82000"
+                }
+              ]
+            },
+            {
+              "id": "r23",
+              "cells": [
+                {
+                  "id": "r23c0",
+                  "text": "2026-10-22T10:23:00Z",
+                  "raw": "2026-10-22T10:23:00Z"
+                },
+                {
+                  "id": "r23c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r23c2",
+                  "text": "83,000",
+                  "raw": "83000"
+                }
+              ]
+            },
+            {
+              "id": "r24",
+              "cells": [
+                {
+                  "id": "r24c0",
+                  "text": "2026-10-22T10:24:00Z",
+                  "raw": "2026-10-22T10:24:00Z"
+                },
+                {
+                  "id": "r24c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r24c2",
+                  "text": "84,000",
+                  "raw": "84000"
+                }
+              ]
+            },
+            {
+              "id": "r25",
+              "cells": [
+                {
+                  "id": "r25c0",
+                  "text": "2026-10-22T10:25:00Z",
+                  "raw": "2026-10-22T10:25:00Z"
+                },
+                {
+                  "id": "r25c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r25c2",
+                  "text": "85,000",
+                  "raw": "85000"
+                }
+              ]
+            },
+            {
+              "id": "r26",
+              "cells": [
+                {
+                  "id": "r26c0",
+                  "text": "2026-10-22T10:26:00Z",
+                  "raw": "2026-10-22T10:26:00Z"
+                },
+                {
+                  "id": "r26c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r26c2",
+                  "text": "86,000",
+                  "raw": "86000"
+                }
+              ]
+            },
+            {
+              "id": "r27",
+              "cells": [
+                {
+                  "id": "r27c0",
+                  "text": "2026-10-22T10:27:00Z",
+                  "raw": "2026-10-22T10:27:00Z"
+                },
+                {
+                  "id": "r27c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r27c2",
+                  "text": "87,000",
+                  "raw": "87000"
+                }
+              ]
+            },
+            {
+              "id": "r28",
+              "cells": [
+                {
+                  "id": "r28c0",
+                  "text": "2026-10-22T10:28:00Z",
+                  "raw": "2026-10-22T10:28:00Z"
+                },
+                {
+                  "id": "r28c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r28c2",
+                  "text": "88,000",
+                  "raw": "88000"
+                }
+              ]
+            },
+            {
+              "id": "r29",
+              "cells": [
+                {
+                  "id": "r29c0",
+                  "text": "2026-10-22T10:29:00Z",
+                  "raw": "2026-10-22T10:29:00Z"
+                },
+                {
+                  "id": "r29c1",
+                  "text": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "point <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r29c2",
+                  "text": "89,000",
+                  "raw": "89000"
+                }
+              ]
+            }
+          ],
+          "has_chart": true,
+          "chart": {
+            "label": "Amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏ by minute, 30 points. Oct 22, 10:00–10:29 UTC. Peak 89K at 10:29.",
+            "caption": "Oct 22, 10:00–10:29 UTC. Peak 89K at 10:29.",
+            "view_box": "0 0 560 188",
+            "has_bars": false,
+            "bars": [],
+            "has_line": true,
+            "line": "M52 70.8 L69.2 69.3 L86.5 67.8 L103.7 66.2 L121 64.7 L138.2 63.2 L155.4 61.7 L172.7 60.2 L189.9 58.6 L207.2 57.1 L224.4 55.6 L241.7 54.1 L258.9 52.6 L276.1 51 L293.4 49.5 L310.6 48 L327.9 46.5 L345.1 45 L362.3 43.4 L379.6 41.9 L396.8 40.4 L414.1 38.9 L431.3 37.4 L448.6 35.8 L465.8 34.3 L483 32.8 L500.3 31.3 L517.5 29.8 L534.8 28.2 L552 26.7",
+            "area": "M52 70.8 L69.2 69.3 L86.5 67.8 L103.7 66.2 L121 64.7 L138.2 63.2 L155.4 61.7 L172.7 60.2 L189.9 58.6 L207.2 57.1 L224.4 55.6 L241.7 54.1 L258.9 52.6 L276.1 51 L293.4 49.5 L310.6 48 L327.9 46.5 L345.1 45 L362.3 43.4 L379.6 41.9 L396.8 40.4 L414.1 38.9 L431.3 37.4 L448.6 35.8 L465.8 34.3 L483 32.8 L500.3 31.3 L517.5 29.8 L534.8 28.2 L552 26.7 L552 162 L52 162 Z",
+            "grid": [
+              {
+                "id": "g0",
+                "y": "162",
+                "label_y": "165.5",
+                "text": "0"
+              },
+              {
+                "id": "g1",
+                "y": "124",
+                "label_y": "127.5",
+                "text": "25K"
+              },
+              {
+                "id": "g2",
+                "y": "86",
+                "label_y": "89.5",
+                "text": "50K"
+              },
+              {
+                "id": "g3",
+                "y": "48",
+                "label_y": "51.5",
+                "text": "75K"
+              },
+              {
+                "id": "g4",
+                "y": "10",
+                "label_y": "13.5",
+                "text": "100K"
+              }
+            ],
+            "ticks": [
+              {
+                "id": "t0",
+                "x": "52",
+                "anchor": "start",
+                "text": "10:00"
+              },
+              {
+                "id": "t1",
+                "x": "172.7",
+                "anchor": "middle",
+                "text": "10:07"
+              },
+              {
+                "id": "t2",
+                "x": "310.6",
+                "anchor": "middle",
+                "text": "10:15"
+              },
+              {
+                "id": "t3",
+                "x": "431.3",
+                "anchor": "middle",
+                "text": "10:22"
+              },
+              {
+                "id": "t4",
+                "x": "552",
+                "anchor": "end",
+                "text": "10:29"
+              }
+            ]
+          },
+          "has_receipt": true,
+          "receipt_digest": "sha256:receipt-timeline",
+          "receipt": [
+            {
+              "id": "digest",
+              "label": "Receipt digest",
+              "value": "sha256:receipt-timeline",
+              "raw": ""
+            },
+            {
+              "id": "result",
+              "label": "Result digest",
+              "value": "sha256:d4d53bcf405b9065b1ef9faa5d792c1a5ac43548e9a788eaf3cb616d8f19aebf",
+              "raw": ""
+            },
+            {
+              "id": "mode",
+              "label": "Mode",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "app",
+              "label": "App",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "work",
+              "label": "Saved work",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "publication",
+              "label": "Publication",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "definition",
+              "label": "Definition digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "view",
+              "label": "View",
+              "value": "timeline",
+              "raw": ""
+            },
+            {
+              "id": "operator",
+              "label": "Operator version",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "snapshot",
+              "label": "Record snapshot sequence",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "principal",
+              "label": "Principal",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "membership",
+              "label": "Membership epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "policy",
+              "label": "Policy epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "filter",
+              "label": "Filter epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "query",
+              "label": "Query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "predicate",
+              "label": "Effective query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "scope",
+              "label": "Total scope",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "partial",
+              "label": "Partial",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "truncated",
+              "label": "Truncated page",
+              "value": "",
+              "raw": ""
+            }
+          ],
+          "receipt_json": "{\n  \"digest\": \"sha256:receipt-timeline\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:d4d53bcf405b9065b1ef9faa5d792c1a5ac43548e9a788eaf3cb616d8f19aebf\",\n  \"source_revisions\": [],\n  \"view_id\": \"timeline\"\n}"
+        }
+      ],
+      "has_record_components": false,
+      "record_components": []
+    },
+    {
+      "id": "chart",
+      "anchor": "part-chart",
+      "title": "chart <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "chart",
+      "class": "document-part document-column-0 document-width-12 document-row-5",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.chart",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [
+        {
+          "id": "chart",
+          "title": "chart <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "kind": "chart",
+          "state": "ready",
+          "badge": "ready",
+          "message": "",
+          "idle": false,
+          "loading": false,
+          "ready": true,
+          "empty": false,
+          "failed": false,
+          "denied": false,
+          "has_summary": false,
+          "summary": [],
+          "has_table": true,
+          "columns": [
+            {
+              "id": "c0",
+              "text": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": ""
+            },
+            {
+              "id": "c1",
+              "text": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": ""
+            }
+          ],
+          "rows": [
+            {
+              "id": "r0",
+              "cells": [
+                {
+                  "id": "r0c0",
+                  "text": "bar 0 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "bar 0 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r0c1",
+                  "text": "10",
+                  "raw": "10"
+                }
+              ]
+            },
+            {
+              "id": "r1",
+              "cells": [
+                {
+                  "id": "r1c0",
+                  "text": "bar 1 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "bar 1 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r1c1",
+                  "text": "20",
+                  "raw": "20"
+                }
+              ]
+            },
+            {
+              "id": "r2",
+              "cells": [
+                {
+                  "id": "r2c0",
+                  "text": "bar 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "bar 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r2c1",
+                  "text": "30",
+                  "raw": "30"
+                }
+              ]
+            }
+          ],
+          "has_chart": true,
+          "chart": {
+            "label": "Amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏ by column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3c;i&#x3e;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏, 3 bars. Peak 30: bar 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏.",
+            "caption": "Peak 30: bar 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏.",
+            "view_box": "0 0 560 188",
+            "has_bars": true,
+            "bars": [
+              {
+                "id": "b0",
+                "x": "82",
+                "y": "111.3",
+                "width": "106.7",
+                "height": "50.7",
+                "class": "cv-bar",
+                "tip": "bar 0 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏ · 10"
+              },
+              {
+                "id": "b1",
+                "x": "248.7",
+                "y": "60.7",
+                "width": "106.7",
+                "height": "101.3",
+                "class": "cv-bar",
+                "tip": "bar 1 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏ · 20"
+              },
+              {
+                "id": "b2",
+                "x": "415.3",
+                "y": "10",
+                "width": "106.7",
+                "height": "152",
+                "class": "cv-bar is-peak",
+                "tip": "bar 2 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏ · 30"
+              }
+            ],
+            "has_line": false,
+            "line": "",
+            "area": "",
+            "grid": [
+              {
+                "id": "g0",
+                "y": "162",
+                "label_y": "165.5",
+                "text": "0"
+              },
+              {
+                "id": "g1",
+                "y": "111.3",
+                "label_y": "114.8",
+                "text": "10"
+              },
+              {
+                "id": "g2",
+                "y": "60.7",
+                "label_y": "64.2",
+                "text": "20"
+              },
+              {
+                "id": "g3",
+                "y": "10",
+                "label_y": "13.5",
+                "text": "30"
+              }
+            ],
+            "ticks": [
+              {
+                "id": "t0",
+                "x": "135.3",
+                "anchor": "middle",
+                "text": "bar 0 <scri…"
+              },
+              {
+                "id": "t1",
+                "x": "302",
+                "anchor": "middle",
+                "text": "bar 1 <scri…"
+              },
+              {
+                "id": "t2",
+                "x": "468.7",
+                "anchor": "middle",
+                "text": "bar 2 <scri…"
+              }
+            ]
+          },
+          "has_receipt": true,
+          "receipt_digest": "sha256:receipt-chart",
+          "receipt": [
+            {
+              "id": "digest",
+              "label": "Receipt digest",
+              "value": "sha256:receipt-chart",
+              "raw": ""
+            },
+            {
+              "id": "result",
+              "label": "Result digest",
+              "value": "sha256:0e870755f73f7b84cb7e70eef90839fda9c21dff10c8cfe85e699a6464e345da",
+              "raw": ""
+            },
+            {
+              "id": "mode",
+              "label": "Mode",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "app",
+              "label": "App",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "work",
+              "label": "Saved work",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "publication",
+              "label": "Publication",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "definition",
+              "label": "Definition digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "view",
+              "label": "View",
+              "value": "chart",
+              "raw": ""
+            },
+            {
+              "id": "operator",
+              "label": "Operator version",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "snapshot",
+              "label": "Record snapshot sequence",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "principal",
+              "label": "Principal",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "membership",
+              "label": "Membership epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "policy",
+              "label": "Policy epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "filter",
+              "label": "Filter epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "query",
+              "label": "Query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "predicate",
+              "label": "Effective query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "scope",
+              "label": "Total scope",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "partial",
+              "label": "Partial",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "truncated",
+              "label": "Truncated page",
+              "value": "",
+              "raw": ""
+            }
+          ],
+          "receipt_json": "{\n  \"digest\": \"sha256:receipt-chart\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:0e870755f73f7b84cb7e70eef90839fda9c21dff10c8cfe85e699a6464e345da\",\n  \"source_revisions\": [],\n  \"view_id\": \"chart\"\n}"
+        }
+      ],
+      "has_record_components": false,
+      "record_components": []
+    },
+    {
+      "id": "filter",
+      "anchor": "part-filter",
+      "title": "filter <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "filter",
+      "class": "document-part document-column-0 document-width-12 document-row-6",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.filter",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [
+        {
+          "id": "filter",
+          "title": "filter <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "kind": "filter",
+          "state": "ready",
+          "badge": "ready",
+          "message": "",
+          "idle": false,
+          "loading": false,
+          "ready": true,
+          "empty": false,
+          "failed": false,
+          "denied": false,
+          "has_summary": false,
+          "summary": [],
+          "has_table": true,
+          "columns": [
+            {
+              "id": "c0",
+              "text": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": ""
+            },
+            {
+              "id": "c1",
+              "text": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": ""
+            }
+          ],
+          "rows": [
+            {
+              "id": "r0",
+              "cells": [
+                {
+                  "id": "r0c0",
+                  "text": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW<script>alert(1)</script>",
+                  "raw": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW<script>alert(1)</script>"
+                },
+                {
+                  "id": "r0c1",
+                  "text": "7",
+                  "raw": "7"
+                }
+              ]
+            },
+            {
+              "id": "r1",
+              "cells": [
+                {
+                  "id": "r1c0",
+                  "text": "filter value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "raw": "filter value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                },
+                {
+                  "id": "r1c1",
+                  "text": "9",
+                  "raw": "9"
+                }
+              ]
+            }
+          ],
+          "has_chart": false,
+          "chart": {
+            "label": "",
+            "caption": "",
+            "view_box": "",
+            "has_bars": false,
+            "bars": [],
+            "has_line": false,
+            "line": "",
+            "area": "",
+            "grid": [],
+            "ticks": []
+          },
+          "has_receipt": true,
+          "receipt_digest": "sha256:receipt-filter",
+          "receipt": [
+            {
+              "id": "digest",
+              "label": "Receipt digest",
+              "value": "sha256:receipt-filter",
+              "raw": ""
+            },
+            {
+              "id": "result",
+              "label": "Result digest",
+              "value": "sha256:4c1872933dbc045ac96e72b0896413c05399aa56fb75809358eaee42209648dc",
+              "raw": ""
+            },
+            {
+              "id": "mode",
+              "label": "Mode",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "app",
+              "label": "App",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "work",
+              "label": "Saved work",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "publication",
+              "label": "Publication",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "definition",
+              "label": "Definition digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "view",
+              "label": "View",
+              "value": "filter",
+              "raw": ""
+            },
+            {
+              "id": "operator",
+              "label": "Operator version",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "snapshot",
+              "label": "Record snapshot sequence",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "principal",
+              "label": "Principal",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "membership",
+              "label": "Membership epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "policy",
+              "label": "Policy epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "filter",
+              "label": "Filter epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "query",
+              "label": "Query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "predicate",
+              "label": "Effective query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "scope",
+              "label": "Total scope",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "partial",
+              "label": "Partial",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "truncated",
+              "label": "Truncated page",
+              "value": "",
+              "raw": ""
+            }
+          ],
+          "receipt_json": "{\n  \"digest\": \"sha256:receipt-filter\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:4c1872933dbc045ac96e72b0896413c05399aa56fb75809358eaee42209648dc\",\n  \"source_revisions\": [],\n  \"view_id\": \"filter\"\n}"
+        }
+      ],
+      "has_record_components": false,
+      "record_components": []
+    },
+    {
+      "id": "form",
+      "anchor": "part-form",
+      "title": "form <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "form",
+      "class": "document-part document-column-0 document-width-12 document-row-7",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": true,
+      "has_selector": false,
+      "selection_name": "selection.form",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [
+        {
+          "id": "form",
+          "component": "form",
+          "title": "form <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "command": "file_claim",
+          "action": "/v1/work/app/work/commands/file_claim",
+          "csrf": "QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+          "idempotency_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "collection": "collection",
+          "publication": "",
+          "schema": "items",
+          "schema_version": "1",
+          "record": "",
+          "record_version": "0",
+          "work_version": "3",
+          "fields": [
+            {
+              "input_mode": "",
+              "id": "description",
+              "kind": "",
+              "label": "field <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "input": "value.description",
+              "value": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW<script>alert(1)</script>",
+              "spec": "{\"type\":\"text\"}",
+              "spec_input": "spec.description",
+              "writable": true,
+              "read_only": false,
+              "has_text": true,
+              "has_choices": false,
+              "no_choices": false,
+              "has_checkboxes": false,
+              "choices": []
+            },
+            {
+              "input_mode": "",
+              "id": "status",
+              "kind": "enum",
+              "label": "choice field <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "input": "value.status",
+              "value": "choice <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "spec": "{\"type\":\"enum\"}",
+              "spec_input": "spec.status",
+              "writable": true,
+              "read_only": false,
+              "has_text": false,
+              "has_choices": true,
+              "no_choices": false,
+              "has_checkboxes": false,
+              "choices": [
+                {
+                  "id": "o0",
+                  "value": "choice <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "label": "choice label <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "selected": true
+                }
+              ]
+            }
+          ],
+          "submit": "submit <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+        }
+      ],
+      "views": [],
+      "has_record_components": false,
+      "record_components": []
+    },
+    {
+      "id": "note",
+      "anchor": "part-note",
+      "title": "note <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "note",
+      "class": "document-part document-column-0 document-width-12 document-row-8",
+      "text": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW<script>alert(1)</script>",
+      "collection": "collection",
+      "is_note": true,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.note",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [],
+      "has_record_components": false,
+      "record_components": []
+    },
+    {
+      "id": "status",
+      "anchor": "part-status",
+      "title": "status <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "status",
+      "class": "document-part document-column-0 document-width-12 document-row-9",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.status",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [
+        {
+          "id": "status",
+          "title": "status <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "kind": "status",
+          "state": "ready",
+          "badge": "ready",
+          "message": "",
+          "idle": false,
+          "loading": false,
+          "ready": true,
+          "empty": false,
+          "failed": false,
+          "denied": false,
+          "has_summary": true,
+          "summary": [
+            {
+              "id": "m0",
+              "label": "column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "value": "status value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "raw": "status value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            },
+            {
+              "id": "m1",
+              "label": "amount <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "value": "1,140,000",
+              "raw": "1140000"
+            }
+          ],
+          "has_table": false,
+          "columns": [],
+          "rows": [],
+          "has_chart": false,
+          "chart": {
+            "label": "",
+            "caption": "",
+            "view_box": "",
+            "has_bars": false,
+            "bars": [],
+            "has_line": false,
+            "line": "",
+            "area": "",
+            "grid": [],
+            "ticks": []
+          },
+          "has_receipt": true,
+          "receipt_digest": "sha256:receipt-status",
+          "receipt": [
+            {
+              "id": "digest",
+              "label": "Receipt digest",
+              "value": "sha256:receipt-status",
+              "raw": ""
+            },
+            {
+              "id": "result",
+              "label": "Result digest",
+              "value": "sha256:279b29202bac25920489a149086c7f5cc509b3e9dbcb33be4200fe16eb871347",
+              "raw": ""
+            },
+            {
+              "id": "mode",
+              "label": "Mode",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "app",
+              "label": "App",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "work",
+              "label": "Saved work",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "publication",
+              "label": "Publication",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "definition",
+              "label": "Definition digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "view",
+              "label": "View",
+              "value": "status",
+              "raw": ""
+            },
+            {
+              "id": "operator",
+              "label": "Operator version",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "snapshot",
+              "label": "Record snapshot sequence",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "principal",
+              "label": "Principal",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "membership",
+              "label": "Membership epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "policy",
+              "label": "Policy epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "filter",
+              "label": "Filter epoch",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "query",
+              "label": "Query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "predicate",
+              "label": "Effective query digest",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "scope",
+              "label": "Total scope",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "partial",
+              "label": "Partial",
+              "value": "",
+              "raw": ""
+            },
+            {
+              "id": "truncated",
+              "label": "Truncated page",
+              "value": "",
+              "raw": ""
+            }
+          ],
+          "receipt_json": "{\n  \"digest\": \"sha256:receipt-status\",\n  \"label\": \"receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\",\n  \"parameters\": [],\n  \"provenance\": {},\n  \"result_digest\": \"sha256:279b29202bac25920489a149086c7f5cc509b3e9dbcb33be4200fe16eb871347\",\n  \"source_revisions\": [],\n  \"view_id\": \"status\"\n}"
+        }
+      ],
+      "has_record_components": false,
+      "record_components": []
+    },
+    {
+      "id": "records_list",
+      "anchor": "part-records_list",
+      "title": "records_list <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "records_list",
+      "class": "document-part document-column-0 document-width-12 document-row-10",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.records_list",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [],
+      "has_record_components": true,
+      "record_components": [
+        {
+          "card_id": "card-records_list",
+          "id": "records_list",
+          "title": "records_list <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "kind": "records_list",
+          "state": "ready",
+          "message": "message <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "schema": "items",
+          "ready": true,
+          "empty": false,
+          "failed": false,
+          "has_summary": false,
+          "summary": "",
+          "summary_raw": "",
+          "has_table": true,
+          "columns": [
+            {
+              "id": "c0",
+              "label": "record column <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+            }
+          ],
+          "rows": [
+            {
+              "id": "r0",
+              "version": "2",
+              "cells": [
+                {
+                  "id": "r0c0",
+                  "text": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW<script>alert(1)</script>",
+                  "raw": "cell raw <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏"
+                }
+              ]
+            }
+          ],
+          "has_groups": false,
+          "groups": [],
+          "population": "",
+          "truncated": false,
+          "has_budget": false,
+          "budget": "",
+          "remaining": "",
+          "ratio": "",
+          "filters": [
+            {
+              "id": "f-text",
+              "label": "text filter <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "is_text": true,
+              "is_enum": false,
+              "is_date": false,
+              "value": "typed <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "start": "",
+              "end": "",
+              "options": []
+            },
+            {
+              "id": "f-enum",
+              "label": "enum filter <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "is_text": false,
+              "is_enum": true,
+              "is_date": false,
+              "value": "",
+              "start": "",
+              "end": "",
+              "options": [
+                {
+                  "value": "option value <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "label": "option <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+                  "selected": true
+                }
+              ]
+            },
+            {
+              "id": "f-date",
+              "label": "date filter <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "is_text": false,
+              "is_enum": false,
+              "is_date": true,
+              "value": "",
+              "start": "2026-01-01",
+              "end": "2026-12-31",
+              "options": []
+            }
+          ],
+          "has_filters": true,
+          "filter_epoch": 0,
+          "has_receipt": true,
+          "receipt_digest": "sha256:records-records_list",
+          "receipt_json": "{\n  \"label\": \"record receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\"\n}",
+          "has_countdown": false,
+          "countdown_state": "",
+          "countdown_target": "",
+          "countdown_text": "",
+          "server_time": "2026-12-03T11:55:01Z"
+        }
+      ]
+    },
+    {
+      "id": "record_summary",
+      "anchor": "part-record_summary",
+      "title": "record_summary <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "record_summary",
+      "class": "document-part document-column-0 document-width-12 document-row-11",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.record_summary",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [],
+      "has_record_components": true,
+      "record_components": [
+        {
+          "card_id": "card-record_summary",
+          "id": "record_summary",
+          "title": "record_summary <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "kind": "record_summary",
+          "state": "ready",
+          "message": "message <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "schema": "items",
+          "ready": true,
+          "empty": false,
+          "failed": false,
+          "has_summary": true,
+          "summary": "1,234",
+          "summary_raw": "summary raw <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "has_table": false,
+          "columns": [],
+          "rows": [],
+          "has_groups": false,
+          "groups": [],
+          "population": "",
+          "truncated": false,
+          "has_budget": false,
+          "budget": "",
+          "remaining": "",
+          "ratio": "",
+          "filters": [],
+          "has_filters": false,
+          "filter_epoch": 0,
+          "has_receipt": true,
+          "receipt_digest": "sha256:records-record_summary",
+          "receipt_json": "{\n  \"label\": \"record receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\"\n}",
+          "has_countdown": false,
+          "countdown_state": "",
+          "countdown_target": "",
+          "countdown_text": "",
+          "server_time": "2026-12-03T11:55:01Z"
+        }
+      ]
+    },
+    {
+      "id": "record_trend",
+      "anchor": "part-record_trend",
+      "title": "record_trend <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "record_trend",
+      "class": "document-part document-column-0 document-width-12 document-row-12",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.record_trend",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [],
+      "has_record_components": true,
+      "record_components": [
+        {
+          "card_id": "card-record_trend",
+          "id": "record_trend",
+          "title": "record_trend <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "kind": "record_trend",
+          "state": "ready",
+          "message": "message <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "schema": "items",
+          "ready": true,
+          "empty": false,
+          "failed": false,
+          "has_summary": false,
+          "summary": "",
+          "summary_raw": "",
+          "has_table": false,
+          "columns": [],
+          "rows": [],
+          "has_groups": true,
+          "groups": [
+            {
+              "id": "g0",
+              "label": "group 0 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "value": "12",
+              "raw": "group raw <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "width": "40%"
+            },
+            {
+              "id": "g1",
+              "label": "group 1 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "value": "24",
+              "raw": "group raw <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "width": "80%"
+            }
+          ],
+          "population": "population <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "truncated": false,
+          "has_budget": false,
+          "budget": "",
+          "remaining": "",
+          "ratio": "",
+          "filters": [],
+          "has_filters": false,
+          "filter_epoch": 0,
+          "has_receipt": true,
+          "receipt_digest": "sha256:records-record_trend",
+          "receipt_json": "{\n  \"label\": \"record receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\"\n}",
+          "has_countdown": false,
+          "countdown_state": "",
+          "countdown_target": "",
+          "countdown_text": "",
+          "server_time": "2026-12-03T11:55:01Z"
+        }
+      ]
+    },
+    {
+      "id": "record_ranking",
+      "anchor": "part-record_ranking",
+      "title": "record_ranking <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "record_ranking",
+      "class": "document-part document-column-0 document-width-12 document-row-13",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.record_ranking",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [],
+      "has_record_components": true,
+      "record_components": [
+        {
+          "card_id": "card-record_ranking",
+          "id": "record_ranking",
+          "title": "record_ranking <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "kind": "record_ranking",
+          "state": "ready",
+          "message": "message <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "schema": "items",
+          "ready": true,
+          "empty": false,
+          "failed": false,
+          "has_summary": false,
+          "summary": "",
+          "summary_raw": "",
+          "has_table": false,
+          "columns": [],
+          "rows": [],
+          "has_groups": true,
+          "groups": [
+            {
+              "id": "g0",
+              "label": "group 0 <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "value": "12",
+              "raw": "group raw <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+              "width": "40%"
+            }
+          ],
+          "population": "",
+          "truncated": false,
+          "has_budget": false,
+          "budget": "",
+          "remaining": "",
+          "ratio": "",
+          "filters": [],
+          "has_filters": false,
+          "filter_epoch": 0,
+          "has_receipt": true,
+          "receipt_digest": "sha256:records-record_ranking",
+          "receipt_json": "{\n  \"label\": \"record receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\"\n}",
+          "has_countdown": false,
+          "countdown_state": "",
+          "countdown_target": "",
+          "countdown_text": "",
+          "server_time": "2026-12-03T11:55:01Z"
+        }
+      ]
+    },
+    {
+      "id": "record_budget",
+      "anchor": "part-record_budget",
+      "title": "record_budget <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "record_budget",
+      "class": "document-part document-column-0 document-width-12 document-row-14",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.record_budget",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [],
+      "has_record_components": true,
+      "record_components": [
+        {
+          "card_id": "card-record_budget",
+          "id": "record_budget",
+          "title": "record_budget <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "kind": "record_budget",
+          "state": "ready",
+          "message": "message <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "schema": "items",
+          "ready": true,
+          "empty": false,
+          "failed": false,
+          "has_summary": false,
+          "summary": "",
+          "summary_raw": "",
+          "has_table": false,
+          "columns": [],
+          "rows": [],
+          "has_groups": false,
+          "groups": [],
+          "population": "",
+          "truncated": false,
+          "has_budget": true,
+          "budget": "budget <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "remaining": "remaining <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "ratio": "ratio <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "filters": [],
+          "has_filters": false,
+          "filter_epoch": 0,
+          "has_receipt": true,
+          "receipt_digest": "sha256:records-record_budget",
+          "receipt_json": "{\n  \"label\": \"record receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\"\n}",
+          "has_countdown": false,
+          "countdown_state": "",
+          "countdown_target": "",
+          "countdown_text": "",
+          "server_time": "2026-12-03T11:55:01Z"
+        }
+      ]
+    },
+    {
+      "id": "countdown",
+      "anchor": "part-countdown",
+      "title": "countdown <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+      "kind": "countdown",
+      "class": "document-part document-column-0 document-width-12 document-row-15",
+      "text": "",
+      "collection": "collection",
+      "is_note": false,
+      "is_form": false,
+      "has_selector": false,
+      "selection_name": "selection.countdown",
+      "selected": "",
+      "choices": [],
+      "message": "",
+      "forms": [],
+      "views": [],
+      "has_record_components": true,
+      "record_components": [
+        {
+          "card_id": "card-countdown",
+          "id": "countdown",
+          "title": "countdown <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "kind": "countdown",
+          "state": "ready",
+          "message": "message <script>alert(1)</script>\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏",
+          "schema": "items",
+          "ready": true,
+          "empty": false,
+          "failed": false,
+          "has_summary": false,
+          "summary": "",
+          "summary_raw": "",
+          "has_table": false,
+          "columns": [],
+          "rows": [],
+          "has_groups": false,
+          "groups": [],
+          "population": "",
+          "truncated": false,
+          "has_budget": false,
+          "budget": "",
+          "remaining": "",
+          "ratio": "",
+          "filters": [],
+          "has_filters": false,
+          "filter_epoch": 0,
+          "has_receipt": true,
+          "receipt_digest": "sha256:records-countdown",
+          "receipt_json": "{\n  \"label\": \"record receipt <script>alert(1)</script>\\\"><img src=x onerror=alert(2)>&lt;b&gt;&amp;&#x3C;i&#x3E;--><!--<script>alert(3)</script></svg><svg onload=alert(4)>‮fdp.exe‬⁦x⁩‏\"\n}",
+          "has_countdown": true,
+          "countdown_state": "open",
+          "countdown_target": "2026-12-03T12:00:00Z",
+          "countdown_text": "4:59",
+          "server_time": "2026-12-03T11:55:01Z"
+        }
+      ]
+    }
+  ],
+  "has_query": true,
+  "can_window": true,
+  "can_destination": true,
+  "records_only": false,
+  "has_records": false,
+  "records": [],
+  "canvas": "/canvas#g-work",
+  "sample_data": false,
+  "demo_data": false
+}
