@@ -57,3 +57,20 @@ test('a closed item and an unchanged entry are definitive refusals with their ow
   }
  } finally { globalThis.fetch = prior; }
 });
+
+// APP-236 (edition impl-2026-12-02.1): an entry a reviewer already acted on
+// is a definitive 422 `locked` with its own plain copy, sent once; the
+// uniform 404 keeps the generic refusal.
+test('a locked entry says it was already reviewed and who to ask', async () => {
+ const prior = globalThis.fetch;
+ try {
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return Response.json({ code: 'locked', status: 422 }, { status: 422 }); };
+  assert.deepEqual(await postCommand(path, {}, 'same-key', { refused: 'A generic refusal' }), {
+   kind: 'refused', message: 'This entry was already reviewed, so it can\'t be changed. Ask the person who reviewed it.',
+  });
+  assert.equal(calls, 1);
+  globalThis.fetch = async () => Response.json({ code: 'not_found' }, { status: 404 });
+  assert.deepEqual(await postCommand(path, {}, 'other-key', { refused: 'A generic refusal' }), { kind: 'refused', message: 'A generic refusal' });
+ } finally { globalThis.fetch = prior; }
+});

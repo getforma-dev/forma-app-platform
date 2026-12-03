@@ -657,6 +657,45 @@ async fn the_two_refusals_are_422_with_the_code_alone_and_a_form_returns_refused
     // asserted by `test/command-outcome.test.ts`).
 }
 
+/// APP-236 (edition impl-2026-12-02.1, ADR-020 §17.43): an entry a reviewer
+/// already acted on refuses its creator's replacing create with its own 422
+/// `locked` (the code alone, the edition's `$defs.problem`), not the uniform
+/// 404; a form returns to the record page with the refused notice as the
+/// other typed refusals do; MCP and Slack word the plain copy.
+#[tokio::test]
+async fn a_locked_entry_is_422_locked_with_its_own_plain_copy() {
+    let refusal = storage::Refusal::Locked;
+    assert_eq!(refusal.code(), "locked");
+    let response = routes::json_answer_for_tests(Ok(CommandResult::Refused(refusal)));
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(response.headers().get(header::RETRY_AFTER).is_none());
+    assert_eq!(conforms(response).await.unwrap(), "locked");
+    let bytes = to_bytes(
+        routes::json_answer_for_tests(Ok(CommandResult::Refused(refusal))).into_body(),
+        1 << 20,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap(),
+        json!({"code": "locked", "status": 422})
+    );
+    let form = routes::form_answer_for_tests(Ok(CommandResult::Refused(refusal)));
+    assert_eq!(form.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        form.headers()[header::LOCATION],
+        "/work/a/w/records/c/r?notice=refused"
+    );
+    assert_eq!(
+        super::refusal_copy(refusal),
+        "This entry was already reviewed, so it can't be changed. Ask the person who reviewed it."
+    );
+    // Every other storage refusal keeps its answer: a value storage refuses
+    // is still the uniform 404.
+    let denied = routes::json_answer_for_tests(Err(storage::Error::Denied));
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+}
+
 /// ADR-020 C2: a committed (or replayed) keyed create names the creator's
 /// entry it replaced; the record page's form returns to that record, not
 /// to the fresh id the form minted. Every other answer keeps the requested id.
