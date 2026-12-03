@@ -2995,7 +2995,7 @@
       "Depends on": "APP-004",
       "External dependencies": "None beyond listed local predecessors",
       "Assignee": "Unassigned \u2014 GenUI",
-      "Branch / PR": "`fix/app-087-parser-residuals` from `main` at `94369e2f`, PR pending; CI not yet run on the branch; the earlier B24 decision is on main in ADR-009 (`29b6ff6a`)",
+      "Branch / PR": "`fix/app-087-parser-residuals` (`0f254f66`) from `main` at `94369e2f`, PR #186 open; CI started on push and not yet read; the earlier B24 decision is on main in ADR-009 (`29b6ff6a`)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
