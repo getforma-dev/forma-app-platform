@@ -32,6 +32,38 @@ New tests:
 
 - The stored-receipt lookup by digest (ADR-009 D9.7, the third acceptance sentence) is not built. `genui.query_receipts` (migration 0007) has no application grant and no app, work or principal column to reauthorize against; receipts are stored only by APP-023's citation path, which does not exist yet. The lookup needs a migration, and no new migration may land in this lane while 0027 is held in PR #193.
 - The admission numbers are still APP-012's (2 running per organization, 4 per task, 20 waiting per organization, a plain 429 `too_many_requests`). ADR-009 B3 declares 2 per task, round-robin, 12 per organization and 20 per task, a supersede rule for older filter epochs, and E6's `limit_exceeded` body naming `organization_queue` or `task_queue`. None of that is built here, so fairness is proved under APP-012's limits, not B3's.
-- Operator cancellation (D9.14) is not built. A request cancelled during a source fetch drops the fetch child through `kill_on_drop` without waiting for it; its `.fetch-*` temporary is removed as stale by the next fetch (APP-012 review m6).
-- The reauthorization holds the run's engine slot for one fenced database transaction; the query campaign measured its authorized path, which does not include this recheck, at p50 188 ms over 20 samples.
+- Operator cancellation (D9.14) is not built. (The fetch-path gap this bullet first named is closed; see Review fixes.)
+- The reauthorization holds the run's engine slot for one fenced database transaction. Its cost is now measured (see Review fixes).
 - No browser check: the canvas's own request abort is not exercised here; the closed-connection test covers what the server does when any client goes away.
+
+## Review fixes (2026-12-03)
+
+Applied to PR #197 after its review. Same worktree and toolchains; campaign report [query-review-fixes.json](query-review-fixes.json) (the original [query.json](query.json) is kept).
+
+| Finding | Change |
+| --- | --- |
+| MAJOR: acceptance 1 ticked against APP-012's numbers | **Unticked.** ADR-009 D9.7 binds APP-020–024 to B3 (2 per task, round-robin, supersede, 12/20 queues) and E6 requires `limit_exceeded` with `limit` and `retry_after_seconds` on every 429 from those queues. The 429 and the three-organization fairness test stay as progress; the tick waits for B3 and E6. |
+| MAJOR: a fetch cancelled mid-download left an unreaped child and a `.fetch-*` file | **Fixed.** `worker::confined_task` runs a confined child in a task that owns what the run holds; `Engine::dispatch` and now `ensure_cached` use it. The fetch child stages in a private `<org cache>/.fetch-<random>/` directory (passed as its `cache_root`) and the parent renames the verified file into place. A dropped caller has the fetch child killed and reaped, then the staging directory removed, then the slot freed, and logs one `query.refused_before_dispatch` line with `code="cancelled"` (`stats.cancelled` rises; no engine child ran). Stale-fetch removal also removes leftover staging directories. |
+| MINOR: guest and record runs not rechecked after the wait | **Guests fixed:** `sharing::live::guest_view` calls `execute_reauthorized` with `release_guest_result`'s check (`Stale` is not a refusal there). **Record projections open**, recorded in the ticket Log: their child gets the snapshot captured under authority, not a cached source, and the release checks still refuse delivery. |
+| MINOR: post-exit drain ignored cancellation; drains detached | **Fixed** in `supervise::confined`: the drain races the cancellation, and the feed and drain tasks are aborted on every early return. |
+| MINOR: the recheck's cost unmeasured | **Measured** in the query campaign (below). |
+| NIT: a reauthorization timeout looked like a queue expiry | **Fixed:** logged as `reauthorization_timeout`, slot dropped explicitly; the caller still gets `QueueExpired`. |
+
+New tests, each failing without its fix (run against the pre-fix `worker.rs` and `supervise.rs`) and passing with it:
+
+- `query::tests::a_query_cancelled_during_its_fetch_kills_the_fetch_and_removes_its_temporary`: a fetch double writes a partial `.fetch-partial` under its request's `cache_root` and sleeps; aborting the query's task frees the slot only after the fetch child is reaped and no `.fetch-*` entry is left anywhere under the organization's cache; stats `launched 0, cancelled 1`; one `refused_before_dispatch` line with `code="cancelled"`, no `query.dispatch`. Before the fix the partial download stayed.
+- `supervise::tests::a_cancellation_during_the_post_exit_drain_returns_at_once`: `sh -c 'sleep 3 & exit 0'` leaves a descendant holding stdout; a cancellation 300 ms in returns `None` in under 1 s. Before the fix it waited for the descendant.
+
+Latency over 20 samples each (query campaign, local DuckDB child, disposable PostgreSQL):
+
+| Path | p50 | p95 | max |
+| --- | --- | --- | --- |
+| run_query + execute + release_result + receipt | 182.1 ms | 192.7 ms | 193.5 ms |
+| the same through `execute_reauthorized` (the routes' path) | 217.9 ms | 409.4 ms | 480.9 ms |
+| the reauthorization check alone (held while the run occupies its slot) | 27.7 ms | 52.3 ms | 77.7 ms |
+
+| Command | Result |
+| --- | --- |
+| `cargo test -p forma-app-platform --lib -- supervise::tests query::tests sharing` | 42 passed, 3 ignored |
+| `just check fmt clippy test clippy-dev msrv catalog` | all ok (565 lib tests) |
+| `just campaign query` | ok in 84 s |

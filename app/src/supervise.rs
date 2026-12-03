@@ -230,6 +230,16 @@ pub async fn run_confined_until(
     }
 }
 
+/// Aborts its tasks when dropped.
+struct AbortOnDrop<const N: usize>([tokio::task::AbortHandle; N]);
+impl<const N: usize> Drop for AbortOnDrop<N> {
+    fn drop(&mut self) {
+        for handle in &self.0 {
+            handle.abort();
+        }
+    }
+}
+
 /// How a confined run ended without output.
 enum Ended {
     Killed(Killed),
@@ -289,6 +299,14 @@ async fn confined(
         child.stderr.take().ok_or(Killed::Crashed)?,
         STDERR_LIMIT_BYTES,
     ));
+    // APP-024 review: on every early return (cancelled, killed, deadline) the
+    // feeding and draining tasks end with this call instead of lingering on
+    // a pipe a descendant still holds open. A finished task is unaffected.
+    let _helpers = AbortOnDrop([
+        writer.abort_handle(),
+        stdout.abort_handle(),
+        stderr.abort_handle(),
+    ]);
     let (mut out, mut err, mut fed) = (None, None, None);
     let mut ticker = tokio::time::interval(RSS_SAMPLE_INTERVAL);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -361,9 +379,12 @@ async fn confined(
         };
         (out, err)
     };
-    let (out, err) = tokio::time::timeout_at(deadline, rest)
-        .await
-        .map_err(|_| Killed::Deadline)?;
+    // A caller that cancels meanwhile is not held for that drain either: the
+    // slot and scratch it owns are freed now, not at the deadline.
+    let (out, err) = tokio::select! {
+        drained = tokio::time::timeout_at(deadline, rest) => drained.map_err(|_| Killed::Deadline)?,
+        () = &mut cancel => return Err(Ended::Cancelled),
+    };
     let (Some(stdout), Some(stderr)) = (out, err) else {
         return Err(Ended::Killed(Killed::ResourceLimit(Bound::Output)));
     };
@@ -451,6 +472,35 @@ mod tests {
         )
         .await;
         assert_eq!(outcome.unwrap().unwrap().stdout, b"done");
+    }
+
+    /// APP-024 review: a child that exited while a descendant still holds
+    /// its stdout open leaves only the post-exit drain; a cancellation then
+    /// ends the call at once instead of at the confinement deadline.
+    #[tokio::test]
+    async fn a_cancellation_during_the_post_exit_drain_returns_at_once() {
+        let (cancel, cancelled) = tokio::sync::oneshot::channel::<()>();
+        let mut command = Command::new("/bin/sh");
+        // The background sleep inherits stdout and outlives its parent.
+        command.args(["-c", "sleep 3 & exit 0"]);
+        let watcher = tokio::spawn(async move {
+            run_confined_until(
+                command,
+                empty(),
+                &confinement(64 * MIB, Duration::from_secs(20)),
+                async {
+                    let _ = cancelled.await;
+                },
+            )
+            .await
+            .is_none()
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!watcher.is_finished(), "held by the descendant's pipe");
+        let started = Instant::now();
+        drop(cancel);
+        assert!(watcher.await.unwrap(), "cancelled, not an outcome");
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 
     #[tokio::test]

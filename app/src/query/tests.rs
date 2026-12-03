@@ -1268,6 +1268,86 @@ async fn a_cancelled_query_kills_its_child_and_frees_scratch_and_slots() {
     assert!(started.elapsed() < Duration::from_millis(1800));
 }
 
+/// Every `.fetch-*` entry anywhere under one organization's cache directory.
+fn fetch_leftovers(root: &Path, organization: &str) -> Vec<PathBuf> {
+    fn walk(directory: &Path, found: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with(".fetch-") {
+                found.push(entry.path());
+            }
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                walk(&entry.path(), found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(&root.join("cache/o").join(organization), &mut found);
+    found
+}
+
+/// APP-024 review (MAJOR 2): a query cancelled while its uncached revision is
+/// being fetched has the fetch child killed and reaped and its partial
+/// download removed before its slot is freed, as an engine child's would be;
+/// the run logs one `query.refused_before_dispatch` line with code
+/// `cancelled` and no engine child ever launches.
+#[tokio::test]
+async fn a_query_cancelled_during_its_fetch_kills_the_fetch_and_removes_its_temporary() {
+    let (guard, log) = capture_log();
+    let root = Directory::new("cancel-fetch");
+    let directory = root.0.join("cache/o").join(ORG);
+    fs::create_dir_all(&directory).unwrap();
+    for path in [
+        root.0.join("cache"),
+        root.0.join("cache/o"),
+        directory.clone(),
+    ] {
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mut fetching = settings(&root.0, "/bin/sh", &["-c", &answering("0", ROWS_LINE)]);
+    // Like `runtime.py cache`: a partial `.fetch-*` download in the request's
+    // `<cache_root>/o/<organization>/`, held open while the transfer runs.
+    fetching.fetch = Some((
+        "/bin/sh".into(),
+        vec![
+            "-c".into(),
+            format!(
+                "request=$(cat); cache_root=$(printf '%s' \"$request\" | sed -n 's/.*\"cache_root\":\"\\([^\"]*\\)\".*/\\1/p'); \
+                 mkdir -p \"$cache_root/o/{ORG}\"; printf partial > \"$cache_root/o/{ORG}/.fetch-partial\"; \
+                 echo $$ >> {}/pids; exec sleep 30",
+                root.0.display()
+            ),
+        ],
+    ));
+    let engine = Arc::new(Engine::new(fetching).unwrap());
+    let run = run_for(ORG, "total", &window(), &digest_of(b"right"));
+    let task = {
+        let engine = engine.clone();
+        tokio::spawn(async move { engine.execute(&run, Duration::from_millis(1800)).await })
+    };
+    eventually(Duration::from_secs(3), "the fetch child", || {
+        recorded_pids(&root.0).len() == 1 && !fetch_leftovers(&root.0, ORG).is_empty()
+    })
+    .await;
+    let pid = recorded_pids(&root.0)[0];
+    assert!(alive(pid));
+    assert_eq!(engine.running_now().0, 1, "the fetch holds the run's slot");
+    task.abort();
+    eventually(Duration::from_secs(2), "the slot", || {
+        engine.running_now().0 == 0
+    })
+    .await;
+    // Killed and reaped, and its download gone, before the slot came back.
+    assert!(!alive(pid), "the fetch child {pid} is reaped");
+    assert_eq!(fetch_leftovers(&root.0, ORG), Vec::<PathBuf>::new());
+    let stats = engine.stats();
+    assert_eq!((stats.launched, stats.cancelled), (0, 1), "{stats:?}");
+    let refused = log_lines(&log, "query.refused_before_dispatch");
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("code=\"cancelled\""), "{refused:?}");
+    assert!(log_lines(&log, "query.dispatch").is_empty());
+    drop(guard);
+}
+
 /// APP-024, the user's cancellation end to end: a member's request whose
 /// connection closes while its query runs (the browser aborted the fetch or
 /// left the page) ends the query on the server: hyper drops the handler, and

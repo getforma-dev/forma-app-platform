@@ -1363,6 +1363,42 @@ async fn campaign() {
         full.push(started.elapsed());
     }
     full.sort();
+    // APP-024 review: the member's path as the routes run it now, with the
+    // reauthorization after admission (one more fenced transaction while the
+    // run holds its engine slot), and that recheck alone.
+    let mut reauthorized = Vec::new();
+    let mut recheck = Vec::new();
+    for _ in 0..20 {
+        let started = Instant::now();
+        let run = stores
+            .data
+            .run_query(&latency_member, APP, latency_work, "total", &window())
+            .await
+            .unwrap();
+        let result = engine
+            .execute_reauthorized(
+                &run,
+                DEADLINE,
+                crate::query::routes::reauthorize(&stores.data, &latency_member, &run),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        stores
+            .data
+            .release_result(&latency_member, &run)
+            .await
+            .unwrap();
+        receipt::build(&run, &result).unwrap();
+        reauthorized.push(started.elapsed());
+        let started = Instant::now();
+        crate::query::routes::reauthorize(&stores.data, &latency_member, &run)
+            .await
+            .unwrap();
+        recheck.push(started.elapsed());
+    }
+    reauthorized.sort();
+    recheck.sort();
     let ms = |d: Duration| (d.as_secs_f64() * 10_000.0).round() / 10.0;
     let run = stores
         .data
@@ -1378,11 +1414,23 @@ async fn campaign() {
             "p95": ms(crate::query::tests::percentile(&full, 95.0)),
             "max": ms(*full.last().unwrap()),
         },
+        "reauthorized_path_wall_ms": {
+            "samples": reauthorized.len(),
+            "p50": ms(crate::query::tests::percentile(&reauthorized, 50.0)),
+            "p95": ms(crate::query::tests::percentile(&reauthorized, 95.0)),
+            "max": ms(*reauthorized.last().unwrap()),
+        },
+        "reauthorization_check_ms": {
+            "samples": recheck.len(),
+            "p50": ms(crate::query::tests::percentile(&recheck, 50.0)),
+            "p95": ms(crate::query::tests::percentile(&recheck, 95.0)),
+            "max": ms(*recheck.last().unwrap()),
+        },
     });
     println!("APP012 latency: {latency}");
     check(
         &mut checks,
-        "per-request latency measured: run_query + engine child + release_result + receipt, and the child alone sequentially and in waves of two",
+        "per-request latency measured: run_query + engine child + release_result + receipt, the same with the APP-024 reauthorization after admission and that recheck alone, and the child alone sequentially and in waves of two",
     );
     assert!(matches!(
         engine.execute(&run, Duration::from_millis(1)).await,

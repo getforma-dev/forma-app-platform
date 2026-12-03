@@ -40,7 +40,7 @@
 use crate::{
     admission::{self, digest},
     storage::QueryRun,
-    supervise::{run_confined, run_confined_until, Confinement, Killed},
+    supervise::{run_confined_until, Confinement, Killed},
 };
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
@@ -251,11 +251,15 @@ impl Drop for Waiting {
 struct Scratch(PathBuf);
 impl Scratch {
     fn new(root: &Path) -> std::io::Result<Self> {
+        Self::named(root, "q-")
+    }
+    /// A private directory `<root>/<prefix><random>`.
+    fn named(root: &Path, prefix: &str) -> std::io::Result<Self> {
         let mut bytes = [0u8; 16];
         ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes)
             .map_err(|_| std::io::Error::other("random"))?;
         let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let path = root.join(format!("q-{name}"));
+        let path = root.join(format!("{prefix}{name}"));
         fs::DirBuilder::new().mode(0o700).create(&path)?;
         Ok(Self(path))
     }
@@ -304,7 +308,9 @@ fn sha256_file(path: &Path) -> std::io::Result<String> {
 /// Removes a killed fetch's `.fetch-*` temporaries in one organization's
 /// cache directory: every one at start-up, only those older than
 /// [`STALE_FETCH`] before a fetch (a concurrent fetch of another revision
-/// keeps its own file; review m6).
+/// keeps its own file; review m6). A fetch stages in a `.fetch-*` directory
+/// (APP-024), which a cancelled fetch removes itself; one left by a process
+/// that died goes the same way.
 fn remove_stale_fetches(directory: &Path, older_than: Option<Duration>) {
     let Ok(entries) = fs::read_dir(directory) else {
         return;
@@ -324,7 +330,11 @@ fn remove_stale_fetches(directory: &Path, older_than: Option<Duration>) {
                 .is_some_and(|elapsed| elapsed >= age),
         };
         if stale {
-            let _ = fs::remove_file(entry.path());
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                let _ = fs::remove_dir_all(entry.path());
+            } else {
+                let _ = fs::remove_file(entry.path());
+            }
         }
     }
 }
@@ -450,7 +460,21 @@ impl Engine {
     /// here before every spawn; a mismatching file is removed, review m4). A
     /// missing one is fetched by the credentialed child within the request's
     /// remaining budget and verified again before any engine reads it.
-    async fn ensure_cached(&self, run: &QueryRun, until: Instant) -> Result<PathBuf, QueryError> {
+    ///
+    /// APP-024: the fetch child stages its download in a private `.fetch-*`
+    /// directory of the organization's cache (the request's `cache_root`) and
+    /// runs in its own task ([`confined_task`]) that owns that directory and
+    /// the run's `slot`. A caller that goes away during the fetch has the
+    /// child killed and reaped, then the staging directory removed with any
+    /// partial download in it, then the slot freed. The slot comes back on
+    /// success; any failure frees it.
+    async fn ensure_cached(
+        &self,
+        run: &QueryRun,
+        until: Instant,
+        slot: Slot,
+        started: Instant,
+    ) -> Result<Slot, QueryError> {
         let path = self.cached_path(run);
         let source = run
             .source()
@@ -466,7 +490,7 @@ impl Engine {
         };
         if present(&path) {
             if verified(&path) {
-                return Ok(path);
+                return Ok(slot);
             }
             // The bytes are not the bound revision: never served, never kept.
             let _ = fs::remove_file(&path);
@@ -477,12 +501,21 @@ impl Engine {
         let directory = path.parent().ok_or(QueryError::SourceUnavailable)?;
         private_directory(directory).map_err(|_| QueryError::SourceUnavailable)?;
         remove_stale_fetches(directory, Some(STALE_FETCH));
+        let staging =
+            Scratch::named(directory, ".fetch-").map_err(|_| QueryError::SourceUnavailable)?;
+        // The child writes `<cache_root>/o/<organization>/<file>`, so this
+        // root puts the download inside the staging directory.
+        let staged = staging
+            .0
+            .join("o")
+            .join(run.organization())
+            .join(path.file_name().ok_or(QueryError::SourceUnavailable)?);
         let request = json!({
             "organization_id": run.organization(),
             "source_id": source.source(),
             "revision_id": source.revision(),
             "normalized_digest": source.normalized_digest(),
-            "cache_root": self.settings.cache_root,
+            "cache_root": staging.0,
         });
         let remaining = until.saturating_duration_since(Instant::now());
         if remaining < Duration::from_millis(1) {
@@ -497,9 +530,41 @@ impl Engine {
             core: 0,
         };
         let bytes = serde_json::to_vec(&request).map_err(|_| QueryError::SourceUnavailable)?;
-        let output = run_confined(command, Cursor::new(bytes), &confinement)
-            .await
-            .map_err(|_| QueryError::SourceUnavailable)?;
+        let running = self.running.clone();
+        let cancelled = Cancelled {
+            event: "query.refused_before_dispatch",
+            organization: run.organization().to_owned(),
+            app: run.app().to_owned(),
+            work: run.work().to_owned(),
+            view: Some(run.view().to_owned()),
+            started,
+        };
+        let (output, (staging, slot)) = confined_task(
+            command,
+            bytes,
+            confinement,
+            (staging, slot),
+            move |(staging, slot)| {
+                drop(staging);
+                drop(slot);
+                running
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .stats
+                    .cancelled += 1;
+                cancelled
+                    .log("caller gone: fetch child killed and reaped, staging removed, slot freed");
+            },
+        )
+        .await
+        .ok_or(QueryError::SourceUnavailable)?;
+        let output = output.map_err(|_| QueryError::SourceUnavailable)?;
+        if output.status.success() {
+            // Atomic within the organization's directory; a child that put
+            // the file in place itself (the test doubles) leaves none here.
+            let _ = fs::rename(&staged, &path);
+        }
+        drop(staging);
         if !output.status.success() || !present(&path) {
             return Err(QueryError::SourceUnavailable);
         }
@@ -508,7 +573,7 @@ impl Engine {
             let _ = fs::remove_file(&path);
             return Err(QueryError::SourceUnavailable);
         }
-        Ok(path)
+        Ok(slot)
     }
 
     /// Executes `run` within `deadline` (capped at [`INTERACTIVE_DEADLINE`]).
@@ -555,11 +620,10 @@ impl Engine {
         };
         match timeout_at(until, authority).await {
             Err(_) => {
-                return Ok(Err(refused_before(
-                    run,
-                    QueryError::Failed(Failure::QueueExpired),
-                    started,
-                )))
+                // Answered as an expired wait, but told apart in the log.
+                drop(slot);
+                log_refused_before_dispatch(run, "reauthorization_timeout", started.elapsed());
+                return Ok(Err(QueryError::Failed(Failure::QueueExpired)));
             }
             Ok(Err(error)) => {
                 drop(slot);
@@ -586,9 +650,13 @@ impl Engine {
         until: Instant,
     ) -> Result<WorkerResult, QueryError> {
         let refused = |error: QueryError| refused_before(run, error, started);
-        if run.source().is_some() {
-            self.ensure_cached(run, until).await.map_err(refused)?;
-        }
+        let slot = if run.source().is_some() {
+            self.ensure_cached(run, until, slot, started)
+                .await
+                .map_err(refused)?
+        } else {
+            slot
+        };
         let remaining = until.saturating_duration_since(Instant::now());
         if remaining < Duration::from_millis(1) {
             return Err(refused(QueryError::Failed(Failure::QueueExpired)));
@@ -772,31 +840,32 @@ impl Engine {
     ) -> Result<crate::supervise::ConfinedOutput, Killed> {
         let mut command = Command::new(&self.settings.program);
         command.args(&self.settings.args).current_dir(&scratch.0);
-        let confinement = self.confinement();
         let running = self.running.clone();
-        // Dropping `_caller` (with the caller's future) completes `gone`.
-        let (_caller, gone) = tokio::sync::oneshot::channel::<()>();
-        let task = tokio::spawn(async move {
-            let outcome = run_confined_until(command, Cursor::new(request), &confinement, async {
-                let _ = gone.await;
-            })
-            .await;
-            drop(scratch);
-            drop(slot);
-            if outcome.is_none() {
+        let finished = confined_task(
+            command,
+            request,
+            self.confinement(),
+            (scratch, slot),
+            move |(scratch, slot)| {
+                drop(scratch);
+                drop(slot);
                 running
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .stats
                     .cancelled += 1;
-                cancelled.log();
+                cancelled.log("caller gone: child killed and reaped, scratch removed, slot freed");
+            },
+        )
+        .await;
+        match finished {
+            // The scratch and then the slot go as the run ends.
+            Some((outcome, held)) => {
+                drop(held);
+                outcome
             }
-            outcome
-        });
-        match task.await {
-            Ok(Some(outcome)) => outcome,
-            // The caller is still here, so neither happens in practice.
-            Ok(None) | Err(_) => Err(Killed::Crashed),
+            // The caller is still here, so this is a panicked task only.
+            None => Err(Killed::Crashed),
         }
     }
 
@@ -818,7 +887,7 @@ impl Engine {
     ) -> Result<crate::supervise::ConfinedOutput, Killed> {
         let mut command = Command::new(&self.settings.program);
         command.args(&self.settings.args).current_dir(scratch);
-        run_confined(command, Cursor::new(request), &self.confinement()).await
+        crate::supervise::run_confined(command, Cursor::new(request), &self.confinement()).await
     }
 }
 
@@ -832,7 +901,7 @@ struct Cancelled {
     started: Instant,
 }
 impl Cancelled {
-    fn log(&self) {
+    fn log(&self, message: &str) {
         tracing::info!(
             event = self.event,
             code = "cancelled",
@@ -841,8 +910,43 @@ impl Cancelled {
             work_id = self.work.as_str(),
             view_id = self.view.as_deref().unwrap_or(""),
             duration_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            "caller gone: child killed and reaped, scratch removed, slot freed"
+            "{message}"
         );
+    }
+}
+
+/// APP-024: one confined child in its own task, which owns `held` (the
+/// run's scratch or staging directory, then its slot) while the child may
+/// exist. While the caller waits, nothing changes and `held` comes back with
+/// the outcome. When the caller's future is dropped, the task kills **and
+/// reaps** the child and only then hands `held` to `on_cancel`, which
+/// releases it in order and records the cancellation; the caller is gone, so
+/// nothing is returned to it. `None` here is a panicked task.
+fn confined_task<T: Send + 'static>(
+    command: Command,
+    request: Vec<u8>,
+    confinement: Confinement,
+    held: T,
+    on_cancel: impl FnOnce(T) + Send + 'static,
+) -> impl std::future::Future<Output = Option<(Result<crate::supervise::ConfinedOutput, Killed>, T)>>
+{
+    // Dropping `caller` (with the caller's future) completes `gone`.
+    let (caller, gone) = tokio::sync::oneshot::channel::<()>();
+    let task = tokio::spawn(async move {
+        let cancel = async {
+            let _ = gone.await;
+        };
+        match run_confined_until(command, Cursor::new(request), &confinement, cancel).await {
+            Some(outcome) => Some((outcome, held)),
+            None => {
+                on_cancel(held);
+                None
+            }
+        }
+    });
+    async move {
+        let _caller = caller;
+        task.await.ok().flatten()
     }
 }
 
