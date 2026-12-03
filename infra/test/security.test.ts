@@ -204,6 +204,17 @@ test('execution roles pull exactly the selected ECR repository; no exec, pass-ro
     assert.deepEqual(actions(pull).sort(), ['ecr:BatchCheckLayerAvailability', 'ecr:BatchGetImage', 'ecr:GetDownloadUrlForLayer']);
     for (const repo of ['genui', 'team/nested/genui']) assert.equal(resolve(pull.Resource, { 'AWS::Partition': 'aws', [parameter]: `123456789012.dkr.ecr.us-east-1.amazonaws.com/${repo}@sha256:${'b'.repeat(64)}` }), `arn:aws:ecr:us-east-1:123456789012:repository/${repo}`);
   }
+  // APP-075 review m10 (APP-086): the qualification pull resource is chosen by the task's condition. Supplied, it is the
+  // qualification image's repository; empty, it is the service image's, and nothing is selected from the empty digest.
+  const qualificationPull = policy(role('QualificationExecutionRole')).find(statement => actions(statement).includes('ecr:BatchGetImage'));
+  assert.deepEqual(Object.keys(qualificationPull.Resource), ['Fn::If']);
+  assert.equal(qualificationPull.Resource['Fn::If'][0], 'QualificationTaskEnabled');
+  assert.equal(JSON.stringify(qualificationPull.Resource['Fn::If'][1]).includes('QualificationImageDigest'), true);
+  assert.equal(JSON.stringify(qualificationPull.Resource['Fn::If'][2]).includes('QualificationImageDigest'), false);
+  const serviceImage = `123456789012.dkr.ecr.us-east-1.amazonaws.com/genui-service@sha256:${'a'.repeat(64)}`;
+  const qualificationDigest = `123456789012.dkr.ecr.us-east-1.amazonaws.com/genui-qualification@sha256:${'d'.repeat(64)}`;
+  assert.equal(resolve(qualificationPull.Resource, { 'AWS::Partition': 'aws', ImageDigest: serviceImage, QualificationImageDigest: '' }), 'arn:aws:ecr:us-east-1:123456789012:repository/genui-service');
+  assert.equal(resolve(qualificationPull.Resource, { 'AWS::Partition': 'aws', ImageDigest: serviceImage, QualificationImageDigest: qualificationDigest }), 'arn:aws:ecr:us-east-1:123456789012:repository/genui-qualification');
   // APP-077: the migration execution role also pulls exactly the operator image's repository, only when that task exists.
   const [, operatorPull] = one('AWS::IAM::Policy', 'OperatorImagePull');
   assert.equal(operatorPull.Condition, 'OperatorTaskEnabled');

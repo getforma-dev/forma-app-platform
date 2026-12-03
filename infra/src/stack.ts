@@ -470,7 +470,12 @@ export class GenuiFoundation extends Stack {
     const qualificationTaskEnabled = new CfnCondition(this, 'QualificationTaskEnabled', {
       expression: Fn.conditionNot(Fn.conditionEquals(qualificationImage.valueAsString, '')),
     });
-    const qualificationExecutionRole = makeExecutionRole('QualificationExecutionRole', repositoryOf(qualificationImage.valueAsString));
+    // APP-075 review m10 (APP-086): with an empty digest the pull resource is the
+    // service image's repository, so the disabled state never evaluates
+    // Fn::Select over the empty parameter. The role and its policy still exist
+    // only under the condition.
+    const qualificationRepository = Fn.conditionIf(qualificationTaskEnabled.logicalId, repositoryOf(qualificationImage.valueAsString), repositoryArn).toString();
+    const qualificationExecutionRole = makeExecutionRole('QualificationExecutionRole', qualificationRepository);
     const qualification = new ecs.FargateTaskDefinition(this, 'QualificationTask', { cpu: 1024, memoryLimitMiB: 2048, taskRole, executionRole: qualificationExecutionRole, runtimePlatform });
     qualification.addVolume({ name: 'qualification-run' });
     const qualificationContainer = qualification.addContainer('qualification', {
