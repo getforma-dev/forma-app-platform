@@ -89,7 +89,8 @@ def plan(runner, hours, expected_state_sha256):
     expected_after['revision'] += 1
     source_files = ['ops/promotion/expiry_policy.py', 'ops/promotion/runner.py',
                     'ops/promotion/guards.py', 'ops/promotion/state.py',
-                    'ops/promotion/maintenance.py', 'ops/promotion/aws.py', 'infra/scripts/preflight.py']
+                    'ops/promotion/maintenance.py', 'ops/promotion/aws.py', 'infra/scripts/preflight.py',
+                    'infra/src/task-size.json']
     receipt_key = 'promotions/expiry-policy-' + expected_state_sha256 + '-' + str(hours) + '/intent.json'
     receipt = {'schema_version': 1, 'operation': 'increase-expiry-shortening-default',
         'observed_at_utc': clock.strftime('%Y-%m-%dT%H:%M:%SZ'),

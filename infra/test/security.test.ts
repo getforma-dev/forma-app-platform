@@ -145,7 +145,12 @@ test('digest-pinned Fargate service has HTTPS and no default live task, exec, NA
     // The optional APP-075 qualification and APP-077 operator tasks are smaller and run their own images.
     const qualification = id.startsWith('QualificationTask'), operatorTask = id.startsWith('OperatorTask');
     const small = qualification || operatorTask;
-    assert.equal(task.Properties.Cpu, small ? '1024' : '2048'); assert.equal(task.Properties.Memory, small ? '2048' : '8192');
+    // APP-216: the service task and its rollback revision take the TaskCpu/TaskMemoryMiB parameters,
+    // whose defaults are today's 2048/8192 (task-size.test.ts); the migration task keeps the literal size.
+    const sized = id.startsWith('Task') || id.startsWith('RollbackTask');
+    assert.deepEqual(task.Properties.Cpu, sized ? { Ref: 'TaskCpu' } : small ? '1024' : '2048');
+    assert.deepEqual(task.Properties.Memory, sized ? { Ref: 'TaskMemoryMiB' } : small ? '2048' : '8192');
+    if (sized) assert.deepEqual([document.Parameters.TaskCpu.Default, document.Parameters.TaskMemoryMiB.Default], ['2048', '8192']);
     assert.deepEqual(task.Properties.RuntimePlatform, { CpuArchitecture: { Ref: 'ImageArchitecture' }, OperatingSystemFamily: 'LINUX' });
     for (const container of task.Properties.ContainerDefinitions) {
       assert.deepEqual(container.Image, { Ref: qualification ? 'QualificationImageDigest' : operatorTask ? 'OperatorImageDigest' : 'ImageDigest' }); assert.equal(container.ReadonlyRootFilesystem, true); assert.equal(container.User, '65532:65532');

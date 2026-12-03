@@ -36,7 +36,7 @@ from .state import Refused, Store, digest, encoded, require
 RENEWED_EXPIRY = '2027-01-16T08:00:00Z'
 SOURCE_FILES = ['ops/promotion/expiry_renewal.py', 'ops/promotion/expiry_policy.py', 'ops/promotion/runner.py',
                 'ops/promotion/guards.py', 'ops/promotion/state.py', 'ops/promotion/maintenance.py', 'ops/promotion/aws.py',
-                'infra/scripts/preflight.py']
+                'infra/scripts/preflight.py', 'infra/src/task-size.json']
 
 
 def projected_reservation(budget, config, ledger, clock):

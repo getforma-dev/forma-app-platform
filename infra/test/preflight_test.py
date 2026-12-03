@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PATH = Path(__file__).parents[1] / 'scripts/preflight.py'
 spec = importlib.util.spec_from_file_location('preflight', PATH)
@@ -38,6 +39,7 @@ RETIRED = 'arn:aws:secretsmanager:us-east-1:877573132739:secret:genui-qualificat
 def rollback_definition(outputs, config):
     """APP-076 G11: the deny-all revision, the live container without its secrets."""
     return {'taskDefinitionArn': outputs['RollbackTaskDefinition'], 'runtimePlatform': {'cpuArchitecture': config['image_architecture']},
+            'cpu': '2048', 'memory': '8192',
             'containerDefinitions': [{'name': 'workspace', 'image': config['image_digest'], 'secrets': [],
                                       'environment': [{'name': 'GENUI_RUNTIME_CONFIG_FILE', 'value': '/run/genui/credentials.json'}]}]}
 
@@ -78,6 +80,7 @@ class Preflight(unittest.TestCase):
                                'RetryPolicy': {'MaximumEventAgeInSeconds': 900, 'MaximumRetryAttempts': 3}}}
         current = {'serviceArn': service, 'clusterArn': cluster, 'taskDefinition': outputs['TaskDefinition'], 'status': 'ACTIVE', 'desiredCount': 0}
         definition = {'taskDefinitionArn': outputs['TaskDefinition'], 'runtimePlatform': {'cpuArchitecture': config['image_architecture']},
+                      'cpu': '2048', 'memory': '8192',
                       'containerDefinitions': [{'name': 'workspace', 'image': config['image_digest'],
                                                 'secrets': list(INJECTED)}]}
         rollback = rollback_definition(outputs, config)
@@ -130,7 +133,7 @@ class Preflight(unittest.TestCase):
                 self.assertFalse(any(c[:2] == ('ecs', 'update-service') for c in calls))
 
     def test_live_task_image_architecture_and_secret_injection_must_match(self):
-        for mutation in ('definition', 'image', 'architecture', 'extra_container', 'unexpected_secret'):
+        for mutation in ('definition', 'image', 'architecture', 'extra_container', 'unexpected_secret', 'cpu', 'memory'):
             config, report, _, _, _, calls, call = self.activation_fixture()
             def changed(*args):
                 value = call(*args)
@@ -141,6 +144,8 @@ class Preflight(unittest.TestCase):
                     if mutation == 'architecture': definition['runtimePlatform']['cpuArchitecture'] = 'X86_64'
                     if mutation == 'extra_container': definition['containerDefinitions'].append(dict(container))
                     if mutation == 'unexpected_secret': container['secrets'] = [{'name': 'PGPASSWORD', 'valueFrom': 'synthetic'}]
+                    if mutation == 'cpu': definition['cpu'] = '1024'  # APP-216: the live size is the reserved one
+                    if mutation == 'memory': definition['memory'] = '6144'
                 return value
             with self.assertRaises(ValueError): preflight.activate(config, report, changed, lambda: NOW)
             self.assertFalse(any(c[:2] == ('ecs', 'update-service') for c in calls), mutation)
@@ -214,7 +219,7 @@ class Preflight(unittest.TestCase):
     def test_the_rollback_revision_must_exist_on_the_same_image_with_no_secret(self):
         """APP-076 item 8 / G11: activation requires the deny-all rollback task definition (PREVIOUS_TD)."""
         for mutation in ('correct', 'absent_output', 'same_as_live', 'image', 'architecture', 'secret', 'auth_env', 'registry_env',
-                         'capability_env', 'environment_file', 'entrypoint', 'two_containers', 'wrong_name'):
+                         'capability_env', 'environment_file', 'entrypoint', 'two_containers', 'wrong_name', 'cpu', 'memory'):
             config, report, stack, _, _, calls, call = self.activation_fixture()
             if mutation == 'absent_output':
                 stack['Outputs'] = [o for o in stack['Outputs'] if o['OutputKey'] != 'RollbackTaskDefinition']
@@ -235,6 +240,8 @@ class Preflight(unittest.TestCase):
                     if mutation == 'entrypoint': container['entryPoint'] = ['sh', '-c']
                     if mutation == 'two_containers': definition['containerDefinitions'].append(dict(container))
                     if mutation == 'wrong_name': container['name'] = 'rollback'
+                    if mutation == 'cpu': definition['cpu'] = '1024'  # APP-216: the rollback revision keeps the service's size
+                    if mutation == 'memory': definition['memory'] = '6144'
                 return value
             if mutation == 'correct':
                 outcome = preflight.activate(config, report, changed, lambda: NOW)
@@ -570,7 +577,7 @@ class AlwaysOnPlan(unittest.TestCase):
                                'Input': json.dumps({'Cluster': cluster, 'Service': service, 'DesiredCount': 0}),
                                'RetryPolicy': {'MaximumEventAgeInSeconds': 900, 'MaximumRetryAttempts': 3}}}
         current = {'serviceArn': service, 'clusterArn': cluster, 'taskDefinition': outputs['TaskDefinition'], 'status': 'ACTIVE', 'desiredCount': 0}
-        definition = {'taskDefinitionArn': outputs['TaskDefinition'], 'runtimePlatform': {'cpuArchitecture': 'ARM64'},
+        definition = {'taskDefinitionArn': outputs['TaskDefinition'], 'runtimePlatform': {'cpuArchitecture': 'ARM64'}, 'cpu': '2048', 'memory': '8192',
                       'containerDefinitions': [{'name': 'workspace', 'image': config['image_digest'],
                                                 'secrets': list(INJECTED)}]}
         rollback = rollback_definition(outputs, config)
@@ -958,6 +965,63 @@ class Abandon(unittest.TestCase):
             for extra in (['--abandon', LATER, '--input', str(source)], ['--abandon', LATER, '--activate'], []):
                 bad = subprocess.run([sys.executable, str(PATH), '--ledger', str(book), *extra], capture_output=True, text=True)
                 self.assertEqual(bad.returncode, 2, extra)
+
+
+class TaskSize(unittest.TestCase):
+    """APP-216 part 2: the TaskCpu/TaskMemoryMiB stack parameters in the window receipt."""
+
+    def reserve(self, **size):
+        config, ledger = inputs(); config.update(size)
+        return preflight.reserve(config, ledger, NOW)[1]
+
+    def test_the_default_is_todays_size_and_keeps_the_binding(self):
+        absent = self.reserve()
+        self.assertEqual((absent['cloudformation_parameters']['TaskCpu'], absent['cloudformation_parameters']['TaskMemoryMiB']), ('2048', '8192'))
+        explicit = self.reserve(task_cpu=2048, task_memory_mib=8192)
+        self.assertEqual(explicit['input_sha256'], absent['input_sha256'])
+        self.assertEqual(explicit['cloudformation_parameters'], absent['cloudformation_parameters'])
+        self.assertEqual(preflight.task_hourly(2048, 8192), preflight.TASK_HOURLY)
+
+    def test_only_the_historical_size_stays_out_of_the_binding_if_the_default_moves(self):
+        # APP-216 review: the exclusion is pinned to the fixed 2048 / 8192 every earlier
+        # template ran, not to whatever task-size.json's default says later.
+        absent = self.reserve()['input_sha256']
+        with mock.patch.dict(preflight.TASK_SIZE_DEFAULT, task_memory_mib=6144):
+            self.assertEqual(self.reserve(task_cpu=2048, task_memory_mib=8192)['input_sha256'], absent)
+            self.assertNotEqual(self.reserve(task_cpu=2048, task_memory_mib=6144)['input_sha256'], absent)
+
+    def test_a_smaller_admitted_size_is_its_own_window_at_the_reserved_rate(self):
+        default, smaller = self.reserve(), self.reserve(task_cpu=2048, task_memory_mib=6144)
+        self.assertEqual((smaller['cloudformation_parameters']['TaskCpu'], smaller['cloudformation_parameters']['TaskMemoryMiB']), ('2048', '6144'))
+        self.assertNotEqual(smaller['input_sha256'], default['input_sha256'])
+        self.assertEqual(smaller['cost_by_month'], default['cost_by_month'])
+        for cpu, memory in [(1024, 6144), (1024, 8192), (2048, 7168)]:
+            self.assertEqual(self.reserve(task_cpu=cpu, task_memory_mib=memory)['cloudformation_parameters']['TaskMemoryMiB'], str(memory))
+
+    def test_the_floor_the_fargate_pairs_and_the_rate_are_refused_in_preflight(self):
+        self.assertEqual(preflight.task_memory_floor_mib(), 6144)
+        cases = [({'task_cpu': 2048}, 'set together'), ({'task_memory_mib': 6144}, 'set together'),
+                 ({'task_cpu': 2048, 'task_memory_mib': 4096}, 'parser bound'), ({'task_cpu': 2048, 'task_memory_mib': 5120}, 'parser bound'),
+                 ({'task_cpu': 4096, 'task_memory_mib': 6144}, 'Fargate-valid'), ({'task_cpu': 1024, 'task_memory_mib': 9216}, 'Fargate-valid'),
+                 ({'task_cpu': '2048', 'task_memory_mib': 8192}, 'integer'), ({'task_cpu': 2048, 'task_memory_mib': True}, 'integer'),
+                 ({'task_cpu': 2048, 'task_memory_mib': 17408}, 'at most'), ({'task_cpu': 8192, 'task_memory_mib': 16384}, 'at most'),
+                 ({'task_cpu': 4096, 'task_memory_mib': 8192}, 'priced above'), ({'task_cpu': 2048, 'task_memory_mib': 9216}, 'priced above')]
+        for size, message in cases:
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, message):
+                self.reserve(**size)
+
+    def test_activation_reads_the_live_size_even_on_a_stack_from_before_the_parameters(self):
+        fixture = Preflight('test_activation_checks_live_stop_and_service_before_count_one')
+        config, report, stack, _, _, calls, call = fixture.activation_fixture()
+        stack['Parameters'][:] = [p for p in stack['Parameters'] if p['ParameterKey'] not in ('TaskCpu', 'TaskMemoryMiB')]
+        self.assertEqual(preflight.activate(config, report, call, lambda: NOW)['status'], 'activation_requested_not_healthy')
+        # A receipt naming another size never activates such a stack: it ran the fixed 2 vCPU / 8 GiB.
+        config, report, stack, _, _, calls, call = fixture.activation_fixture()
+        stack['Parameters'][:] = [p for p in stack['Parameters'] if p['ParameterKey'] not in ('TaskCpu', 'TaskMemoryMiB')]
+        report['cloudformation_parameters'].update(TaskMemoryMiB='6144')
+        with self.assertRaisesRegex(ValueError, 'deployed parameters differ'):
+            preflight.activate(config, report, call, lambda: NOW)
+        self.assertFalse(any(c[:2] == ('ecs', 'update-service') for c in calls))
 
 
 if __name__ == '__main__':
