@@ -7202,7 +7202,7 @@
       "Depends on": "None",
       "External dependencies": "None",
       "Assignee": "Claude \u2014 GenUI",
-      "Branch / PR": "`fix/app-233-readiness-rotation` (PR pending at commit time; see Log)",
+      "Branch / PR": "`fix/app-233-readiness-rotation`, PR #167",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
