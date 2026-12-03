@@ -33,7 +33,7 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 25 | [APP-023: Complete receipt provenance and record snapshots](0-backlog/APP-023.md) | [PH02](phases/PH02.md) | S04 | QRY | P0 | L | Backlog | APP-013, APP-014, APP-020, APP-021, APP-022 |
 | 26 | [APP-024: Enforce query admission, deadlines and cache authority](0-backlog/APP-024.md) | [PH02](phases/PH02.md) | S04 | QRY | P0 | L | Backlog | APP-015, APP-020, APP-021 |
 | 27 | [APP-025: Link views by exact context and filter epoch](0-backlog/APP-025.md) | [PH02](phases/PH02.md) | S04 | UX | P1 | L | Backlog | APP-023, APP-024 |
-| 28 | [APP-026: Company home, spaces, catalogs, click/slash navigation](0-backlog/APP-026.md) | [PH02](phases/PH02.md) | S05 | UX | P1 | L | Backlog | APP-009, APP-010 |
+| 28 | [APP-026: Company home, spaces, catalogs, click/slash navigation](3-in-review/APP-026.md) | [PH02](phases/PH02.md) | S05 | UX | P1 | L | In review | APP-009, APP-010 |
 | 29 | [APP-027: Port measured canvas interaction and structured alternative](0-backlog/APP-027.md) | [PH02](phases/PH02.md) | S05 | UX | P1 | L | Backlog | APP-003, APP-010 |
 | 30 | [APP-028: Complete the trusted native renderer catalog](0-backlog/APP-028.md) | [PH02](phases/PH02.md) | S05 | UX | P1 | L | Backlog | APP-027 |
 | 31 | [APP-029: Verify accessible component states and equivalent focused workflows](0-backlog/APP-029.md) | [PH02](phases/PH02.md) | S05 | UX | P1 | M | Backlog | APP-028 |

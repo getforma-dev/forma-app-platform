@@ -634,6 +634,7 @@ pub(crate) fn workspace_item(work: &OpenableWork) -> WorkspaceItem {
         title: work.title.clone(),
         href: format!("/w/{app}/{id}"),
         records,
+        catalog: work.catalog,
     }
 }
 /// The member's openable works; a denial or a store failure is the empty

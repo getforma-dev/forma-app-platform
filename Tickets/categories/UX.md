@@ -7,7 +7,7 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 3 | [APP-003: Qualify a 3.2 native canvas with the full required primitive library](../4-done/APP-003.md) | [PH01](../phases/PH01.md) | S01 | UX | P0 | M | Done | APP-001 |
 | 21 | [APP-019: Implement accessible drop/upload source cards](../0-backlog/APP-019.md) | [PH02](../phases/PH02.md) | S03 | UX | P1 | L | Backlog | APP-003, APP-017, APP-018 |
 | 27 | [APP-025: Link views by exact context and filter epoch](../0-backlog/APP-025.md) | [PH02](../phases/PH02.md) | S04 | UX | P1 | L | Backlog | APP-023, APP-024 |
-| 28 | [APP-026: Company home, spaces, catalogs, click/slash navigation](../0-backlog/APP-026.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Backlog | APP-009, APP-010 |
+| 28 | [APP-026: Company home, spaces, catalogs, click/slash navigation](../3-in-review/APP-026.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | In review | APP-009, APP-010 |
 | 29 | [APP-027: Port measured canvas interaction and structured alternative](../0-backlog/APP-027.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Backlog | APP-003, APP-010 |
 | 30 | [APP-028: Complete the trusted native renderer catalog](../0-backlog/APP-028.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Backlog | APP-027 |
 | 31 | [APP-029: Verify accessible component states and equivalent focused workflows](../0-backlog/APP-029.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | M | Backlog | APP-028 |
