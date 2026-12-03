@@ -1285,9 +1285,12 @@ async fn compose(State(state): State<Arc<Compose>>, request: Request) -> Respons
             if let Some(tailor) = tailor {
                 let composer = state.composer.clone();
                 let stores = stores.clone();
-                tokio::spawn(async move {
+                // APP-219 item 4: the transform outlives this answer on its
+                // own task; it logs (`model.call`, `composer.transform_kept`)
+                // under the id of the request that started it.
+                tokio::spawn(crate::config::logs::in_current_request(async move {
                     tailor.run(&stores, &composer, &member).await;
-                });
+                }));
             }
             let body = json!({
                 "app_id": composed.app,

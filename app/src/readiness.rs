@@ -69,8 +69,9 @@ pub struct Readiness {
     /// The digest of the file the last finished check concerned (`None`: no
     /// readable file, or no check finished yet). `/health/ready` waits on it.
     checked: watch::Sender<Option<Option<String>>>,
-    /// The readiness the last finished check reported, for the transition log.
-    last: Mutex<Option<bool>>,
+    /// The readiness the last finished check reported (not ready before any),
+    /// for the transition log.
+    last: Mutex<bool>,
     /// `/health/ready` saw a file its check has not reached yet.
     wake: Notify,
 }
@@ -81,7 +82,7 @@ impl Readiness {
             stores,
             success: Mutex::new(None),
             checked: watch::channel(None).0,
-            last: Mutex::new(None),
+            last: Mutex::new(false),
             wake: Notify::new(),
         }
     }
@@ -161,6 +162,11 @@ impl Readiness {
             .map(|config| config.file_sha256)
     }
     /// Records a finished check; false when it was stale and must be repeated.
+    ///
+    /// APP-219 item 2: it logs only when readiness changes
+    /// (`readiness.changed`, with `ready`), never per check: a check runs at
+    /// least every 15 seconds. The process starts not ready, so a first
+    /// failing check logs nothing and the first success logs once.
     fn finish(&self, outcome: Outcome) -> bool {
         let (success, digest) = match outcome {
             Outcome::Stale => return false,
@@ -173,10 +179,10 @@ impl Readiness {
         let ready = success.is_some();
         *self.success.lock().unwrap() = success;
         self.checked.send_replace(Some(digest));
-        let previous = self.last.lock().unwrap().replace(ready);
+        let previous = std::mem::replace(&mut *self.last.lock().unwrap(), ready);
         // A readiness state, not a server fault: logged once per change
         // here, never per probe as `http.server_error`.
-        if previous != Some(ready) {
+        if previous != ready {
             if ready {
                 tracing::info!(event = "readiness.changed", ready, "the service is ready");
             } else {
@@ -294,6 +300,56 @@ fn valid_probe(before: &Config, after: &Config, probe: &Probe, started: u64, cur
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// APP-219 item 2: the 15-second probe logs only on a change of its
+    /// outcome, never per run: repeated failures from the start, repeated
+    /// successes and repeated failures again log nothing; each flip logs one
+    /// `readiness.changed` line.
+    #[test]
+    fn the_readiness_probe_logs_only_when_its_outcome_changes() {
+        let lines = crate::config::logs::testing::Lines::default();
+        // APP-233 (integrated): a check's outcome goes through `finish`; a
+        // failure is `Outcome::Failed`, with or without a readable file.
+        let readiness = Readiness::new(PathBuf::from("/nonexistent/readiness-test"), None);
+        let success = || {
+            Outcome::Ready(Success {
+                generation: "g".into(),
+                file_sha256: "f".into(),
+                expires_at: 1,
+                received: Instant::now(),
+            })
+        };
+        let failure = |digest: Option<&str>| Outcome::Failed(digest.map(str::to_owned));
+        tracing::subscriber::with_default(lines.subscriber(), || {
+            for digest in [None, None, Some("f")] {
+                assert!(readiness.finish(failure(digest)));
+            }
+            assert_eq!(lines.text(), "", "failures from the start log nothing");
+            for _ in 0..4 {
+                assert!(readiness.finish(success()));
+            }
+            for _ in 0..3 {
+                assert!(readiness.finish(failure(Some("f"))));
+            }
+            // A stale check records nothing and logs nothing.
+            assert!(!readiness.finish(Outcome::Stale));
+            assert!(readiness.finish(success()));
+        });
+        let changes = lines.parsed();
+        assert_eq!(changes.len(), 3, "{}", lines.text());
+        assert!(changes
+            .iter()
+            .all(|line| line["event"] == "readiness.changed"));
+        let seen: Vec<(bool, &str)> = changes
+            .iter()
+            .map(|line| {
+                (
+                    line["ready"].as_bool().unwrap(),
+                    line["level"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(seen, [(true, "INFO"), (false, "WARN"), (true, "INFO")]);
+    }
     #[test]
     fn late_or_other_generation_probe_cannot_extend_credentials() {
         let credential = |name: &str| crate::config::DatabaseCredential {

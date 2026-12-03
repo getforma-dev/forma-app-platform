@@ -708,9 +708,18 @@ mod tests {
         let request = request.body(axum::body::Body::empty()).unwrap();
         let (status, all, body) = html(app.clone().oneshot(request).await.unwrap()).await;
         // Rebuilt in order: `HeaderMap::remove` would move the last header.
+        // APP-219: the request id is fresh per answer, like `Date`; it is
+        // checked well-formed and kept in place under a fixed value, so the
+        // header order is still compared.
         let mut headers = axum::http::HeaderMap::new();
         for (name, value) in &all {
-            if name != header::DATE {
+            if name == genui::http::REQUEST_ID {
+                assert!(genui::http::is_request_id(value.to_str().unwrap()));
+                headers.append(
+                    name.clone(),
+                    axum::http::HeaderValue::from_static("<request-id>"),
+                );
+            } else if name != header::DATE {
                 headers.append(name.clone(), value.clone());
             }
         }
@@ -854,7 +863,8 @@ mod tests {
             assert!(head.get(header::SET_COOKIE).is_none());
             assert!(head.get(header::ALLOW).is_none());
             // The wire order: the refusal's headers, then the page's, then
-            // HSTS from `finish` (the Report-Only policy is a debug build's).
+            // HSTS from `finish` and the request id (APP-219) last (the
+            // Report-Only policy is a debug build's).
             let order: Vec<&str> = head
                 .keys()
                 .map(|name| name.as_str())
@@ -871,6 +881,7 @@ mod tests {
                     "permissions-policy",
                     "cross-origin-opener-policy",
                     "strict-transport-security",
+                    "x-request-id",
                 ]
             );
             assert!(body.starts_with("<!DOCTYPE html>\n<html lang=\"en\">"));
