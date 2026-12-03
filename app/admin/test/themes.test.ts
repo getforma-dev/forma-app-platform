@@ -272,3 +272,138 @@ test('cards and controls draw the 3:1 edge, not the soft separator line', () => 
   assert.match(lab, /\n\.lab-card \{[^}]*border: 1px solid var\(--lab-edge\)/);
   assert.match(lab, /\n\.lab a:focus-visible, \.lab-button:focus-visible \{\s*outline: 2px solid var\(--lab-accent\);\s*outline-offset: 2px;/);
 });
+
+// APP-090 review round 2: the edge is measured where the page draws it. The
+// work page (`/w/{app}/{work}`) and the shared page are composed apps: their
+// view cards take their colors from the publication's finite app palette in
+// presentation.css, which outranks app.css. So this test runs the cascade for
+// a view card as each page nests it, over the style sheets the route loads in
+// their bundle order, and measures the winning border color against the
+// card's own background and the app's page behind it, in the light (default)
+// and dark app modes. The round-1 test read the app.css rule, which a
+// composed app never draws.
+type Element_ = { tag: string; classes: string[]; attrs: Record<string, string> };
+type Compound = { tag: string; classes: string[]; attrs: [string, string | undefined][] };
+type Step = { combinator: ' ' | '>'; compound: Compound };
+
+function compoundOf(text: string): Compound | null {
+  const whole = text.match(/^([a-z][a-z0-9-]*)?((?:\.[\w-]+|\[[\w-]+(?:=(?:"[^"]*"|[\w-]+))?\])*)$/);
+  if (!whole || !text) return null;
+  const compound: Compound = { tag: whole[1] ?? '', classes: [], attrs: [] };
+  for (const [, cls, name, , quoted, bare] of whole[2].matchAll(/\.([\w-]+)|\[([\w-]+)(=(?:"([^"]*)"|([\w-]+)))?\]/g)) {
+    if (cls) compound.classes.push(cls);
+    else compound.attrs.push([name, quoted ?? bare]);
+  }
+  return compound;
+}
+function stepsOf(selector: string): Step[] | null {
+  const steps: Step[] = [];
+  let combinator: ' ' | '>' = ' ';
+  for (const token of selector.replace(/\s*>\s*/g, ' > ').trim().split(/\s+/)) {
+    if (token === '>') { combinator = '>'; continue; }
+    const compound = compoundOf(token);
+    if (!compound) return null;
+    steps.push({ combinator, compound });
+    combinator = ' ';
+  }
+  return steps;
+}
+function fits(compound: Compound, element: Element_): boolean {
+  return (!compound.tag || compound.tag === element.tag)
+    && compound.classes.every((name) => element.classes.includes(name))
+    && compound.attrs.every(([name, value]) => name in element.attrs && (value === undefined || element.attrs[name] === value));
+}
+function selects(steps: Step[], chain: Element_[], step = steps.length - 1, at = chain.length - 1): boolean {
+  if (!fits(steps[step].compound, chain[at])) return false;
+  if (step === 0) return true;
+  if (steps[step].combinator === '>') return at > 0 && selects(steps, chain, step - 1, at - 1);
+  for (let up = at - 1; up >= 0; up -= 1) if (selects(steps, chain, step - 1, up)) return true;
+  return false;
+}
+/** The color the cascade leaves on the last element of `chain` for a border or a background. */
+function drawn(sheets: string[], chain: Element_[], property: 'border' | 'background'): string {
+  let winner = { weight: -1, value: '' };
+  for (const sheet of sheets) {
+    for (const [, selectors, body] of sheet.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const colors = [...body.matchAll(new RegExp(`(?:^|;)\\s*${property}(?:-color)?:([^;]+)`, 'g'))]
+        .map(([, value]) => value.match(/var\(--[\w-]+\)|#[0-9a-f]{3,8}\b/i)?.[0]).filter((x) => x !== undefined);
+      if (!colors.length) continue;
+      for (const selector of selectors.split(',').map((x) => x.trim())) {
+        // Only rules whose subject is the card itself can color its edge.
+        if (!/(^|[\s>])[a-z0-9-]*(\.[\w-]+|\[[^\]]*\])*\.view(?![\w-])\S*$/.test(selector)) continue;
+        const steps = stepsOf(selector);
+        assert.ok(steps, `teach this test the selector "${selector}"`);
+        assert.doesNotMatch(body, /!important/, selector);
+        if (!selects(steps, chain)) continue;
+        const weight = steps.reduce((sum, { compound }) => sum + 100 * (compound.classes.length + compound.attrs.length) + (compound.tag ? 1 : 0), 0);
+        if (weight >= winner.weight) winner = { weight, value: colors[colors.length - 1] };
+      }
+    }
+  }
+  assert.ok(winner.value, `a ${property} color for .${chain[chain.length - 1].classes.join('.')}`);
+  return winner.value;
+}
+
+// The work page's view card edge (--app-control-line) on the card and on the
+// app's page behind it, as recorded in evidence/APP-090/contrast-2026-12-02.md.
+const EDGES = [
+  'default --app-panel 4.55', 'default --app-bg 4.76',
+  'light --app-panel 4.55', 'light --app-bg 4.76',
+  'dark --app-panel 6.21', 'dark --app-bg 7.05',
+];
+
+test('a composed app draws its view cards with a 3:1 edge, light and dark', () => {
+  const read = (name: string) => readFileSync(new URL(`../src/styles/${name}.css`, import.meta.url), 'utf8');
+  const build = readFileSync(new URL('../build.ts', import.meta.url), 'utf8');
+  // The sheets of `/w/{app}/{work}` and `/s/{share}`, in the order build.ts bundles and the routes load them.
+  assert.match(build, /input: \['src\/styles\/themes\.css', 'src\/styles\/app\.css', 'src\/styles\/ask\.css', 'src\/styles\/presentation\.css', 'src\/styles\/presentation-editor\.css'\], outfile: 'app\.css'/);
+  assert.match(build, /'\/w\/\{app\}\/\{work\}': \{ js: \['work'\], css: \['app', 'sharing'\] \}/);
+  assert.match(build, /'\/s\/\{share\}': \{ js: \['shared'\], css: \['app', 'sharing'\] \}/);
+  const presentation = read('presentation');
+  const sheets = [read('themes'), read('app'), read('ask'), presentation, read('presentation-editor'), read('sharing')];
+  const el = (tag: string, classes = '', attrs: Record<string, string> = {}): Element_ =>
+    ({ tag, classes: classes.split(' ').filter(Boolean), attrs });
+  // The pages as their TSX nests them (src/work/app.tsx, src/shared/app.tsx
+  // with src/shared/parts.tsx, and the component dialog presentation.ts opens).
+  const work = readFileSync(new URL('../src/work/app.tsx', import.meta.url), 'utf8');
+  const shared = readFileSync(new URL('../src/shared/app.tsx', import.meta.url), 'utf8');
+  assert.match(work, /<main class="page work composed-app" data-document="" data-presentation=\{[^}]+\} data-app-mode=\{/);
+  assert.match(work, /<section class="view" data-view=\{card\.id\} data-state=\{card\.state\}/);
+  assert.match(shared, /<main class="page work shared-page composed-app" data-shared-page="" data-presentation=\{[^}]+\} data-app-mode=\{/);
+  const light = block(presentation, '.composed-app,[data-presentation] {');
+  const dark = block(presentation, '[data-app-mode=dark] {');
+  // The palette writes white as #fff; `contrast` reads six digits.
+  const value = (body: string, fallback: string, name: string) => {
+    const hex = new RegExp(`${name}:`).test(body) ? decl(body, name) : decl(fallback, name);
+    assert.match(hex, /^#([0-9a-f]{3}|[0-9a-f]{6})$/i, `${name} is a plain color`);
+    return hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join('')}` : hex;
+  };
+  const measured: string[] = [];
+  for (const [mode, palette] of [['default', light], ['light', light], ['dark', dark]] as const) {
+    const app = { 'data-presentation': '{}', 'data-app-mode': mode, 'data-app-accent': 'default', 'data-app-density': 'default', 'data-app-font': 'default' };
+    const root = [el('html'), el('body'), el('div', 'site')];
+    const pages: [string, Element_[]][] = [
+      ['work page view card', [...root, el('main', 'page work composed-app', { ...app, 'data-document': '' }), el('div', 'document-parts'), el('article', 'document-part'), el('section', 'view', { 'data-view': 'v', 'data-state': 'ready' })]],
+      ['work page form card', [...root, el('main', 'page work composed-app', { ...app, 'data-document': '' }), el('div', 'document-parts'), el('article', 'document-part'), el('section', 'view document-form')]],
+      ['work page records card', [...root, el('main', 'page work composed-app', { ...app, 'data-document': '' }), el('section', 'view document-records')]],
+      ['work page dialog card', [...root, el('main', 'page work composed-app', { ...app, 'data-document': '' }), el('dialog', 'app-component-dialog'), el('div', 'app-dialog-body'), el('section', 'view')]],
+      ['shared page view card', [...root, el('main', 'page work shared-page composed-app', { ...app, 'data-shared-page': '' }), el('div', 'shared-parts'), el('section', 'view', { 'data-view': 'v', 'data-state': 'ready' })]],
+    ];
+    for (const [name, chain] of pages) {
+      const edge = drawn(sheets, chain, 'border');
+      const ground = drawn(sheets, chain, 'background');
+      assert.equal(edge, 'var(--app-control-line)', `${mode} ${name} edge`);
+      assert.equal(ground, 'var(--app-panel)', `${mode} ${name} background`);
+      for (const behind of ['--app-panel', '--app-bg']) {
+        const ratio = contrast(value(palette, light, '--app-control-line'), value(palette, light, behind));
+        assert.ok(ratio >= 3, `${mode} ${name} edge on ${behind}: ${ratio.toFixed(2)}`);
+        if (name === 'work page view card') measured.push(`${mode} ${behind} ${ratio.toFixed(2)}`);
+      }
+    }
+    // The soft line the cards drew before this round fails the same measure,
+    // so this test cannot pass on a color that merely looks like an edge.
+    assert.ok(contrast(value(palette, light, '--app-line'), value(palette, light, '--app-panel')) < 3, `${mode} --app-line is a separator`);
+  }
+  // The ratios recorded in evidence/APP-090/contrast-2026-12-02.md.
+  assert.deepEqual(measured, EDGES);
+});

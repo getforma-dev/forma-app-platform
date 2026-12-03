@@ -9,7 +9,12 @@
 [data-app-mode=dark][data-app-accent=green] { --app-accent:#86efac; } [data-app-mode=dark][data-app-accent=crimson] { --app-accent:#fda4af; } [data-app-mode=dark][data-app-accent=amber] { --app-accent:#fcd34d; } [data-app-mode=dark][data-app-accent=cyan] { --app-accent:#67e8f9; } [data-app-mode=dark][data-app-accent=violet] { --app-accent:#c4b5fd; } [data-app-mode=dark][data-app-accent=rose] { --app-accent:#f9a8d4; } [data-app-mode=dark][data-app-accent=ice] { --app-accent:#bae6fd; } [data-app-mode=dark][data-app-accent=slate] { --app-accent:#cbd5e1; }
 [data-app-density=compact] { --app-gap:.75rem;--app-padding:.75rem; } [data-app-density=comfortable] { --app-gap:1.25rem;--app-padding:1.5rem; } [data-app-density=spacious] { --app-gap:2rem;--app-padding:2rem; }
 [data-app-font=mono], [data-app-font=mono] input,[data-app-font=mono] select,[data-app-font=mono] button { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
-.composed-app .view,.composed-app .cv-card,.app-component-dialog .view,.app-component-dialog .cv-card { color:var(--app-ink);background:var(--app-panel);border-color:var(--app-line);box-shadow:none; }
+.composed-app .view,.composed-app .cv-card,.app-component-dialog .view,.app-component-dialog .cv-card { color:var(--app-ink);background:var(--app-panel);box-shadow:none; }
+.composed-app .cv-card,.app-component-dialog .cv-card { border-color:var(--app-line); }
+/* APP-090: a view card's edge is a UI edge, so it draws the control line
+   (3:1 or more on the app's page and on its panel, light and dark). The soft
+   --app-line stays for separators and for the canvas's own cards. */
+.composed-app .view,.app-component-dialog .view { border-color:var(--app-control-line); }
 .composed-app h1,.composed-app h2,.composed-app h3,.composed-app .value,.composed-app .cv-field-label,.composed-app .cv-card-head { color:var(--app-ink); }
 .composed-app p,.composed-app label,.composed-app dt,.composed-app .cv-message,.composed-app .receipt,.composed-app .state { color:var(--app-muted); }
 .composed-app a { color:var(--app-accent); }
@@ -82,7 +87,9 @@ rect.record-bar { fill:var(--app-accent); }
 
 /* Publication themes outrank surface defaults before and after island adoption. */
 .composed-app[data-presentation] { background:var(--app-bg);color:var(--app-ink);border-color:var(--app-line); }
-.composed-app[data-presentation] .view,.composed-app[data-presentation] .cv-card { background:var(--app-panel);color:var(--app-ink);border-color:var(--app-line); }
+.composed-app[data-presentation] .view,.composed-app[data-presentation] .cv-card { background:var(--app-panel);color:var(--app-ink); }
+.composed-app[data-presentation] .cv-card { border-color:var(--app-line); }
+.composed-app[data-presentation] .view { border-color:var(--app-control-line); }
 .composed-app[data-presentation] .shared-parts th,.composed-app[data-presentation] .shared-parts td,.composed-app[data-presentation] .receipt,.composed-app[data-presentation] .connected-app-head { border-color:var(--app-line); }
 .composed-app[data-presentation] .shared-parts th,.composed-app[data-presentation] .shared-parts td small,.composed-app[data-presentation] .shared-parts .summary dt,.composed-app[data-presentation] .shared-parts .state,.composed-app[data-presentation] .connected-app-head p,.composed-app[data-presentation] .shared-actions [role=status] { color:var(--app-muted); }
 .composed-app[data-presentation] .receipt summary { color:var(--app-accent); }
