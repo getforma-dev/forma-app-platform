@@ -4,7 +4,8 @@
 //! The query route answers each view with a `scope` member beside its
 //! receipt: the filter epoch the run carried, the effective window (the
 //! member's window parameter, or the window the view itself declares), the
-//! destination parameter, every result column's declared unit and the
+//! destination parameter (and whether the input can be filtered by one),
+//! every result column's declared unit and the
 //! denominator of any ratio, plus three lines the canvas shows as they are
 //! (`scope_text`, `units_text`, `denominator_text`). Everything comes from
 //! the effective typed query the engine ran, the read input's contract
@@ -122,6 +123,9 @@ pub(crate) fn scope_of(
             "declared_by_view": parameter("window_start").is_none(),
         })),
         "destination": destination,
+        // The read input has a text `destination` field: the canvas offers
+        // a destination cell as a filter only then.
+        "filterable": filterable,
         "units": units_object,
         "denominator": denominator.map(|mut d| {
             if d["kind"] == "window_minutes" {
@@ -340,6 +344,7 @@ mod tests {
         );
         assert_eq!(scope["filter_epoch"], 3);
         assert_eq!(scope["destination"], "198.51.100.7");
+        assert_eq!(scope["filterable"], true);
         assert_eq!(scope["window"]["seconds"], 600);
         assert_eq!(scope["window"]["declared_by_view"], false);
         assert_eq!(scope["units"], json!({"total_bytes": "byte"}));
@@ -379,6 +384,7 @@ mod tests {
             &cols(&["total_bytes"]),
         );
         assert_eq!(scope["scope_text"], "Scope: all time in the source");
+        assert_eq!(scope["filterable"], false);
     }
 
     #[test]

@@ -52,8 +52,17 @@ changed; no live model call.
 - Test 6: clearing the destination shows the exact 1,140,000 with `all destinations` and no
   "Clear destination"; loading, empty (with its scope), denied (404) and failed (503) differ and the
   receipt inspector stays with the number.
-- Test 7: destination cells of a linked view are buttons with a spoken label; a card outside a
-  canvas work keeps plain cells.
+- Test 7: destination cells of a linked view are buttons with a spoken label; a view whose input
+  has no destination field (`scope.filterable` false) and a card outside a canvas work keep plain
+  cells.
+- Review fixes (2026-12-03), tests 8–10:
+  - Test 8: three views the server rendered from the run cookie at the default filter; the first
+    client run (a destination, only two views shown) carries epoch 1, and the third view, shown
+    again later, is due to run. Fails with the server-filter seed removed.
+  - Test 9: a server-rendered view is stamped with the epoch of the filter it shows and is not run
+    again at that filter; a ready view of an unknown filter runs again.
+  - Test 10: two first-epoch views race; after one answer pins the organization, the other naming
+    another organization shows no number. Fails when the pin is read at dispatch.
 - Query campaign: through `POST /v1/work/{app}/{work}/queries/{view}` as a signed-in member,
   destination `198.51.100.7` at epoch 3 gives total 900,000 and a timeline of that destination only;
   each receipt pins epoch 3, the organization, the work, its view and the destination; each `scope`

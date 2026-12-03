@@ -17,8 +17,8 @@ import { decorateAppCard } from './address-chip';
 import { freezeControls, submitCommand } from './commands';
 import { clearLayouts, loadCamera, loadLayout, loadPlaced, mergeArtifactKinds, saveCamera, saveLayout, savePlaced, loadStandaloneWorks, saveStandaloneWorks, type ItemLayout, type PlacedWork } from './layout';
 import { hintSchedule, retryOnce, sharedAppNotice, subscribeLive, type Fetch, type LiveEvent } from './live';
-import { parametersOf, runLinked } from './queries';
-import { currentEpoch, epochFor } from './linked';
+import { parametersOf, runLinked, serverParametersOf } from './queries';
+import { adoptServerViews, dueViews } from './linked';
 import { announce, buildForm, buildGroup, el, groupJson, isUuid, pulseTarget, renderNoValue, type FormJson } from './render';
 import { refreshRecords, wireRecordsCard } from './records';
 import { refreshCommands } from './slash';
@@ -835,7 +835,10 @@ function runGroupNow(work: string, live: boolean, request?: Fetch): void {
  */
 function selectDestination(group: Group, destination: string): void {
   const input = windowForm(group)?.elements.namedItem('destination');
-  if (!(input instanceof HTMLInputElement)) return;
+  if (!(input instanceof HTMLInputElement)) {
+    announce(`The views of ${group.title} can’t be filtered by destination here.`);
+    return;
+  }
   input.value = destination;
   runGroup(group.work);
   announce(destination
@@ -958,6 +961,9 @@ function adopt(section: HTMLElement, y: number, animate: boolean, include: (card
   groups.set(work, group);
   if (host && cards.some(card => card.querySelector('[data-record-component]'))) recordControllers.set(work, recordComponentsFor(host.ownerDocument.body, { app, work }));
   const window_ = section.querySelector<HTMLFormElement>('form[data-window]');
+  // APP-025: the filter the server rendered these views with is the work's
+  // epoch 0; a view it already answered is stamped with that epoch.
+  adoptServerViews(work, serverParametersOf(window_), cards.filter((card) => card.classList.contains('cv-view')));
   window_?.addEventListener('submit', (event) => {
     event.preventDefault();
     runGroup(work);
@@ -1054,14 +1060,11 @@ function runCards(group: Group, cards: HTMLElement[]): void {
     }
     return;
   }
-  const before = currentEpoch(group.work);
-  const epoch = epochFor(group.work, parameters);
-  if (epoch !== before) {
+  const due = dueViews(group.work, parameters, views);
+  if (due === 'all') {
     runGroupNow(group.work, false);
     return;
   }
-  const due = views.filter((card) => (card.dataset.state !== 'ready' && card.dataset.state !== 'empty')
-    || (card.dataset.filterEpoch ?? '0') !== String(epoch));
   runLinked(group.app, group.work, due, parameters);
 }
 

@@ -94,7 +94,7 @@ function heldRoute() {
 const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
 
 /** The query route's answer for `view` of `work` (`query::routes`), as the server words its scope. */
-function answer(work: string, view: string, epoch: number, value: string, options: { destination?: string; organization?: string; column?: string; rows?: unknown[][] } = {}) {
+function answer(work: string, view: string, epoch: number, value: string, options: { destination?: string; organization?: string; column?: string; rows?: unknown[][]; filterable?: boolean } = {}) {
   const parameters = options.destination ? [{ field_id: 'destination', value: { type: 'text', value: options.destination } }] : [];
   const column = options.column ?? 'total_bytes';
   return {
@@ -109,7 +109,7 @@ function answer(work: string, view: string, epoch: number, value: string, option
       filter_epoch: epoch, parameters, partial: false, truncated_page: false, total_scope: 'full_authorized_filtered_input',
     },
     scope: {
-      filter_epoch: epoch, destination: options.destination ?? null, window: null, units: { total_bytes: 'byte' }, denominator: null,
+      filter_epoch: epoch, destination: options.destination ?? null, filterable: options.filterable ?? true, window: null, units: { total_bytes: 'byte' }, denominator: null,
       scope_text: `Scope: all time in the source · ${options.destination ? `destination ${options.destination}` : 'all destinations'}`,
       units_text: 'Units: total bytes in bytes',
       denominator_text: 'Denominator: none; totals cover every matching row in this scope',
@@ -134,7 +134,7 @@ test('a receipt for any other epoch, work, view, organization, destination or wi
   const { mismatch } = await import('../src/canvas/linked.ts');
   const work = freshWork();
   const window = { start: '2026-10-22T10:00:00Z', end: '2026-10-22T10:10:00Z' };
-  const link = { epoch: 2, app: APP, work, view: 'total', organization: ORG, destination: DESTINATION, window, current: () => true };
+  const link = { epoch: 2, app: APP, work, view: 'total', organization: () => ORG, destination: DESTINATION, window, current: () => true };
   const receipt = (patch: Record<string, unknown> = {}) => ({
     organization_id: ORG, app_id: APP, work_id: work, view_id: 'total', filter_epoch: 2,
     parameters: [
@@ -152,7 +152,11 @@ test('a receipt for any other epoch, work, view, organization, destination or wi
   assert.equal(mismatch(link, receipt({ organization_id: OTHER_ORG })), 'organization');
   assert.equal(mismatch(link, receipt({ parameters: [] })), 'destination');
   assert.equal(mismatch(link, receipt({ parameters: receipt().parameters.slice(0, 2) })), 'window');
-  assert.equal(mismatch({ ...link, organization: null }, receipt({ organization_id: OTHER_ORG })), null, 'no organization is pinned before a first answer');
+  assert.equal(mismatch({ ...link, organization: () => null }, receipt({ organization_id: OTHER_ORG })), null, 'no organization is pinned before a first answer');
+  // A run sent with no window accepts only a receipt that ran with no window.
+  const unwindowed = { ...link, window: null };
+  assert.equal(mismatch(unwindowed, receipt({ parameters: receipt().parameters.slice(0, 1) })), null);
+  assert.equal(mismatch(unwindowed, receipt()), 'window');
 });
 
 test('selecting a destination refreshes every linked view at one epoch with scope, units and denominator; a late earlier-epoch answer is dropped', async () => {
@@ -280,8 +284,72 @@ test('a destination cell of a linked view is a button that selects it; other car
   assert.deepEqual(buttons.map((b) => b.dataset.selectDestination), [DESTINATION, '203.0.113.9']);
   assert.equal(buttons[0]!.tagName, 'button');
   assert.equal(buttons[0]!.getAttribute('aria-label'), `Show only destination ${DESTINATION} in every view of this app`);
+  // A view whose input cannot be filtered by destination offers no button.
+  const unfilterable = viewCard(work, 'largest', 'table');
+  renderReleased(unfilterable as never, answer(work, 'largest', 0, '', { column: 'destination', rows, filterable: false }) as never);
+  assert.equal(unfilterable.querySelectorAll('[data-select-destination]').length, 0, 'no destination filter on an unfilterable view');
   const plain = document_.createElement('article');
   plain.setAttribute('data-kind', 'table');
   renderReleased(plain as never, answer(work, 'largest', 0, '', { column: 'destination', rows }) as never);
   assert.equal(plain.querySelectorAll('[data-select-destination]').length, 0, 'a card outside the canvas work has no link controls');
+});
+
+test('a view the server rendered at the default filter runs again once the first client run moved the work to another filter', async () => {
+  const { adoptServerViews, dueViews } = await import('../src/canvas/linked.ts');
+  const { runLinked } = await import('../src/canvas/queries.ts');
+  const work = freshWork();
+  const route = heldRoute();
+  // The server ran three views from the run cookie at the window form's default filter (no destination).
+  const [total, chart, hidden] = [viewCard(work, 'total'), viewCard(work, 'by_destination', 'chart'), viewCard(work, 'largest', 'table')];
+  for (const card of [total, chart, hidden]) card.dataset.state = 'ready';
+  adoptServerViews(work, {}, [total, chart, hidden]);
+  // The first client run: a destination selected while the table sits in a stack (only the shown views run).
+  const runs = runLinked(APP, work, [total as never, chart as never], { destination: DESTINATION }, route.request);
+  await settle();
+  assert.deepEqual(route.sent.map((s) => s.parameters.filter_epoch), [1, 1], 'the server-rendered filter is epoch 0, so the first change is epoch 1');
+  route.take('total', 1).answer(answer(work, 'total', 1, '900000', { destination: DESTINATION }));
+  route.take('by_destination', 1).answer(answer(work, 'by_destination', 1, '900000', { destination: DESTINATION }));
+  await Promise.all(runs);
+  // The table is shown again: it still holds the server's full-scope numbers, so it runs at epoch 1.
+  assert.deepEqual(dueViews(work, { destination: DESTINATION }, [total, chart, hidden]), [hidden]);
+});
+
+test('a ready view whose filter is unknown runs again; a server filter that is not the work’s current one stamps nothing', async () => {
+  const { adoptServerViews, dueViews, epochFor } = await import('../src/canvas/linked.ts');
+  const work = freshWork();
+  epochFor(work, { destination: DESTINATION });
+  const card = viewCard(work, 'total');
+  card.dataset.state = 'ready';
+  adoptServerViews(work, {}, [card]);
+  assert.equal(card.dataset.filterEpoch, undefined);
+  assert.deepEqual(dueViews(work, { destination: DESTINATION }, [card]), [card]);
+  // Placed at the filter the server rendered with, a server-answered view is current: no extra run.
+  const kept = freshWork();
+  const current = viewCard(kept, 'total');
+  current.dataset.state = 'ready';
+  adoptServerViews(kept, {}, [current]);
+  assert.equal(current.dataset.filterEpoch, '0');
+  assert.deepEqual(dueViews(kept, {}, [current]), [], 'a server answer at the current filter is not run again');
+  const invalid = viewCard(freshWork(), 'total');
+  invalid.dataset.state = 'ready';
+  adoptServerViews(invalid.dataset.view!, null, [invalid]);
+  assert.equal(invalid.dataset.filterEpoch, undefined, 'an invalid server filter stamps nothing');
+});
+
+test('two first-epoch views race: once one answer pins the organization, the other naming another organization shows no number', async () => {
+  const { runLinked } = await import('../src/canvas/queries.ts');
+  const work = freshWork();
+  const route = heldRoute();
+  const [total, chart] = [viewCard(work, 'total'), viewCard(work, 'by_destination', 'chart')];
+  // Both runs leave before any answer has pinned the work's organization.
+  const runs = runLinked(APP, work, [total as never, chart as never], {}, route.request);
+  await settle();
+  route.take('total', 0).answer(answer(work, 'total', 0, '1140000'));
+  await settle();
+  route.take('by_destination', 0).answer(answer(work, 'by_destination', 0, '900000', { organization: OTHER_ORG }));
+  await Promise.all(runs);
+  assert.equal(total.dataset.state, 'ready');
+  assert.equal(chart.dataset.state, 'denied');
+  assert.match(chart.textContent, /another organization/);
+  assert.doesNotMatch(chart.textContent, /900/);
 });

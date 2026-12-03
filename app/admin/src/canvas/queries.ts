@@ -44,9 +44,12 @@ export function timestamp(value: string): string | null {
  * computes over the whole bound revision and its receipt records no window);
  * `null` when the form is not acceptable.
  */
-export function parametersOf(form: HTMLFormElement | null): Parameters | null {
+export function parametersOf(form: HTMLFormElement | null, read: (input: HTMLInputElement) => string = (input) => input.value): Parameters | null {
   if (!form) return {};
-  const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? '';
+  const field = (name: string) => {
+    const input = form.elements.namedItem(name) as HTMLInputElement | null;
+    return input ? read(input) : '';
+  };
   const [start, end, destination] = [field('window_start'), field('window_end'), field('destination').trim()];
   const parameters: Parameters = {};
   if (start || end) {
@@ -56,6 +59,14 @@ export function parametersOf(form: HTMLFormElement | null): Parameters | null {
   }
   if (destination) parameters.destination = destination;
   return parameters;
+}
+
+/**
+ * APP-025: the parameters the server rendered the form with (each input's
+ * `value` attribute), which are the ones its server-run views used.
+ */
+export function serverParametersOf(form: HTMLFormElement | null): Parameters | null {
+  return parametersOf(form, (input) => input.defaultValue);
 }
 
 const NO_NUMBER = 'No number is shown.';

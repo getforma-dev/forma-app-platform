@@ -319,8 +319,10 @@ function scopeSection(document_: Document, result: QueryResponse, selectable: bo
 /** A released result with its receipt: `ready` or `empty` (`page::card`). */
 export function renderReleased(card: HTMLElement, result: QueryResponse): void {
   const document_ = card.ownerDocument;
-  // APP-025: only a canvas view card of a saved work links to its siblings.
-  const selectable = card.classList.contains('cv-view') && (card.dataset.query ?? '').startsWith('/v1/work/');
+  // APP-025: only a canvas view card of a saved work links to its siblings,
+  // and only when the server says its input can be filtered by destination.
+  const selectable = card.classList.contains('cv-view') && (card.dataset.query ?? '').startsWith('/v1/work/')
+    && scopeOf(result.scope)?.filterable === true;
   if (typeof result.receipt.filter_epoch === 'number') card.dataset.filterEpoch = String(result.receipt.filter_epoch);
   const integers = new Set((card.dataset.integers ?? '').split(',').filter(Boolean));
   const kind = card.dataset.kind ?? '';
