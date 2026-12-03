@@ -375,7 +375,9 @@ AGENT_GRANTS = set().union(
     _role_columns('genui_workspace','agent_tokens','UPDATE','last_used_at','revoked_at'),
     _role_columns('genui_workspace','agent_attributions','SELECT',*AGENT_ATTRIBUTION_COLUMNS),
     _role_columns('genui_workspace','agent_attributions','INSERT',*AGENT_ATTRIBUTION_COLUMNS),
-    _role_columns('genui_workspace','agent_access_log','SELECT',*AGENT_ACCESS_COLUMNS),
+    # 0026 (APP-230, recheck MAJOR-3): scrubbed_at, the erasure's marker, is read-only to the application
+    # (no INSERT, no UPDATE), so only erase_member marks a row of the log as scrubbed.
+    _role_columns('genui_workspace','agent_access_log','SELECT',*AGENT_ACCESS_COLUMNS,'scrubbed_at'),
     _role_columns('genui_workspace','agent_access_log','INSERT',*AGENT_ACCESS_COLUMNS),
 )
 
@@ -2171,12 +2173,18 @@ def qualify():
                 cleanup=c.execute("""SELECT tablename,roles::text[],cmd,qual,with_check FROM pg_policies
                   WHERE schemaname='genui_identity' AND policyname<>'account_scope' ORDER BY tablename,policyname""").fetchall()
                 # 0026 (APP-230): the operator's organization-scoped reach into the guests' links and the
-                # share sign-in flows, under FORCE, for the erasure of a member's live shares (never a lifted FORCE).
+                # share sign-in flows, under FORCE, for the erasure of a member's live shares (never a lifted FORCE):
+                # one SELECT and one DELETE policy on each table, USING only, so genui_owner can never INSERT or
+                # UPDATE a guest's link or flow (PR #163 recheck MINOR-6).
                 operator_policy="(organization_id = (NULLIF(current_setting('genui.organization_id'::text, true), ''::text))::uuid)"
                 flows_policy="(owner_organization_id = (NULLIF(current_setting('genui.organization_id'::text, true), ''::text))::uuid)"
-                assert cleanup==[('accounts',['genui_admit'],'SELECT','true',None),('linked_apps',['genui_owner'],'ALL',operator_policy,operator_policy),
-                                 ('shared_auth_flows',['genui_admit'],'ALL','true','false'),('shared_auth_flows',['genui_owner'],'ALL',flows_policy,flows_policy),
+                assert cleanup==[('accounts',['genui_admit'],'SELECT','true',None),
+                                 ('linked_apps',['genui_owner'],'DELETE',operator_policy,None),('linked_apps',['genui_owner'],'SELECT',operator_policy,None),
+                                 ('shared_auth_flows',['genui_admit'],'ALL','true','false'),
+                                 ('shared_auth_flows',['genui_owner'],'DELETE',flows_policy,None),('shared_auth_flows',['genui_owner'],'SELECT',flows_policy,None),
                                  ('shared_sessions',['genui_admit'],'ALL','true','false')],cleanup
+                names=c.execute("""SELECT tablename,policyname FROM pg_policies WHERE schemaname='genui_identity' AND 'genui_owner'=ANY(roles) ORDER BY 1,2""").fetchall()
+                assert names==[(t,'operator_scope_'+n) for t in ('linked_apps','shared_auth_flows') for n in ('delete','select')],names
                 assert c.execute("""SELECT count(*) FROM information_schema.column_privileges
                   WHERE table_schema='genui_identity' AND grantee IN ('genui_control','genui_worker')""").fetchone()==(0,)
                 assert c.execute("""SELECT count(*) FROM information_schema.column_privileges
@@ -2255,6 +2263,12 @@ def qualify():
                 c.execute(named,(ORGANIZATIONS[0],APP,str(uuid.uuid4()),PUB,'forma-command:/qualify-name-two\nfirst',P))
             denied('a member cannot hold the same slash-command name twice','genui_migration',named,
                    (ORGANIZATIONS[0],APP,str(uuid.uuid4()),PUB,'forma-command:/QUALIFY-name\nsecond',P),expected='23505')
+
+            # 0026 (PR #163 recheck MINOR-6): under its organization scope genui_owner reads and deletes the
+            # guests' links and flows; no policy lets it write one.
+            denied('the operator cannot insert a guest link under its organization scope','genui_migration',
+                   'INSERT INTO genui_identity.linked_apps(account_id,organization_id,share_id,created_at,grant_version) VALUES (%s,%s,%s,now(),1)',
+                   (str(uuid.uuid4()),ORGANIZATIONS[0],str(uuid.uuid4())))
 
             for role in ('genui_workspace','genui_control','genui_data','genui_worker'):
                 with pg.connect(role) as c:

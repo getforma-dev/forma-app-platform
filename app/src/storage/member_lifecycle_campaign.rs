@@ -24,14 +24,28 @@
 //!    the principal's provider subject is a tombstone; one `member.erased`
 //!    event; a repeat changes nothing; the last active owner refuses until
 //!    another owner exists; every chain verifies.
+//!
+//! After the recheck of PR #163 (2026-12-02) the erasure part also proves:
+//! the agent access log is a real chain written through storage, and after
+//! the erasure the member's rows carry no label and no title while the chain
+//! still verifies by its links (and an edit to another member's row, or to a
+//! scrubbed row's hash, is still caught); the member's own saved work over
+//! their own upload inside another owner's app goes with its source, and
+//! that owner's app still lists and opens through storage's read paths; a
+//! member admitted through storage with a named single-use code has neither
+//! name left in the overview `/admin` reads.
 use super::{
+    admission::{code_digest, Admission, PendingAdmission, Reservation, VerifiedNonmember},
     admission_qualification::{operator, operator_as, refused_for},
-    definition_qualification::request,
+    definition_qualification::{request, request_as},
+    governance::{AccessEntry, AgentScope},
     qualification::Fixture,
     qualification_cases::{check, APP, ORG, PRINCIPAL, WORK},
+    sessions::AgentCaller,
     shared_campaign::account,
     *,
 };
+use crate::auth::notice::NOTICE_VERSION;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -50,6 +64,13 @@ const THEIR_WORK: &str = "00000000-0000-4000-8000-000000000d21";
 const BOX: &str = "00000000-0000-4000-8000-000000000d30";
 const FILE: &str = "00000000-0000-4000-8000-000000000d31";
 const TOKEN: &str = "00000000-0000-4000-8000-000000000d40";
+/// The other member's agent token: its log rows are never scrubbed.
+const OTHER_TOKEN: &str = "00000000-0000-4000-8000-000000000d43";
+/// The source registered from the erased member's upload, and the saved work
+/// they made over it inside the seeded owner's app (recheck MINOR-5).
+const SOURCE: &str = "00000000-0000-4000-8000-000000000d32";
+const REVISION: &str = "00000000-0000-4000-8000-000000000d33";
+const MY_WORK_IN_SEEDED_APP: &str = "00000000-0000-4000-8000-000000000d16";
 
 #[test]
 #[ignore = "requires local Docker, OpenSSL and the locked migration/contract Python environments"]
@@ -316,8 +337,15 @@ INSERT INTO genui.sessions(organization_id,session_id,cookie_digest,principal_id
  VALUES ('{ORG}','00000000-0000-4000-8000-000000000d70','sha256:{ab}','{ERASED}',1,'0000e000-0000-4000-8000-000000000d01','{zeros}','00000000-0000-4000-8000-000000000d71',now(),now(),now()+interval '1 hour');
 INSERT INTO genui.agent_tokens(organization_id,token_id,token_digest,principal_id,label,membership_epoch_at_mint,registry_sha256,created_at,expires_at) VALUES ('{ORG}','{TOKEN}','sha256:{ef}','{ERASED}','my laptop',1,'{zeros}',now(),now()+interval '30 days');
 INSERT INTO genui.agent_attributions(organization_id,attribution_id,token_id,app_id,work_id,created_at) VALUES ('{ORG}','00000000-0000-4000-8000-000000000d41','{TOKEN}','{THEIR_APP}','{THEIR_WORK}',now());
-INSERT INTO genui.agent_access_log(organization_id,entry_id,chain_sequence,token_id,principal_id,agent_label,tool,touched_apps,touched_works,touched_records,touched_folders,touched_files,outcome,reason,space,resource_label,duration_ms,occurred_at,previous_hash,hash)
- VALUES ('{ORG}','00000000-0000-4000-8000-000000000d42',1,'{TOKEN}','{ERASED}','my laptop','forma_list_apps','{{}}','{{}}','{{}}','{{}}','{{}}','allowed',NULL,NULL,NULL,1,now(),'sha256:{zeros}','sha256:{ab}');
+INSERT INTO genui.agent_tokens(organization_id,token_id,token_digest,principal_id,label,membership_epoch_at_mint,registry_sha256,created_at,expires_at) VALUES ('{ORG}','{OTHER_TOKEN}','sha256:{da}','{OTHER_OWNER}','their agent',1,'{zeros}',now(),now()+interval '30 days');
+INSERT INTO genui.sources VALUES ('{ORG}','{SOURCE}');
+INSERT INTO genui.source_revisions(organization_id,source_id,revision_id,content_digest,normalized_digest,contract_digest,canonical_envelope)
+ SELECT '{ORG}','{SOURCE}','{REVISION}','sha256:{cd}','sha256:{ab}',b.contract_digest,'\x7b7d' FROM genui.work_bindings b WHERE b.organization_id='{ORG}' AND b.app_id='{APP}' AND b.work_id='{WORK}' AND b.kind='source' ORDER BY b.input_id LIMIT 1;
+INSERT INTO genui.box_file_sources VALUES ('{ORG}','{BOX}','{FILE}','sha256:{cd}','{SOURCE}','{REVISION}','sha256:{ab}',3,'{ERASED}',now());
+INSERT INTO genui.saved_work(organization_id,app_id,work_id,publication_id,version,context,created_by)
+ SELECT '{ORG}','{APP}','{MY_WORK_IN_SEEDED_APP}',w.publication_id,1,'','{ERASED}' FROM genui.saved_work w WHERE w.organization_id='{ORG}' AND w.app_id='{APP}' AND w.work_id='{WORK}';
+INSERT INTO genui.work_bindings(organization_id,app_id,work_id,publication_id,input_id,kind,contract_digest,source_id,source_revision_id,source_digest)
+ SELECT '{ORG}','{APP}','{MY_WORK_IN_SEEDED_APP}',b.publication_id,b.input_id,'source',b.contract_digest,'{SOURCE}','{REVISION}','sha256:{ab}' FROM genui.work_bindings b WHERE b.organization_id='{ORG}' AND b.app_id='{APP}' AND b.work_id='{WORK}' AND b.kind='source' ORDER BY b.input_id LIMIT 1;
 INSERT INTO genui.slack_links(organization_id,link_id,principal_id,team_id,slack_user_id,membership_epoch_at_link,linked_at) VALUES ('{ORG}','00000000-0000-4000-8000-000000000d80','{ERASED}','T1','U1',1,now());
 INSERT INTO genui.member_cards(organization_id,card_id,principal_id,kind,app_id,work_id,source,address,title,spec,everyone,created_at,updated_at) VALUES ('{ORG}','00000000-0000-4000-8000-000000000d90','{ERASED}','card','{THEIR_APP}','{THEIR_WORK}','cards','','A card','\x7b7d',true,now(),now());
 INSERT INTO genui.access_codes(organization_id,code_id,code_digest,kind,status,destination_organization_id,max_redemptions,redeemed_count,issued_at,expires_at,trial_days,issued_by) VALUES ('{ORG}','00000000-0000-4000-8000-000000000da0','sha256:{da}','member_invite','exhausted','{ORG}',1,1,now()-interval '2 days',now()+interval '10 days',30,'campaign');
@@ -334,6 +362,87 @@ COMMIT;"#, cd = "cd".repeat(32), ab = "ab".repeat(32), ef = "ef".repeat(32), da 
     };
     assert_eq!(footprint("apps", "owner_principal_id", ERASED).await, 1);
     assert_eq!(footprint("sessions", "principal_id", ERASED).await, 1);
+    // Recheck MINOR-5: the erased member's own saved work over their own upload sits, bound, inside the seeded
+    // owner's app; that owner lists and opens their app through storage's read paths before the erasure.
+    assert_eq!(
+        footprint("work_bindings", "work_id", MY_WORK_IN_SEEDED_APP).await,
+        1
+    );
+    assert_eq!(footprint("sources", "source_id", SOURCE).await, 1);
+    let listed_before = stores.data.openable_works(&sponsor).await.unwrap();
+    assert!(listed_before.iter().any(|w| w.app == APP && w.work == WORK));
+    let outline_before = stores.data.work_outline(&sponsor, APP, WORK).await.unwrap();
+    // Recheck MAJOR-3: a real agent access chain, written through storage: two calls by the member who will be
+    // erased (the label they typed, the title of what the call touched), one by the other member between them.
+    let caller = |principal: &str, token: &str, label: &str| AgentCaller {
+        request: request(&stores, ORG, principal, 1),
+        token_id: token.into(),
+        label: label.into(),
+        scope: AgentScope::default(),
+    };
+    for (principal, token, label, entry) in [
+        (
+            ERASED,
+            TOKEN,
+            "my laptop",
+            AccessEntry {
+                tool: "forma_open_app".into(),
+                apps: vec![MY_APP.into()],
+                resource_label: Some("Erin private budget 2026".into()),
+                duration_ms: 3,
+                ..AccessEntry::default()
+            },
+        ),
+        (
+            OTHER_OWNER,
+            OTHER_TOKEN,
+            "their agent",
+            AccessEntry {
+                tool: "forma_open_app".into(),
+                apps: vec![THEIR_APP.into()],
+                resource_label: Some("Team plan".into()),
+                duration_ms: 4,
+                ..AccessEntry::default()
+            },
+        ),
+        (
+            ERASED,
+            TOKEN,
+            "my laptop",
+            AccessEntry {
+                tool: "forma_draft_record".into(),
+                apps: vec![MY_APP.into()],
+                refused: Some("scope_space".into()),
+                space: Some("finance".into()),
+                resource_label: Some("Erin drafts".into()),
+                duration_ms: 5,
+                ..AccessEntry::default()
+            },
+        ),
+    ] {
+        stores
+            .workspace
+            .record_agent_access(&caller(principal, token, label), &entry)
+            .await
+            .unwrap();
+    }
+    let other_owner = request(&stores, ORG, OTHER_OWNER, 1);
+    assert_eq!(
+        stores
+            .workspace
+            .agent_access_chain_verifies(&other_owner)
+            .await
+            .unwrap(),
+        (true, 3)
+    );
+    let log_hashes = || async {
+        text(&fixture, &format!("SELECT string_agg(chain_sequence::text||':'||previous_hash||':'||hash,',' ORDER BY chain_sequence) FROM genui.agent_access_log WHERE organization_id='{ORG}'")).await
+    };
+    let log_labels = || async {
+        text(&fixture, &format!("SELECT string_agg(chain_sequence::text||':'||agent_label||':'||coalesce(resource_label,'<none>')||':'||(scrubbed_at IS NOT NULL)::text,',' ORDER BY chain_sequence) FROM genui.agent_access_log WHERE organization_id='{ORG}'")).await
+    };
+    let hashes_before = log_hashes().await;
+    assert_eq!(log_labels().await, "1:my laptop:Erin private budget 2026:false,2:their agent:Team plan:false,3:my laptop:Erin drafts:false");
     let theirs_before = footprint("internal_record_revisions", "app_id", THEIR_APP).await;
     let events_before = scalar(
         &fixture,
@@ -387,6 +496,12 @@ COMMIT;"#, cd = "cd".repeat(32), ab = "ab".repeat(32), ef = "ef".repeat(32), da 
     assert_eq!(out["changed"], true);
     assert_eq!(out["apps"], 1);
     assert_eq!(out["boxes"], 1);
+    assert_eq!(
+        (&out["sources"], &out["sources_kept"], &out["works_removed"]),
+        (&json!(1), &json!(0), &json!(1))
+    );
+    assert_eq!(out["source_revisions"], json!([[SOURCE, REVISION]]));
+    assert_eq!(out["agent_log_scrubbed"], 2);
     assert_eq!(out["provider_subject"], format!("usr_{ERASED}"));
     assert_eq!(
         out["object_keys"],
@@ -416,7 +531,94 @@ COMMIT;"#, cd = "cd".repeat(32), ab = "ab".repeat(32), ef = "ef".repeat(32), da 
         text(&fixture, &format!("SELECT label||':'||(revoked_at IS NOT NULL)::text FROM genui.agent_tokens WHERE organization_id='{ORG}' AND token_id='{TOKEN}'")).await,
         "erased:true"
     );
-    assert_eq!(footprint("agent_access_log", "token_id", TOKEN).await, 1);
+    assert_eq!(footprint("agent_access_log", "token_id", TOKEN).await, 2);
+    // Recheck MAJOR-3: the erased member's two log rows carry no label and no title; the other member's row is as
+    // written; no hash moved; the chain verifies by its links, without recomputing the scrubbed rows.
+    assert_eq!(
+        log_labels().await,
+        "1:erased:<none>:true,2:their agent:Team plan:false,3:erased:<none>:true"
+    );
+    assert_eq!(log_hashes().await, hashes_before);
+    assert_eq!(scalar(&fixture, &format!("SELECT count(*) FROM genui.agent_access_log WHERE organization_id='{ORG}' AND (agent_label LIKE '%laptop%' OR resource_label LIKE 'Erin%')")).await, 0);
+    assert_eq!(
+        stores
+            .workspace
+            .agent_access_chain_verifies(&other_owner)
+            .await
+            .unwrap(),
+        (true, 3)
+    );
+    // Tamper evidence that remains: an edit to a row that was not scrubbed fails at that row; an edit to a
+    // scrubbed row's hash fails at the next row's link. Each is put back and the chain verifies again.
+    let log_edit = |change: &str, sequence: i64| {
+        format!("BEGIN; SET LOCAL ROLE genui_owner; SELECT set_config('genui.organization_id','{ORG}',true); UPDATE genui.agent_access_log SET {change} WHERE organization_id='{ORG}' AND chain_sequence={sequence}; COMMIT;")
+    };
+    fixture.sql(&log_edit("resource_label='Team plan B'", 2), "genui");
+    assert_eq!(
+        stores
+            .workspace
+            .agent_access_chain_verifies(&other_owner)
+            .await
+            .unwrap(),
+        (false, 2)
+    );
+    fixture.sql(&log_edit("resource_label='Team plan'", 2), "genui");
+    let first_hash = text(&fixture, &format!("SELECT hash FROM genui.agent_access_log WHERE organization_id='{ORG}' AND chain_sequence=1")).await;
+    fixture.sql(
+        &log_edit(&format!("hash='sha256:{}'", "9".repeat(64)), 1),
+        "genui",
+    );
+    assert_eq!(
+        stores
+            .workspace
+            .agent_access_chain_verifies(&other_owner)
+            .await
+            .unwrap(),
+        (false, 2)
+    );
+    fixture.sql(&log_edit(&format!("hash='{first_hash}'"), 1), "genui");
+    assert_eq!(
+        stores
+            .workspace
+            .agent_access_chain_verifies(&other_owner)
+            .await
+            .unwrap(),
+        (true, 3)
+    );
+    assert_eq!(log_hashes().await, hashes_before);
+    // The application role reads the marker and can never set it; a marked row cannot keep a label.
+    assert_eq!(text(&fixture, "SELECT has_column_privilege('genui_workspace','genui.agent_access_log','scrubbed_at','SELECT')::text||':'||has_column_privilege('genui_workspace','genui.agent_access_log','scrubbed_at','INSERT')::text||':'||has_column_privilege('genui_workspace','genui.agent_access_log','scrubbed_at','UPDATE')::text").await, "true:false:false");
+    check(
+        &mut checks,
+        "the agent access log after the erasure (recheck MAJOR-3): the erased member's rows keep their ids, tool, outcome, times, previous_hash and hash and lose the label the member typed and the title of what the call touched (agent_label erased, resource_label none, scrubbed_at set); the other member's row is untouched; the chain verifies by sequence and link without recomputing the scrubbed rows; an edit to an unscrubbed row fails at that row and an edit to a scrubbed row's hash fails at the next link; genui_workspace reads scrubbed_at and cannot write it",
+    );
+    // Recheck MINOR-5: the erased member's own saved work over their own upload is gone from the seeded owner's
+    // app with its binding and its source, never left unbound; that owner's app still lists and opens exactly as before.
+    for (table, column, value) in [
+        ("saved_work", "work_id", MY_WORK_IN_SEEDED_APP),
+        ("work_bindings", "work_id", MY_WORK_IN_SEEDED_APP),
+        ("sources", "source_id", SOURCE),
+        ("source_revisions", "source_id", SOURCE),
+        ("box_file_sources", "source_id", SOURCE),
+    ] {
+        assert_eq!(footprint(table, column, value).await, 0, "{table}.{column}");
+    }
+    assert_eq!(
+        scalar(&fixture, &format!("SELECT count(*) FROM genui.saved_work w JOIN genui.publication_inputs i ON i.organization_id=w.organization_id AND i.app_id=w.app_id AND i.publication_id=w.publication_id WHERE w.organization_id='{ORG}' AND NOT EXISTS (SELECT 1 FROM genui.work_bindings b WHERE b.organization_id=w.organization_id AND b.app_id=w.app_id AND b.work_id=w.work_id AND b.input_id=i.input_id)")).await,
+        0,
+        "every published input of every saved work is still bound"
+    );
+    let listed_after = stores.data.openable_works(&sponsor).await.unwrap();
+    assert_eq!(listed_after, listed_before);
+    assert!(listed_after.iter().any(|w| w.app == APP && w.work == WORK));
+    assert_eq!(
+        stores.data.work_outline(&sponsor, APP, WORK).await.unwrap(),
+        outline_before
+    );
+    check(
+        &mut checks,
+        "a saved work the erased member made over their own upload inside another owner's app goes with its binding and its source (recheck MINOR-5): no saved work is left with an unbound published input, and that owner's listing (openable_works) and the work's outline (work_outline) answer exactly what they answered before the erasure",
+    );
     // Review MAJOR-2 and MAJOR-1: the abandoned guest sign-in flow and the live share it named are gone;
     // the consumed pending admission names the tombstone.
     assert_eq!(out["deleted"]["genui_identity.shared_auth_flows"], 1);
@@ -472,6 +674,125 @@ COMMIT;"#, cd = "cd".repeat(32), ab = "ab".repeat(32), ef = "ef".repeat(32), da 
     check(
         &mut checks,
         "erase-member after revoke-membership: the member's own app, work, entry, share, live share with its abandoned guest sign-in flow, folder, upload, session, agent attribution, Slack link, card and grants are gone; the agent token is revoked and relabelled, its log row stays; the membership is revoked, nameless, a member; the provider subject and the consumed admission's subject are the tombstone; the entitlement is revoked; the other member's app and the entry the erased member made in it still read, authored by a principal with no name; exactly one member.erased event with a recomputable digest",
+    );
+
+    // Recheck MAJOR-1: a member admitted through storage with a single-use code whose note is their name. After
+    // remove and erase, the overview /admin reads shows neither the name nor the note beside that member.
+    let issued = operator(
+        &fixture,
+        &[
+            "issue",
+            "--organization",
+            ORG,
+            "--issued-by",
+            "member-lifecycle-campaign",
+            "--max-redemptions",
+            "1",
+            "--grant",
+            &format!("discover:{APP}"),
+            "--note",
+            "Nora L.",
+        ],
+    );
+    let code_id = issued["code_id"].as_str().unwrap().to_owned();
+    let identity = VerifiedNonmember {
+        issuer: "app008-fixture-only".into(),
+        provider_tenant: format!("ten_{ORG}"),
+        provider_subject: "usr_lifecycle_nora".into(),
+        registry_sha256: stores.registry_identity().sha256.clone(),
+        email_verified: true,
+    };
+    let context = digest(b"forma:lifecycle-campaign", &["nora"]);
+    let Reservation::Reserved { reservation, .. } = stores
+        .workspace
+        .reserve_code(
+            ORG,
+            &code_digest(issued["code"].as_str().unwrap()).unwrap(),
+            &context,
+            NOTICE_VERSION,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("reservation refused");
+    };
+    let PendingAdmission::Pending {
+        pending_admission, ..
+    } = stores
+        .workspace
+        .record_pending_admission(&identity, ORG, &reservation)
+        .await
+        .unwrap()
+    else {
+        panic!("pending admission refused");
+    };
+    let Admission::Admitted {
+        principal: nora, ..
+    } = stores
+        .workspace
+        .admit(&identity, ORG, &pending_admission, &context)
+        .await
+        .unwrap()
+    else {
+        panic!("admission refused");
+    };
+    fixture.sql(&format!("UPDATE genui.memberships SET display_name='Nora' WHERE organization_id='{ORG}' AND principal_id='{nora}'"), "genui");
+    let owner = request_as(&stores, ORG, SEEDED_OWNER, 1, OrgRole::Owner);
+    let overview_row = |principal: String| {
+        let (stores, owner) = (&stores, &owner);
+        async move {
+            let rows = stores.workspace.org_admin_overview(owner).await.unwrap();
+            let row = rows.into_iter().find(|m| m.principal == principal).unwrap();
+            (row.label, row.note, row.status, row.code_status)
+        }
+    };
+    let (label, note, status, _) = overview_row(nora.clone()).await;
+    assert_eq!(
+        (label.as_str(), note.as_deref(), status.as_str()),
+        ("Nora", Some("Nora L."), "active")
+    );
+    operator(
+        &fixture,
+        &[
+            "revoke-membership",
+            "--organization",
+            ORG,
+            "--principal",
+            &nora,
+        ],
+    );
+    let out = operator(
+        &fixture,
+        &[
+            "erase-member",
+            "--organization",
+            ORG,
+            "--principal",
+            &nora,
+            "--confirm",
+            &nora,
+        ],
+    );
+    assert_eq!(
+        (
+            &out["changed"],
+            &out["code_notes_cleared"],
+            &out["provider_subject"]
+        ),
+        (&json!(true), &json!(1), &json!("usr_lifecycle_nora"))
+    );
+    let (label, note, status, code_status) = overview_row(nora.clone()).await;
+    assert!(!label.contains("Nora"), "{label}");
+    assert_eq!((note, status.as_str()), (None, "revoked"));
+    assert!(
+        code_status.is_some(),
+        "the redemption row and its code stay: identifiers only"
+    );
+    assert_eq!(scalar(&fixture, &format!("SELECT count(*) FROM genui.access_codes WHERE organization_id='{ORG}' AND code_id='{code_id}' AND note IS NULL")).await, 1);
+    assert_eq!(scalar(&fixture, &format!("SELECT count(*) FROM genui.code_redemptions WHERE organization_id='{ORG}' AND code_id='{code_id}' AND principal_id='{nora}'")).await, 1);
+    check(
+        &mut checks,
+        "a member admitted through the storage admission path with a single-use code whose note is their name (recheck MAJOR-1): before the erasure the admin overview shows the display name and the note; after remove and erase the same row shows no name and no note, the code's note is NULL, and the redemption row (identifiers and times) stays",
     );
 
     // A repeat is harmless; an active member and a wrong confirmation refuse.

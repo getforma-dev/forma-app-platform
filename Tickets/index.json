@@ -399,9 +399,10 @@
         "APP-230",
         "APP-231",
         "APP-232",
-        "APP-233"
+        "APP-233",
+        "APP-240"
       ],
-      "ticket_count": 70,
+      "ticket_count": 71,
       "done_count": 8,
       "blocked_count": 0
     }
@@ -7208,6 +7209,34 @@
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
       "dependencies": []
+    },
+    {
+      "id": "APP-240",
+      "title": "Remove an erased member's guest identity (`genui_identity.accounts`)",
+      "path": "0-backlog/APP-240.md",
+      "Field": "Value",
+      "---": "---",
+      "Epic": "IAM",
+      "Status": "Backlog",
+      "Priority": "P2",
+      "Type": "Task",
+      "Sprint": "S15",
+      "Phase": "PH09",
+      "Order": "242",
+      "Size": "M",
+      "Repos": "forma-app-platform",
+      "Decision": "Victor's coordinator, 2026-12-02, on the recheck of PR #163 (MINOR-8): the per-member erasure (APP-230) is organization-scoped and no guest clean-up path exists, so the runbook gets a lookup step and the reply names what is left, and the clean-up itself is this ticket. **When: before the first deletion request from a member who also holds a guest account, and in any case before the production move (APP-232).**",
+      "Requirements": "SR1, SR8",
+      "Depends on": "APP-230",
+      "External dependencies": "None",
+      "Assignee": "Claude \u2014 GenUI",
+      "Branch / PR": "Not started",
+      "Team": "GenUI",
+      "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
+      "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
+      "dependencies": [
+        "APP-230"
+      ]
     }
   ]
 }

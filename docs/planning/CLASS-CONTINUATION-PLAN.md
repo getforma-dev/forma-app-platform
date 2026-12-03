@@ -41,6 +41,8 @@ Tables that name a member, with the migration that defines them:
 | Entitlements | `genui.entitlements` (`0003:89-98`) | Revoked (`revoke_entitlement`) |
 | Consents | `genui.member_consents` (`0023:64-72`) | Keep: version and time only, the legal record |
 | Code redemptions, provider invitations | `0003:118-137` | Keep: identifiers only |
+| The operator's note on the code they redeemed (added 2026-12-02, recheck of PR #163: this table missed it) | `genui.access_codes.note` (`0023:86-88`) | Cleared for a single-use code (the note is "who it is for", the member's name, and `/admin` shows it beside the member); a multi-use code's note names a group and stays |
+| The agent access log (added 2026-12-02, recheck of PR #163: this table missed it) | `genui.agent_access_log` (`0013:51-72`) | Keep the rows, scrubbed: the token label the member typed and the titles of the apps and drafts their calls touched are removed; ids, codes, times and hashes stay (ADR-008 amendment 2026-12-02). The agent tokens themselves stay as revoked rows relabelled `erased`, because the log keys them |
 | Sessions, pre-access sessions | `0006:41-63` | Delete |
 | Agent tokens and attributions | `0010:42-65` | Delete (attributions name works; delete with the token) |
 | Slack links | `0009:33-44` | Delete |

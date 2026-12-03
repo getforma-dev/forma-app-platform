@@ -42,8 +42,13 @@ erase-member    deletion on request (APP-230, migration 0026), behind --confirm 
                 audit rows stay, as does every entry made in someone else's app, nameless),
                 and only once it has committed every S3 version its result names (every file
                 the member uploaded or kept in their folders, the normalized objects of the
-                deleted sources), with an intent first: a refused task deletes no object. The
-                result's `next` is the fAuth deletion of the
+                deleted sources), with an intent first: a refused task deletes no object, and
+                a task that would name more than 100 objects refuses before its commit. The
+                key list goes into an erase-objects-manifest receipt as soon as the task's
+                result is read: if the sweep stops after the commit (an S3 error, a key the
+                check refuses, an unread result), --resume-receipt <that receipt's key> sweeps
+                from it without running the task again (a repeat of the task would name no
+                key: the rows are gone). The result's `next` is the fAuth deletion of the
                 member's sign-in account (runbook §10a): the task does not call fAuth, because
                 the hard delete of a user crosses a second trust boundary and is recorded with
                 stats before and after by the operator's own identity, as the purge does.
@@ -89,6 +94,13 @@ REQUIRED_PARAMETERS = ('OperatorImageDigest', 'ProviderManagementSecretArn', 'Pr
 REQUIRED_OUTPUTS = ('OperatorTaskDefinition', 'ClusterName', 'ServiceName', 'TaskDefinition', 'PublicTaskSubnets', 'TaskSecurityGroup',
                     'OperatorInvitationInputSecretArn', 'ProviderCapabilitySecretArn', 'EvidenceBucket')
 UUID_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
+# APP-230 (PR #163 recheck MAJOR-2). The most objects one erasure sweeps: the erase-member task's own
+# ERASE_OBJECTS_MAX (app/runtime/admission_operator.py), which refuses above it before its commit; this
+# is the second layer. The manifest receipt of an erasure, by which a sweep is resumed, and its bound.
+ERASE_OBJECTS_MAX = 100
+ERASE_MANIFEST = 'erase-objects-manifest'
+ERASE_MANIFEST_KEY = re.compile(r'promotions/admission-' + UUID_RE.pattern + '/' + ERASE_MANIFEST + r'\.json')
+ERASE_MANIFEST_BYTES_MAX = 256 * 1024
 EMAIL_RE = re.compile(r'[^@\s]{1,64}@[^@\s]{1,255}')
 ISSUE_OVERRIDES = {True: 'admission-issue-trial-invitation', False: 'admission-issue-trial-invitation-unnoted'}
 
@@ -346,37 +358,92 @@ class Trial:
                 'extend-entitlement task did not succeed: ' + str(result.get('refused') or 'no result'))
         return dict(result, status='extended', receipts=self.receipts)
 
-    def erase_member(self, principal, confirm):
+    def erase_member(self, principal, confirm, resume_receipt=None):
         """APP-230 (migration 0026): deletion on request. The erase-member task decides first; only after it has
         committed are the objects it names swept (every file the member uploaded or kept in their folders, the
-        deleted sources' normalized objects), behind an intent. A refusal deletes no object (review MAJOR-3)."""
+        deleted sources' normalized objects), behind an intent. A refusal deletes no object (review MAJOR-3).
+
+        The sweep can be resumed (recheck MAJOR-2): the task's key and revision lists and the member's sign-in
+        subject go into an erase-objects-manifest receipt as soon as its result is read, before any check here
+        that can refuse, because the task's commit is irreversible and a repeat of the task names no key. With
+        `resume_receipt` (that receipt's key) no task runs: the sweep starts from the receipt, deletes what is
+        still there and proves nothing remains."""
         require(isinstance(principal, str) and UUID_RE.fullmatch(principal), 'principal must be a canonical UUID')
         require(confirm == principal, '--confirm must repeat the principal id exactly')
-        outcome = self.operator_task('admission-erase-member', [('--organization', self.organization), ('--principal', principal), ('--confirm', principal)], 'erase-member')
-        result = outcome['result'] if isinstance(outcome['result'], dict) else {}
-        require(outcome['exit_code'] == 0 and result.get('status') == 'erased' and result.get('principal_id') == principal
-                and isinstance(result.get('object_keys'), list) and isinstance(result.get('source_revisions'), list),
-                'erase-member task did not succeed: ' + str(result.get('refused') or 'no result'))
         bucket = self.outputs['EvidenceBucket']
+        if resume_receipt is None:
+            outcome = self.operator_task('admission-erase-member', [('--organization', self.organization), ('--principal', principal), ('--confirm', principal)], 'erase-member')
+            result = outcome['result'] if isinstance(outcome['result'], dict) else {}
+            refusal = 'erase-member task did not succeed: ' + str(result.get('refused') or 'no result')
+            # A task that exited 0 committed (or found nothing to do), whether or not its result line was read.
+            require(outcome['exit_code'] == 0 and not result.get('refused'), refusal)
+            manifest = {'principal_id': principal, 'bucket': bucket, 'task_arn': outcome['task_arn'], 'resumed_from': None,
+                        'result_read': result.get('status') == 'erased' and result.get('principal_id') == principal,
+                        **{field: result.get(field) for field in ('object_keys', 'source_revisions', 'provider_subject', 'changed', 'audit_event', 'rows_deleted')}}
+        else:
+            manifest = dict(self.erase_manifest(resume_receipt, principal), resumed_from=resume_receipt)
+            if not manifest.get('result_read'):
+                # The first run could not read the task's result line: read it again by the task it names. No task runs.
+                result = self.task_result(manifest['task_arn']) if isinstance(manifest.get('task_arn'), str) else None
+                result = result if isinstance(result, dict) else {}
+                manifest.update({field: result.get(field) for field in ('object_keys', 'source_revisions', 'provider_subject', 'changed', 'audit_event', 'rows_deleted')},
+                                result_read=result.get('status') == 'erased' and result.get('principal_id') == principal)
+            result, refusal = {}, 'the resume receipt holds no erase-member result and the task\'s log shows none'
+        fields = ('principal_id', 'bucket', 'task_arn', 'resumed_from', 'result_read', 'object_keys', 'source_revisions', 'provider_subject', 'changed', 'audit_event', 'rows_deleted')
+        self.receipt(ERASE_MANIFEST, {field: manifest.get(field) for field in fields})
+        manifest_key = self.receipts[-1]['key']
+        try:
+            require(manifest.get('result_read') is True and isinstance(manifest.get('object_keys'), list) and isinstance(manifest.get('source_revisions'), list), refusal)
+            keys, prefixes, deleted = self.erase_sweep(principal, bucket, manifest)
+        except Exception as error:
+            # Past the task's commit every stop is resumable, and says so with the key to resume from.
+            reason = str(error) if isinstance(error, Refused) else 'the object sweep stopped on an error'
+            raise Refused(reason + '; the erasure is committed and its object sweep is not finished: run erase-member again with --resume-receipt ' + manifest_key) from error
+        subject = manifest.get('provider_subject')
+        return {'status': 'erased', 'principal_id': principal, 'changed': manifest.get('changed'), 'audit_event': manifest.get('audit_event'),
+                'rows_deleted': manifest.get('rows_deleted'), 'deleted': result.get('deleted'), 'kept': result.get('kept'),
+                'apps': result.get('apps'), 'boxes': result.get('boxes'), 'boxes_detached': result.get('boxes_detached'),
+                'sources': result.get('sources'), 'sources_kept': result.get('sources_kept'), 'works_removed': result.get('works_removed'),
+                'agent_log_scrubbed': result.get('agent_log_scrubbed'), 'code_notes_cleared': result.get('code_notes_cleared'),
+                'objects': {'files': len(keys), 'source_prefixes': len(prefixes), 'versions_deleted': deleted},
+                'provider_subject': subject, 'manifest_receipt': manifest_key, 'resumed_from': manifest.get('resumed_from'), 'receipts': self.receipts,
+                'next': ('Delete the sign-in account in fAuth with your own identity (runbook §10a): POST /manage/users/%s/revoke-sessions, '
+                         'then DELETE /manage/users/%s, with /manage/stats before and after; record both with this receipt.' % (subject, subject))
+                        if subject else ('Already erased on a previous run: nothing was swept here. If that run\'s object sweep did not finish (it has no '
+                                         'erase-objects-done receipt, or one that lists remaining objects), run erase-member again with --resume-receipt '
+                                         '<that run\'s erase-objects-manifest receipt key>. The fAuth user id is in that receipt (runbook §10a).')}
+
+    def erase_manifest(self, key, principal):
+        """An earlier run's erase-objects-manifest receipt, read from the state bucket: this organization's, this member's, this bucket's."""
+        require(isinstance(key, str) and ERASE_MANIFEST_KEY.fullmatch(key), '--resume-receipt must be the key of an erase-objects-manifest receipt of an earlier run')
+        raw = self.store.s3.get_object(Bucket=self.store.bucket, Key=self.store.prefix + '/' + key)['Body'].read(ERASE_MANIFEST_BYTES_MAX + 1)
+        require(len(raw) <= ERASE_MANIFEST_BYTES_MAX, 'resume receipt exceeds its bound')
+        manifest = json.loads(raw)
+        require(isinstance(manifest, dict) and manifest.get('organization_id') == self.organization and manifest.get('principal_id') == principal
+                and manifest.get('bucket') == self.outputs['EvidenceBucket'], 'resume receipt names another organization, member or bucket: refused')
+        return manifest
+
+    def erase_sweep(self, principal, bucket, manifest):
+        """Every version and delete marker of the manifest's objects, behind an intent; safe to run again over a partly swept list."""
         # Every key must be exactly this organization's box-file key; every source revision a pair of UUIDs.
         file_pattern = re.compile(r'o/' + re.escape(self.organization) + r'/b/' + UUID_RE.pattern + r'/f/' + UUID_RE.pattern)
         keys = []
-        for key in result['object_keys']:
+        for key in manifest['object_keys']:
             require(isinstance(key, str) and file_pattern.fullmatch(key), 'object key outside this organization\'s box files: refused')
             keys.append(key)
         prefixes = []
-        for pair in result['source_revisions']:
+        for pair in manifest['source_revisions']:
             require(isinstance(pair, list) and len(pair) == 2 and all(isinstance(v, str) and UUID_RE.fullmatch(v) for v in pair), 'source revision ids malformed: refused')
             prefixes.append('o/%s/s/%s/r/%s/' % (self.organization, pair[0], pair[1]))
-        require(len(keys) + len(prefixes) <= 100, 'more than 100 objects named by the task; inspect its result before sweeping')
+        require(len(keys) + len(prefixes) <= ERASE_OBJECTS_MAX, 'more than %d objects named by the task; inspect its result before sweeping' % ERASE_OBJECTS_MAX)
         planned = [{'key': key, 'versions': self.versions(bucket, key)} for key in keys]
         for prefix in prefixes:
             for item in self.prefix_versions(bucket, prefix):
                 planned.append({'key': item['Key'], 'versions': [{'VersionId': item['VersionId'], 'kind': item['kind']}]})
         # The intent, in the journal pattern, before the first deletion: what will be deleted and why.
         self.receipt('erase-objects-intent', {'bucket': bucket, 'principal_id': principal, 'files': planned, 'source_prefixes': prefixes,
-                                              'versions': sum(len(f['versions']) for f in planned), 'rows_deleted': result.get('rows_deleted'),
-                                              'audit_event': result.get('audit_event')})
+                                              'versions': sum(len(f['versions']) for f in planned), 'rows_deleted': manifest.get('rows_deleted'),
+                                              'audit_event': manifest.get('audit_event')})
         deleted = 0
         for plan in planned:
             for version in plan['versions']:
@@ -385,16 +452,7 @@ class Trial:
         remaining = [k for k in keys if self.versions(bucket, k)] + [p for p in prefixes if self.prefix_versions(bucket, p)]
         self.receipt('erase-objects-done', {'bucket': bucket, 'principal_id': principal, 'deleted': deleted, 'remaining': remaining})
         require(not remaining, 'object versions remain after the erasure sweep: inspect the receipt')
-        subject = result.get('provider_subject')
-        return {'status': 'erased', 'principal_id': principal, 'changed': result.get('changed'), 'audit_event': result.get('audit_event'),
-                'rows_deleted': result.get('rows_deleted'), 'deleted': result.get('deleted'), 'kept': result.get('kept'),
-                'apps': result.get('apps'), 'boxes': result.get('boxes'), 'boxes_detached': result.get('boxes_detached'),
-                'sources': result.get('sources'), 'sources_kept': result.get('sources_kept'),
-                'objects': {'files': len(keys), 'source_prefixes': len(prefixes), 'versions_deleted': deleted},
-                'provider_subject': subject, 'receipts': self.receipts,
-                'next': ('Delete the sign-in account in fAuth with your own identity (runbook §10a): POST /manage/users/%s/revoke-sessions, '
-                         'then DELETE /manage/users/%s, with /manage/stats before and after; record both with this receipt.' % (subject, subject))
-                        if subject else 'Already erased on a previous run: the fAuth user id is in that run\'s receipt; nothing to repeat here.'}
+        return keys, prefixes, deleted
 
     def reviewer(self, grant, principal, app, work):
         for value in (principal, app, work):
@@ -584,11 +642,14 @@ def main(argv=None):
     parser.add_argument('--confirm', help='purge: the organization id again; erase-member: the principal id again, typed, for the irreversible deletion')
     parser.add_argument('--until', help='extend-entitlement: the new expiry, RFC 3339 UTC, for example 2027-02-15T00:00:00Z')
     parser.add_argument('--all-active', action='store_true', help='extend-entitlement: every active member of the organization instead of --principal')
+    parser.add_argument('--resume-receipt', help='erase-member: the key of an earlier run\'s erase-objects-manifest receipt; sweeps the objects it names without running the task again')
     args = parser.parse_args(argv)
     if args.command == 'extend-entitlement' and not (args.until and (bool(args.principal) != args.all_active)):
         parser.error('extend-entitlement needs --until and exactly one of --principal and --all-active')
     if args.command == 'erase-member' and not (args.principal and args.confirm):
         parser.error('erase-member needs --principal and --confirm <principal>')
+    if args.resume_receipt and args.command != 'erase-member':
+        parser.error('--resume-receipt belongs to erase-member')
     if args.command == 'issue' and not (args.count and args.notes_file and args.identifiers):
         parser.error('issue needs --count, --notes-file and --identifiers')
     if args.command == 'revoke' and not args.code:
@@ -639,7 +700,7 @@ def main(argv=None):
         elif args.command == 'extend-entitlement':
             result = trial.extend_entitlement(args.until, args.principal, args.all_active)
         elif args.command == 'erase-member':
-            result = trial.erase_member(args.principal, args.confirm)
+            result = trial.erase_member(args.principal, args.confirm, args.resume_receipt)
         else:
             result = trial.restart(args.announced)
         if args.command != 'issue':

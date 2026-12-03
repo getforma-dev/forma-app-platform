@@ -2006,9 +2006,12 @@ class LifecycleTests(OperatorDatabase, LifecycleFixture, unittest.TestCase):
 
     def member_world(self, erased, other, owner_app=True):
         """What `erased` leaves behind: an app of their own with a work, records, a share, a live share accepted by a
-        guest, a folder with two uploads, two sources from them (one bound by `other`'s work, one not), records
-        they entered in `other`'s app, a session, an agent token with an attribution and a log row, a Slack link,
-        a card, a label, an artifact kind, grants and a name. Returns the ids the assertions need."""
+        guest, a folder with four uploads, four sources from them (one bound by nothing, one by `other`'s work in
+        `other`'s app and by a work of their own there, one only by a work of their own in `other`'s app, one only by
+        a work `other` created inside the erased member's app), records they entered in `other`'s app, a session, an
+        agent token with an attribution and a log row carrying a title, a Slack link, a card, a label, an artifact
+        kind, grants, a name, and the single-use code they redeemed with their name as its note beside a multi-use
+        code whose note names a group. Returns the ids the assertions need."""
         ids = {"space": self.space()}
         with self.connect("postgres") as c:
             def put(table, values):
@@ -2058,10 +2061,10 @@ class LifecycleTests(OperatorDatabase, LifecycleFixture, unittest.TestCase):
             c.execute("""INSERT INTO genui_identity.share_events(account_id,event_id,sequence,organization_id,share_id,kind,share_version,canonical,previous_hash,hash,occurred_at)
                          VALUES (%s,%s,1,%s,%s,'share.accepted',1,'\\x7b7d',%s,%s,now())""", (ids["guest"], str(uuid.uuid4()), ORG, ids["live"], "sha256:" + "0" * 64, "sha256:" + "1" * 64))
             # The folder, two uploads, and the sources registered from them: one bound by the other's work.
-            ids["box"], ids["files"], ids["sources"] = str(uuid.uuid4()), [str(uuid.uuid4()) for _ in range(3)], [str(uuid.uuid4()) for _ in range(3)]
-            ids["revisions"] = [str(uuid.uuid4()) for _ in range(3)]
+            ids["box"], ids["files"], ids["sources"] = str(uuid.uuid4()), [str(uuid.uuid4()) for _ in range(4)], [str(uuid.uuid4()) for _ in range(4)]
+            ids["revisions"] = [str(uuid.uuid4()) for _ in range(4)]
             put("boxes", (ORG, ids["box"], erased, "Uploads", "uploads", None, datetime.datetime.now(datetime.timezone.utc)))
-            for n in range(3):
+            for n in range(4):
                 normalized = "sha256:" + ("%02x" % (0xa0 + n)) * 32
                 c.execute("INSERT INTO genui.box_files VALUES (%s,%s,%s,%s,'csv','text/csv',12,%s,%s,%s,now())",
                           (ORG, ids["box"], ids["files"][n], "data%d.csv" % n, "sha256:" + ("%02x" % (0xc0 + n)) * 32, "o/%s/b/%s/f/%s" % (ORG, ids["box"], ids["files"][n]), erased))
@@ -2075,14 +2078,30 @@ class LifecycleTests(OperatorDatabase, LifecycleFixture, unittest.TestCase):
                          VALUES (%s,%s,%s,%s,'data','source',%s,%s,%s,%s)""", (ORG, ids["theirs"]["app"], ids["theirs"]["work"], ids["theirs"]["publication"], digest,
                                                                            ids["sources"][1], ids["revisions"][1], "sha256:" + "a1" * 32))
             put("source_permissions", (ORG, other, ids["sources"][1], "source_read"))
-            # The third source is bound only by a saved work the erased member created inside the other's app (review MINOR-4):
-            # the work stays (an entry in someone else's app), the source and its binding go.
-            ids["my_work_in_theirs"] = str(uuid.uuid4())
+            # The third source is bound only by a saved work the erased member created inside the other's app: the source
+            # goes, and so does that work with its collection, record and grant, never left unbound (recheck MINOR-5).
+            # A second work of theirs there binds the kept source: it stays, bound, an entry in someone else's app.
+            ids["my_work_in_theirs"], ids["my_kept_work_in_theirs"] = str(uuid.uuid4()), str(uuid.uuid4())
+            for work, n in ((ids["my_work_in_theirs"], 2), (ids["my_kept_work_in_theirs"], 1)):
+                c.execute("INSERT INTO genui.saved_work(organization_id,app_id,work_id,publication_id,version,context,created_by) VALUES (%s,%s,%s,%s,1,'',%s)",
+                          (ORG, ids["theirs"]["app"], work, ids["theirs"]["publication"], erased))
+                c.execute("""INSERT INTO genui.work_bindings(organization_id,app_id,work_id,publication_id,input_id,kind,contract_digest,source_id,source_revision_id,source_digest)
+                             VALUES (%s,%s,%s,%s,'data','source',%s,%s,%s,%s)""", (ORG, ids["theirs"]["app"], work, ids["theirs"]["publication"], digest,
+                                                                               ids["sources"][n], ids["revisions"][n], "sha256:" + ("%02x" % (0xa0 + n)) * 32))
+            collection, record = str(uuid.uuid4()), str(uuid.uuid4())
+            put("record_collections", (ORG, ids["theirs"]["app"], ids["my_work_in_theirs"], ids["theirs"]["publication"], collection, "entries", 1))
+            put("internal_records", (ORG, ids["theirs"]["app"], ids["my_work_in_theirs"], collection, record, 1))
+            c.execute("""INSERT INTO genui.internal_record_revisions(organization_id,app_id,work_id,collection_id,record_id,version,creator_id,updater_id,commit_sequence,committed_at,canonical_values)
+                         VALUES (%s,%s,%s,%s,%s,1,%s,%s,300,now(),'\\x7b7d')""", (ORG, ids["theirs"]["app"], ids["my_work_in_theirs"], collection, record, other, other))
+            put("work_permissions", (ORG, other, ids["theirs"]["app"], ids["my_work_in_theirs"], "record_read"))
+            # The fourth source is bound only by a work the other member created inside the erased member's own app: that
+            # work goes with the app, so nothing surviving binds the source and it goes too, never orphaned (recheck MINOR-4).
+            ids["their_work_in_mine"] = str(uuid.uuid4())
             c.execute("INSERT INTO genui.saved_work(organization_id,app_id,work_id,publication_id,version,context,created_by) VALUES (%s,%s,%s,%s,1,'',%s)",
-                      (ORG, ids["theirs"]["app"], ids["my_work_in_theirs"], ids["theirs"]["publication"], erased))
+                      (ORG, ids["mine"]["app"], ids["their_work_in_mine"], ids["mine"]["publication"], other))
             c.execute("""INSERT INTO genui.work_bindings(organization_id,app_id,work_id,publication_id,input_id,kind,contract_digest,source_id,source_revision_id,source_digest)
-                         VALUES (%s,%s,%s,%s,'data','source',%s,%s,%s,%s)""", (ORG, ids["theirs"]["app"], ids["my_work_in_theirs"], ids["theirs"]["publication"], digest,
-                                                                           ids["sources"][2], ids["revisions"][2], "sha256:" + "a2" * 32))
+                         VALUES (%s,%s,%s,%s,'data','source',%s,%s,%s,%s)""", (ORG, ids["mine"]["app"], ids["their_work_in_mine"], ids["mine"]["publication"], digest,
+                                                                           ids["sources"][3], ids["revisions"][3], "sha256:" + "a3" * 32))
             # Someone else's folder for the erased member's app, with that person's file: detached, never deleted (review MINOR-3).
             ids["foreign_box"], ids["foreign_file"] = str(uuid.uuid4()), str(uuid.uuid4())
             put("boxes", (ORG, ids["foreign_box"], other, "Their folder", "app", ids["mine"]["app"], datetime.datetime.now(datetime.timezone.utc)))
@@ -2091,8 +2110,9 @@ class LifecycleTests(OperatorDatabase, LifecycleFixture, unittest.TestCase):
             # The admission the member came in through: a consumed pending reservation naming their subject (review MAJOR-1),
             # and an abandoned guest sign-in flow for the live share, never swept (review MAJOR-2).
             ids["code"], ids["reservation"] = str(uuid.uuid4()), str(uuid.uuid4())
+            # The single-use code carries the operator's "who it is for" note, the member's name (recheck MAJOR-1).
             c.execute("""INSERT INTO genui.access_codes(organization_id,code_id,code_digest,kind,status,destination_organization_id,max_redemptions,redeemed_count,
-                         issued_at,expires_at,trial_days,issued_by) VALUES (%s,%s,%s,'member_invite','exhausted',%s,1,1,now()-interval '2 days',now()+interval '10 days',30,'test')""",
+                         issued_at,expires_at,trial_days,issued_by,note) VALUES (%s,%s,%s,'member_invite','exhausted',%s,1,1,now()-interval '2 days',now()+interval '10 days',30,'test','Alice L.')""",
                       (ORG, ids["code"], "sha256:" + hashlib.sha256(ids["code"].encode()).hexdigest(), ORG))
             c.execute("""INSERT INTO genui.code_reservations(organization_id,reservation_id,code_id,kind,context_digest,issuer,provider_tenant_id,provider_subject,state,expires_at,consumed_at,notice_version)
                          VALUES (%s,%s,%s,'pending',%s,%s,%s,%s,'consumed',now()+interval '1 day',now()-interval '1 day',1)""",
@@ -2115,8 +2135,8 @@ class LifecycleTests(OperatorDatabase, LifecycleFixture, unittest.TestCase):
                       (ORG, str(uuid.uuid4()), ids["token"], ids["theirs"]["app"], ids["theirs"]["work"]))
             c.execute("""INSERT INTO genui.agent_access_log(organization_id,entry_id,chain_sequence,token_id,principal_id,agent_label,tool,touched_apps,touched_works,touched_records,
                          touched_folders,touched_files,outcome,reason,space,resource_label,duration_ms,occurred_at,previous_hash,hash)
-                         VALUES (%s,%s,1,%s,%s,'my laptop','forma_list_apps','{}','{}','{}','{}','{}','allowed',NULL,NULL,NULL,1,now(),%s,%s)""",
-                      (ORG, str(uuid.uuid4()), ids["token"], erased, "sha256:" + "0" * 64, "sha256:" + "2" * 64))
+                         VALUES (%s,%s,1,%s,%s,'Alice MacBook','forma_open_app',%s,'{}','{}','{}','{}','allowed',NULL,NULL,'Alice private budget 2026',1,now(),%s,%s)""",
+                      (ORG, str(uuid.uuid4()), ids["token"], erased, [ids["mine"]["app"]], "sha256:" + "0" * 64, "sha256:" + "2" * 64))
             c.execute("INSERT INTO genui.slack_links(organization_id,link_id,principal_id,team_id,slack_user_id,membership_epoch_at_link,linked_at) VALUES (%s,%s,%s,'T1','U1',1,now())",
                       (ORG, str(uuid.uuid4()), erased))
             c.execute("""INSERT INTO genui.member_cards(organization_id,card_id,principal_id,kind,app_id,work_id,source,address,title,spec,everyone,created_at,updated_at)
@@ -2128,7 +2148,43 @@ class LifecycleTests(OperatorDatabase, LifecycleFixture, unittest.TestCase):
             # D7.7: the organization's sequence stays ahead of every committed revision (verify checks it).
             c.execute("INSERT INTO genui.organization_sequences VALUES (%s,1000) ON CONFLICT (organization_id) DO UPDATE SET next_commit_sequence=greatest(genui.organization_sequences.next_commit_sequence,1000)", (ORG,))
             c.execute("INSERT INTO genui.member_consents VALUES (%s,%s,1,now(),%s)", (ORG, erased, str(uuid.uuid4())))
+            # The redemptions /admin's overview joins the code through: the single-use code above, and afterwards a
+            # multi-use code whose note names a group, not the member (it stays; the runbook says so).
+            ids["group_code"], ids["group_reservation"] = str(uuid.uuid4()), str(uuid.uuid4())
+            c.execute("""INSERT INTO genui.access_codes(organization_id,code_id,code_digest,kind,status,destination_organization_id,max_redemptions,redeemed_count,
+                         issued_at,expires_at,trial_days,issued_by,note) VALUES (%s,%s,%s,'member_invite','active',%s,5,1,now()-interval '4 days',now()+interval '10 days',30,'test','Cohort B')""",
+                      (ORG, ids["group_code"], "sha256:" + hashlib.sha256(ids["group_code"].encode()).hexdigest(), ORG))
+            c.execute("""INSERT INTO genui.code_reservations(organization_id,reservation_id,code_id,kind,context_digest,issuer,provider_tenant_id,provider_subject,state,expires_at,consumed_at,notice_version)
+                         VALUES (%s,%s,%s,'pending',%s,%s,%s,%s,'consumed',now()+interval '1 day',now()-interval '3 days',1)""",
+                      (ORG, ids["group_reservation"], ids["group_code"], "sha256:" + "d" * 64, ISSUER, TENANT, "usr_" + erased))
+            for code, reservation, age in ((ids["code"], ids["reservation"], "1 day"), (ids["group_code"], ids["group_reservation"], "3 days")):
+                # Each redemption names its own admission.redeemed event on the admission chain (`verify` requires it):
+                # appended here the way the admission definer does, with the operator's own hash construction.
+                sequence, previous = c.execute("SELECT chain_sequence,head_hash FROM genui.audit_heads WHERE organization_id=%s AND writer_role='admission' FOR UPDATE", (ORG,)).fetchone()
+                occurred = c.execute("SELECT date_trunc('second',now())").fetchone()[0]
+                body = {"actor_principal_id": erased, "app_id": None, "chain_sequence": sequence + 1, "code_id": code, "event_id": str(uuid.uuid4()),
+                        "kind": "admission.redeemed", "occurred_at": op.timestamp(occurred), "organization_id": ORG, "outcome_digest": digest,
+                        "previous_hash": previous, "record_id": None, "work_id": None, "writer_role": "admission"}
+                event_hash = op.event_hash(previous, body)
+                c.execute("""INSERT INTO genui.audit_events(organization_id,event_id,writer_role,chain_sequence,kind,actor_principal_id,app_id,work_id,record_id,code_id,outcome_digest,occurred_at,previous_hash,hash)
+                             VALUES (%s,%s,'admission',%s,'admission.redeemed',%s,NULL,NULL,NULL,%s,%s,%s,%s,%s)""",
+                          (ORG, body["event_id"], sequence + 1, erased, code, digest, occurred, previous, event_hash))
+                c.execute("UPDATE genui.audit_heads SET chain_sequence=%s,head_hash=%s WHERE organization_id=%s AND writer_role='admission'", (sequence + 1, event_hash, ORG))
+                c.execute("""INSERT INTO genui.code_redemptions(organization_id,redemption_id,code_id,principal_id,pending_admission_id,entitlement_id,payload_digest,committed_at,audit_event_id)
+                             VALUES (%s,%s,%s,%s,%s,%s,%s,now()-%s::interval,%s)""", (ORG, str(uuid.uuid4()), code, erased, reservation, self_entitlement, digest, age, body["event_id"]))
         return ids
+
+    def admin_overview_row(self, caller, principal, org=ORG):
+        """The row /admin reads for `principal` (0025's org_admin_overview, as genui_workspace under the caller's
+        scope): (display_name, status, role, code_note)."""
+        with self.connect("postgres") as c:
+            epoch = c.execute("SELECT membership_epoch FROM genui.memberships WHERE organization_id=%s AND principal_id=%s", (org, caller)).fetchone()[0]
+            c.execute("SET LOCAL ROLE genui_workspace")
+            for name, value in (("genui.organization_id", org), ("genui.principal_id", caller), ("genui.membership_epoch", str(epoch))):
+                c.execute("SELECT set_config(%s,%s,true)", (name, value))
+            rows = c.execute("SELECT display_name,status,role,code_note FROM genui_private.org_admin_overview(%s,%s) WHERE principal_id=%s", (org, caller, principal)).fetchall()
+        self.assertEqual(len(rows), 1, rows)
+        return rows[0]
 
     def naming(self, principal, org=ORG):
         """Every genui row still naming the principal through a key column, by table.column (the proof's own query)."""
@@ -2143,16 +2199,23 @@ class LifecycleTests(OperatorDatabase, LifecycleFixture, unittest.TestCase):
     def test_erase_member_removes_their_own_world_keeps_their_entries_elsewhere_nameless_and_is_audited_once(self):
         """APP-230: after revoke-membership and erase-member, no content row names the member except the principal
         (subject tombstoned), the revoked nameless membership, the consent, the revoked entitlement, the revoked agent
-        token and its log, and the entries they made in someone else's app; their own app, folder, uploads, unbound
-        source, sessions, token attributions, Slack link, cards, labels, grants and shares are gone; the guest's chain
-        row stays; the other member's app, records and bound source still read; one member.erased event; a repeat is
-        harmless; the refusals write nothing."""
+        token and its scrubbed log, and the entries they made in someone else's app; their own app, folder, uploads,
+        the sources no surviving work binds, their own work over such a source in someone else's app, sessions, token
+        attributions, Slack link, cards, labels, grants and shares are gone; the name is gone from the single-use code
+        they redeemed and from the admin overview, and the titles from the agent log; the guest's chain row stays; the
+        other member's app, records and bound source still read; one member.erased event; a repeat is harmless; the
+        refusals write nothing."""
         self.ensure_backfill()
-        erased, other = self.member(), self.member()
+        erased, other, admin = self.member(), self.member(), self.member()
+        self.cli("set-role", "--organization", ORG, "--principal", admin, "--role", "admin")
         ids = self.member_world(erased, other)
+        # Before: /admin's overview shows the name twice, as the display name and as the note of the redeemed code.
+        self.assertEqual(self.admin_overview_row(admin, erased), ("Alice", "active", "admin", "Alice L."))
         before_naming = self.naming(erased)
         self.assertGreaterEqual(len(before_naming), 15, before_naming)
-        theirs_before = self.query("SELECT count(*) FROM genui.internal_record_revisions WHERE organization_id=%s AND app_id=%s", (ORG, ids["theirs"]["app"]))
+        # The other member's app holds two record revisions: one in their own work, one in the erased member's work there.
+        theirs_before = self.query("SELECT count(*) FROM genui.internal_record_revisions WHERE organization_id=%s AND app_id=%s AND work_id=%s", (ORG, ids["theirs"]["app"], ids["theirs"]["work"]))
+        self.assertEqual(self.query("SELECT count(*) FROM genui.internal_record_revisions WHERE organization_id=%s AND app_id=%s", (ORG, ids["theirs"]["app"])), [(theirs_before[0][0] + 1,)])
         guest_chain = self.query("SELECT count(*) FROM genui_identity.share_events WHERE account_id=%s", (ids["guest"],))
         # Refusals before any write: an active membership, a wrong confirmation, an unknown principal.
         before = self.dump()
@@ -2170,23 +2233,49 @@ class LifecycleTests(OperatorDatabase, LifecycleFixture, unittest.TestCase):
         events = self.query("SELECT count(*) FROM genui.audit_events WHERE organization_id=%s", (ORG,))[0][0]
         out = self.cli("erase-member", "--organization", ORG, "--principal", erased, "--confirm", erased)
         self.assertEqual((out["status"], out["changed"], out["principal_id"], out["membership_epoch"]), ("erased", True, erased, epoch + 1))
-        self.assertEqual((out["apps"], out["boxes"], out["boxes_detached"], out["sources"], out["sources_kept"], out["live_shares"]), (1, 1, 1, 2, 1, 1))
+        # Three of the four sources go (recheck MINOR-4: the one only a work inside the erased member's own app bound is not
+        # kept as an orphan); one stays, bound by the other member's surviving work. One work of theirs goes from the other's app.
+        self.assertEqual((out["apps"], out["boxes"], out["boxes_detached"], out["sources"], out["sources_kept"], out["works_removed"], out["live_shares"]), (1, 1, 1, 3, 1, 1, 1))
         self.assertEqual(sorted(out["object_keys"]), sorted("o/%s/b/%s/f/%s" % (ORG, ids["box"], f) for f in ids["files"]))
-        self.assertEqual(out["source_revisions"], sorted([[ids["sources"][0], ids["revisions"][0]], [ids["sources"][2], ids["revisions"][2]]]))
+        self.assertEqual(out["source_revisions"], sorted([ids["sources"][n], ids["revisions"][n]] for n in (0, 2, 3)))
         self.assertEqual((out["agent_tokens_revoked"], out["agent_tokens_kept"], out["entitlements_revoked"], out["provider_subject"]), (1, 1, 1, "usr_" + erased))
-        self.assertEqual((out["audit_events_kept"], out["deleted"]["apps"], out["deleted"]["boxes"], out["deleted"]["box_files"], out["deleted"]["sources"]), (events, 1, 1, 3, 2))
+        self.assertEqual((out["agent_log_scrubbed"], out["code_notes_cleared"]), (1, 1))
+        self.assertEqual((out["audit_events_kept"], out["deleted"]["apps"], out["deleted"]["boxes"], out["deleted"]["box_files"], out["deleted"]["sources"]), (events, 1, 1, 4, 3))
         self.assertEqual((out["deleted"]["genui_identity.shared_auth_flows"], out["deleted"]["genui_identity.linked_apps"], out["deleted"]["live_work_shares"], out["deleted"]["work_shares"],
                           out["deleted"]["sessions"], out["deleted"]["pre_access_sessions"], out["deleted"]["slack_links"], out["deleted"]["agent_attributions"],
-                          out["deleted"]["internal_record_revisions"], out["deleted"]["work_bindings"]), (1, 1, 1, 2, 1, 1, 1, 1, 1, 1))
-        # The reservation names the tombstone, never the subject; the abandoned flow is gone; the foreign folder is detached with its file.
-        self.assertEqual(self.query("SELECT provider_subject FROM genui.code_reservations WHERE organization_id=%s AND reservation_id=%s", (ORG, ids["reservation"])), [("erased:" + erased,)])
+                          out["deleted"]["internal_record_revisions"], out["deleted"]["work_bindings"], out["deleted"]["saved_work"]), (1, 1, 1, 2, 1, 1, 1, 1, 2, 2, 3))
+        # Recheck MAJOR-1: the name is gone from the single-use code the member redeemed, and from the overview /admin reads
+        # (the latest redemption's note beside the erased, nameless member); the multi-use code's note names a group and stays.
+        self.assertEqual(self.query("SELECT code_id::text,note FROM genui.access_codes WHERE organization_id=%s AND code_id=ANY(%s::uuid[]) ORDER BY max_redemptions",
+                                    (ORG, [ids["code"], ids["group_code"]])), [(ids["code"], None), (ids["group_code"], "Cohort B")])
+        self.assertEqual(self.admin_overview_row(admin, erased), (None, "revoked", "member", None))
+        # Recheck MAJOR-3: the agent log row stays with its ids and hashes; the label the member typed and the title are gone.
+        self.assertEqual(self.query("""SELECT agent_label,resource_label,scrubbed_at IS NOT NULL,touched_apps::text[],previous_hash,hash FROM genui.agent_access_log
+                                       WHERE organization_id=%s AND token_id=%s""", (ORG, ids["token"])),
+                         [("erased", None, True, [ids["mine"]["app"]], "sha256:" + "0" * 64, "sha256:" + "2" * 64)])
+        self.assertEqual(self.query("SELECT count(*) FROM genui.agent_access_log WHERE organization_id=%s AND (agent_label LIKE 'Alice%%' OR resource_label LIKE 'Alice%%')", (ORG,)), [(0,)])
+        # The reservations name the tombstone, never the subject; the abandoned flow is gone; the foreign folder is detached with its file.
+        self.assertEqual(self.query("SELECT DISTINCT provider_subject FROM genui.code_reservations WHERE organization_id=%s AND reservation_id=ANY(%s::uuid[])",
+                                    (ORG, [ids["reservation"], ids["group_reservation"]])), [("erased:" + erased,)])
         self.assertEqual(self.query("SELECT count(*) FROM genui_identity.shared_auth_flows WHERE owner_organization_id=%s AND share_id=%s", (ORG, ids["live"])), [(0,)])
         self.assertEqual(self.query("SELECT kind,app_id::text,owner_principal_id::text FROM genui.boxes WHERE organization_id=%s AND box_id=%s", (ORG, ids["foreign_box"])), [("box", None, other)])
         self.assertEqual(self.query("SELECT count(*) FROM genui.box_files WHERE organization_id=%s AND box_id=%s AND file_id=%s", (ORG, ids["foreign_box"], ids["foreign_file"])), [(1,)])
-        # The member's own saved work inside the other's app stays, unbound; its source went.
-        self.assertEqual(self.query("SELECT count(*) FROM genui.saved_work WHERE organization_id=%s AND work_id=%s", (ORG, ids["my_work_in_theirs"])), [(1,)])
-        self.assertEqual(self.query("SELECT count(*) FROM genui.work_bindings WHERE organization_id=%s AND work_id=%s", (ORG, ids["my_work_in_theirs"])), [(0,)])
+        # Recheck MINOR-5: the member's own saved work over their own source inside the other's app is gone with its source,
+        # its collection, record and grant, never left unbound; their work there that binds the kept source stays, bound.
+        for table in ("saved_work", "work_bindings", "record_collections", "internal_records", "internal_record_revisions", "work_permissions"):
+            self.assertEqual(self.query("SELECT count(*) FROM genui." + table + " WHERE organization_id=%s AND work_id=%s", (ORG, ids["my_work_in_theirs"])), [(0,)], table)
         self.assertEqual(self.query("SELECT count(*) FROM genui.sources WHERE organization_id=%s AND source_id=%s", (ORG, ids["sources"][2])), [(0,)])
+        self.assertEqual(self.query("SELECT created_by::text FROM genui.saved_work WHERE organization_id=%s AND work_id=%s", (ORG, ids["my_kept_work_in_theirs"])), [(erased,)])
+        self.assertEqual(self.query("SELECT source_id::text FROM genui.work_bindings WHERE organization_id=%s AND work_id=%s", (ORG, ids["my_kept_work_in_theirs"])), [(ids["sources"][1],)])
+        # No saved work anywhere is left without its binding (create_work's "every published input is bound exactly once").
+        self.assertEqual(self.query("""SELECT count(*) FROM genui.saved_work w WHERE w.organization_id=%s AND NOT EXISTS (SELECT 1 FROM genui.work_bindings b
+                                       WHERE b.organization_id=w.organization_id AND b.app_id=w.app_id AND b.work_id=w.work_id)
+                                       AND w.work_id=ANY(%s::uuid[])""", (ORG, [ids["my_work_in_theirs"], ids["my_kept_work_in_theirs"], ids["their_work_in_mine"]])), [(0,)])
+        # Recheck MINOR-4: the source only the work inside the erased member's own app bound is gone, not kept as an orphan.
+        for table in ("sources", "source_revisions", "work_bindings", "source_permissions"):
+            self.assertEqual(self.query("SELECT count(*) FROM genui." + table + " WHERE organization_id=%s AND source_id=%s", (ORG, ids["sources"][3])), [(0,)], table)
+        self.assertEqual(self.query("""SELECT count(*) FROM genui.sources s WHERE s.organization_id=%s AND s.source_id=ANY(%s::uuid[]) AND NOT EXISTS (SELECT 1 FROM genui.work_bindings b
+                                       WHERE b.organization_id=s.organization_id AND b.source_id=s.source_id)""", (ORG, ids["sources"])), [(0,)])
         # What names the member now: exactly the kept set.
         self.assertEqual(self.naming(erased), {"memberships.principal_id": 1, "member_consents.principal_id": 1,
                                                "entitlements.principal_id": 1, "agent_tokens.principal_id": 1, "internal_record_revisions.creator_id": 1,
@@ -2206,12 +2295,14 @@ class LifecycleTests(OperatorDatabase, LifecycleFixture, unittest.TestCase):
         self.assertEqual(self.query("SELECT count(*) FROM genui_identity.linked_apps WHERE organization_id=%s AND share_id=%s", (ORG, ids["live"])), [(0,)])
         self.assertEqual(self.query("SELECT count(*) FROM genui_identity.share_events WHERE account_id=%s", (ids["guest"],)), guest_chain)
         self.assertEqual(self.query("SELECT count(*) FROM genui.apps WHERE organization_id=%s AND app_id=%s AND owner_principal_id=%s", (ORG, ids["theirs"]["app"], other)), [(1,)])
+        # Every revision in the other member's own work is still there, and nothing else is left in their app.
+        self.assertEqual(self.query("SELECT count(*) FROM genui.internal_record_revisions WHERE organization_id=%s AND app_id=%s AND work_id=%s", (ORG, ids["theirs"]["app"], ids["theirs"]["work"])), theirs_before)
         self.assertEqual(self.query("SELECT count(*) FROM genui.internal_record_revisions WHERE organization_id=%s AND app_id=%s", (ORG, ids["theirs"]["app"])), theirs_before)
         self.assertEqual(self.query("""SELECT r.creator_id::text,m.display_name FROM genui.internal_record_revisions r JOIN genui.memberships m
                                        ON m.organization_id=r.organization_id AND m.principal_id=r.creator_id WHERE r.organization_id=%s AND r.app_id=%s""", (ORG, ids["theirs"]["app"])),
                          [(erased, None)])
         self.assertEqual(self.query("SELECT count(*) FROM genui.sources WHERE organization_id=%s AND source_id=%s", (ORG, ids["sources"][1])), [(1,)])
-        self.assertEqual(self.query("SELECT count(*) FROM genui.work_bindings WHERE organization_id=%s AND source_id=%s", (ORG, ids["sources"][1])), [(1,)])
+        self.assertEqual(self.query("SELECT count(*) FROM genui.work_bindings WHERE organization_id=%s AND source_id=%s", (ORG, ids["sources"][1])), [(2,)])
         self.assertEqual(self.query("SELECT count(*) FROM genui.box_file_sources WHERE organization_id=%s AND source_id=%s", (ORG, ids["sources"][1])), [(0,)])
         # Audited once, on the operator chain, with a recomputable digest; the chains verify.
         self.assertEqual(self.last_operator_event(), ("member.erased", erased, None, None))
@@ -2226,6 +2317,30 @@ class LifecycleTests(OperatorDatabase, LifecycleFixture, unittest.TestCase):
         self.assertEqual((again["changed"], again["rows_deleted"], again["audit_event"], again["provider_subject"], again["membership_epoch"]), (False, 0, None, None, epoch + 1))
         self.assertEqual(self.dump(), before)
         self.assertEqual(self.operator_kind_count("member.erased"), erased_events)
+
+    def test_erase_member_refuses_more_objects_than_the_sweep_takes_before_anything_is_written(self):
+        """Recheck MAJOR-2: a member whose erasure would name more objects than the caller's S3 sweep takes refuses
+        erase_too_many_objects before the commit, so no row is deleted and no byte is left behind without a row naming
+        it; at the bound it goes through and names every key."""
+        self.ensure_backfill()
+        erased, box = self.member(), str(uuid.uuid4())
+        files = [str(uuid.uuid4()) for _ in range(op.ERASE_OBJECTS_MAX + 1)]
+        with self.connect("postgres") as c:
+            c.execute("INSERT INTO genui.boxes VALUES (%s,%s,%s,'Uploads','uploads',NULL,now())", (ORG, box, erased))
+            for n, file in enumerate(files):
+                c.execute("INSERT INTO genui.box_files VALUES (%s,%s,%s,%s,'csv','text/csv',12,%s,%s,%s,now())",
+                          (ORG, box, file, "data%d.csv" % n, "sha256:%064x" % (n + 1), "o/%s/b/%s/f/%s" % (ORG, box, file), erased))
+        self.cli("revoke-membership", "--organization", ORG, "--principal", erased)
+        before = self.dump()
+        p = self.cli("erase-member", "--organization", ORG, "--principal", erased, "--confirm", erased, expect=1)
+        self.assertEqual(json.loads(p.stderr), {"refused": "erase_too_many_objects"})
+        self.assertEqual(self.dump(), before)
+        self.assertEqual(self.query("SELECT count(*) FROM genui.box_files WHERE organization_id=%s AND box_id=%s", (ORG, box)), [(op.ERASE_OBJECTS_MAX + 1,)])
+        self.assertEqual(self.query("SELECT provider_subject FROM genui.principals WHERE organization_id=%s AND principal_id=%s", (ORG, erased)), [("usr_" + erased,)])
+        with self.connect("postgres") as c:
+            c.execute("DELETE FROM genui.box_files WHERE organization_id=%s AND box_id=%s AND file_id=%s", (ORG, box, files[0]))
+        out = self.cli("erase-member", "--organization", ORG, "--principal", erased, "--confirm", erased)
+        self.assertEqual((out["changed"], len(out["object_keys"]), out["deleted"]["box_files"]), (True, op.ERASE_OBJECTS_MAX, op.ERASE_OBJECTS_MAX))
 
     def test_erase_member_refuses_the_last_owner_unless_the_organization_is_being_purged(self):
         """APP-230: a revoked owner with no other active owner refuses last_owner while the organization is active;
@@ -2293,7 +2408,15 @@ class LifecycleMigrationTests(OperatorDatabase, LifecycleFixture, unittest.TestC
             self.assertEqual(functions, [("erase_member", "genui_owner", True, True), ("extend_entitlement", "genui_owner", True, True)])
             check = c.execute("SELECT pg_get_expr(polwithcheck,polrelid) FROM pg_policy WHERE polname='operator_chain' AND polrelid='genui.audit_events'::regclass").fetchone()[0]
             self.assertIn("entitlement.extended", check); self.assertIn("member.erased", check)
-            self.assertEqual(c.execute("SELECT polroles::regrole[]::text[] FROM pg_policy WHERE polname='operator_scope' AND polrelid='genui_identity.linked_apps'::regclass").fetchone(), (["genui_owner"],))
+            # Recheck MINOR-6: the operator's reach into the two guest tables is SELECT and DELETE, never a write.
+            self.assertEqual(c.execute("""SELECT polrelid::regclass::text,polname,polcmd::text,polroles::regrole[]::text[],polwithcheck IS NULL FROM pg_policy
+                                          WHERE polname LIKE 'operator_scope%%' ORDER BY 1,2""").fetchall(),
+                             [(table, "operator_scope_" + name, cmd, ["genui_owner"], True) for table in ("genui_identity.linked_apps", "genui_identity.shared_auth_flows")
+                              for name, cmd in (("delete", "d"), ("select", "r"))])
+            # Recheck MAJOR-3: the agent log's scrub marker, readable and never writable by the application.
+            self.assertEqual(c.execute("""SELECT has_column_privilege('genui_workspace','genui.agent_access_log','scrubbed_at','SELECT'),
+                                          has_column_privilege('genui_workspace','genui.agent_access_log','scrubbed_at','INSERT'),
+                                          has_column_privilege('genui_workspace','genui.agent_access_log','scrubbed_at','UPDATE')""").fetchone(), (True, False, False))
             self.assertEqual(c.execute("SELECT relforcerowsecurity FROM pg_class WHERE oid='genui_identity.linked_apps'::regclass").fetchone(), (True,))
             # EXECUTE is the owner's alone: no application role may call the operator definers.
             self.assertEqual(c.execute("SELECT bool_or(has_function_privilege(r.rolname,'genui_private.erase_member(uuid,uuid)','EXECUTE')) FROM pg_roles r WHERE r.rolname IN ('genui_workspace','genui_control','genui_data','genui_worker','genui_admit')").fetchone(), (False,))

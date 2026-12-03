@@ -31,13 +31,17 @@ expires_at, comes back; a revoked one is untouched; no epoch advances), one
 `entitlement.extended` event per changed member. `erase-member --principal <id>
 --confirm <id>` is deletion on request for an already revoked member: the
 genui_owner definer walks the member's own apps, folders, files, sources (unless
-a saved work created by someone else binds them), sessions, tokens, links, cards,
+a surviving saved work created by someone else binds them), their own works in
+other owners' apps that bind a source that goes, sessions, tokens, links, cards,
 labels, grants and shares with the guests' links and flows (children before
-parents), detaches someone else's folder for one of the member's apps, revokes the
-entitlements, clears the name and role and tombstones the provider subject, each
-only while not yet so; the command then proves against pg_catalog that no content
-row names the member, their former apps, folders or sources, that the chains
-did not move, and appends one `member.erased` event; a repeat changes nothing.
+parents), detaches someone else's folder for one of the member's apps, clears the
+note of a single-use code they redeemed, scrubs their agent access log rows (no
+label, no title; the hashes stay), revokes the entitlements, clears the name and
+role and tombstones the provider subject, each only while not yet so; the command
+then proves against pg_catalog that no content row names the member, their former
+apps, folders, sources or removed works, that the chains did not move and that at
+most 100 objects are named for the S3 sweep (erase_too_many_objects, before the
+commit), and appends one `member.erased` event; a repeat changes nothing.
 Both do their database work in migration 0026's SECURITY DEFINER functions,
 owned by genui_owner under FORCE row-level security, and refuse kind_refused
 below schema 26. The S3 objects of the deleted files and sources are
@@ -199,6 +203,11 @@ ERASE_DOMAIN = b"forma:member-erased:v1"
 # erase-member's own statement timeout (connect() sets 5 s for every other command): the walk is one
 # definer call over every table of the member's world; 120 s bounds it on a live database.
 ERASE_STATEMENT_TIMEOUT = "120s"
+# The most objects one erasure may name for the caller's S3 sweep (box-file keys plus source
+# revisions): the same bound ops/promotion/admission.py applies. Above it the task refuses
+# erase_too_many_objects before its commit, so nothing is deleted and nothing is left unswept
+# (recheck MAJOR-2); raising it is a reviewed change to both files.
+ERASE_OBJECTS_MAX = 100
 UNTIL = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 # Columns that may still name an erased member afterwards (every one a foreign key to principals or
 # memberships, read from pg_catalog by erase_proofs): the identity and legal rows, and the authorship
@@ -206,7 +215,7 @@ UNTIL = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 # owns, which stay with their owner and are attributed to the nameless principal (Victor, Q3). Any
 # other key column still naming the member refuses erase_incomplete and rolls the erasure back.
 ERASE_KEEPS = frozenset({("principals", "principal_id"), ("memberships", "principal_id"), ("member_consents", "principal_id"),
-                         ("code_redemptions", "principal_id"), ("entitlements", "principal_id"), ("agent_tokens", "principal_id"),
+                         ("entitlements", "principal_id"), ("agent_tokens", "principal_id"),
                          ("internal_record_revisions", "creator_id"), ("internal_record_revisions", "updater_id"),
                          ("publications", "author_id"), ("publications", "approver_id"), ("saved_work", "created_by"),
                          ("work_data_copies", "actor_principal_id"), ("app_labels", "updated_by"),
@@ -215,9 +224,12 @@ ERASE_KEEPS = frozenset({("principals", "principal_id"), ("memberships", "princi
                          ("work_shares", "revoked_by"), ("command_claims", "principal_id")})
 # command_outcomes.principal_id is not listed: its key is the composite one to command_claims, not to
 # memberships, so principal_columns() never names it; the claim row is the kept key it follows.
-# Tables with an app_id, box_id or source_id column that keep rows naming an erased member's former
-# resources: the audit chain (identifiers and hashes) and the agent access log's array columns.
-ERASE_RESOURCE_KEEPS = frozenset({"audit_events", "agent_access_log"})
+# code_redemptions.principal_id is not listed for the same reason (recheck NIT): its key's parent is
+# entitlements, so principal_columns() never names it; the redemption row stays (the legal record).
+# Tables with an app_id, box_id, source_id or work_id column that keep rows naming an erased member's
+# former resources: the audit chain (identifiers and hashes). The agent access log has no such column
+# (its ids are array columns); its labels are scrubbed and proven by erase_proofs.
+ERASE_RESOURCE_KEEPS = frozenset({"audit_events"})
 # ADR-007 amendment (APP-010 review M2, m7): what grant-permission/revoke-permission
 # may write, and the resource each permission names. A closed subset of what the
 # 0002 permission tables allow: never share_work or export (no Phase 1 path uses
@@ -1540,12 +1552,14 @@ def columned_tables(c, column):
 
 
 def erase_proofs(c, org, principal, report):
-    """After the definer: no row of any genui table still names the member's former apps, folders or
-    sources (pg_catalog, minus the audit chain and the agent log), no key column names the member
-    outside ERASE_KEEPS, no active entitlement, no name, no role, a tombstoned subject. Any remainder
-    refuses erase_incomplete and rolls everything back."""
+    """After the definer: no row of any genui table still names the member's former apps, folders,
+    sources or removed works (pg_catalog, minus the audit chain), no key column names the member
+    outside ERASE_KEEPS, no active entitlement, no name, no role, a tombstoned subject, no pending
+    reservation still carrying the subject the definer reported, no note on a single-use code the
+    member redeemed, no agent log row of theirs that is not scrubbed. Any remainder refuses
+    erase_incomplete and rolls everything back."""
     remaining = {}
-    for column, key in (("app_id", "app_ids"), ("box_id", "box_ids"), ("source_id", "source_ids")):
+    for column, key in (("app_id", "app_ids"), ("box_id", "box_ids"), ("source_id", "source_ids"), ("work_id", "work_ids")):
         ids = report.get(key) or []
         require(all(isinstance(i, str) and UUID.fullmatch(i) for i in ids), "erase_catalog_refused")
         for table in columned_tables(c, column):
@@ -1561,14 +1575,23 @@ def erase_proofs(c, org, principal, report):
         count = c.execute("SELECT count(*) FROM genui." + table + " WHERE organization_id=%s AND " + column + "=%s", (org, principal)).fetchone()[0]
         if count:
             remaining[table + "." + column] = count
+    # The subject the definer reported it replaced (NULL on a repeat, which then matches no row): a
+    # pending reservation still carrying it would be the member's sign-in id left behind (recheck NIT).
+    subject = report.get("provider_subject")
+    require(subject is None or isinstance(subject, str), "erase_report_refused")
     member = c.execute("""SELECT m.status,m.display_name,m.role,p.provider_subject,
           (SELECT count(*) FROM genui.entitlements e WHERE e.organization_id=m.organization_id AND e.principal_id=m.principal_id AND e.status='active'),
           (SELECT count(*) FROM genui.agent_tokens t WHERE t.organization_id=m.organization_id AND t.principal_id=m.principal_id AND (t.revoked_at IS NULL OR t.label<>'erased')),
-          (SELECT count(*) FROM genui.code_reservations r WHERE r.organization_id=m.organization_id AND r.kind='pending' AND r.provider_subject=p.provider_subject AND r.provider_subject NOT LIKE 'erased:%%')
+          (SELECT count(*) FROM genui.code_reservations r WHERE r.organization_id=m.organization_id AND r.kind='pending'
+             AND r.issuer=p.issuer AND r.provider_tenant_id=p.provider_tenant_id AND r.provider_subject=%s),
+          (SELECT count(*) FROM genui.access_codes a WHERE a.organization_id=m.organization_id AND a.note IS NOT NULL AND a.max_redemptions=1
+             AND EXISTS (SELECT 1 FROM genui.code_redemptions d WHERE d.organization_id=a.organization_id AND d.code_id=a.code_id AND d.principal_id=m.principal_id)),
+          (SELECT count(*) FROM genui.agent_access_log l WHERE l.organization_id=m.organization_id AND l.principal_id=m.principal_id
+             AND (l.scrubbed_at IS NULL OR l.resource_label IS NOT NULL OR l.agent_label<>'erased'))
           FROM genui.memberships m JOIN genui.principals p ON p.organization_id=m.organization_id AND p.principal_id=m.principal_id
-          WHERE m.organization_id=%s AND m.principal_id=%s""", (org, principal)).fetchone()
+          WHERE m.organization_id=%s AND m.principal_id=%s""", (subject, org, principal)).fetchone()
     require(member is not None and member[0] == "revoked" and member[1] is None and member[2] == "member" and member[3] == "erased:" + principal
-            and member[4] == 0 and member[5] == 0 and member[6] == 0 and not remaining, "erase_incomplete")
+            and all(count == 0 for count in member[4:]) and not remaining, "erase_incomplete")
 
 
 def erase_member(c, args):
@@ -1577,11 +1600,15 @@ def erase_member(c, args):
     The genui_owner definer `genui_private.erase_member` does the table walk in this transaction
     (children before parents; see migration 0026's header for what goes and what stays and why);
     then erase_proofs reads pg_catalog and refuses erase_incomplete if any content row still names
-    the member, their former apps, folders or sources; the five audit chains must not have moved
-    (erase_audit_changed); then one `member.erased` event on the operator chain (actor the member,
-    outcome the digest of the principal id under ERASE_DOMAIN). A repeat finds nothing to do and
-    writes no event (`changed: false`). The S3 objects of the deleted files and sources are the
-    caller's (ops/promotion/admission.py erase-member): the report names every key.
+    the member, their former apps, folders, sources or removed works, if a single-use code they
+    redeemed still carries its note, or if a row of theirs in the agent access log is not scrubbed;
+    the five audit chains must not have moved (erase_audit_changed); a result naming more than
+    ERASE_OBJECTS_MAX objects refuses erase_too_many_objects, before the commit, so nothing is
+    deleted; then one `member.erased` event on the operator chain (actor the member, outcome the
+    digest of the principal id under ERASE_DOMAIN). A repeat finds nothing to do and writes no
+    event (`changed: false`). The S3 objects of the deleted files and sources are the caller's
+    (ops/promotion/admission.py erase-member): the report names every key, and that sweep can be
+    resumed from its own receipt.
     """
     org, principal = args.organization, args.principal
     begin(c, org)
@@ -1600,6 +1627,11 @@ def erase_member(c, args):
     require(outcome in ("erased", "unchanged"), outcome)
     require(isinstance(report, dict) and isinstance(report.get("deleted"), dict), "erase_report_refused")
     erase_proofs(c, org, principal, report)
+    keys, revisions = report.get("object_keys"), report.get("source_revisions")
+    require(isinstance(keys, list) and isinstance(revisions, list), "erase_report_refused")
+    # Before the commit: the caller sweeps at most this many, and a committed erasure it then
+    # refused to sweep would leave the bytes behind with no row naming them (recheck MAJOR-2).
+    require(len(keys) + len(revisions) <= ERASE_OBJECTS_MAX, "erase_too_many_objects")
     require(c.execute("SELECT count(*) FROM genui.audit_events WHERE organization_id=%s", (org,)).fetchone()[0] == events
             and c.execute("SELECT writer_role,chain_sequence,head_hash FROM genui.audit_heads WHERE organization_id=%s ORDER BY 1", (org,)).fetchall() == heads,
             "erase_audit_changed")
@@ -1613,14 +1645,19 @@ def erase_member(c, args):
     return {"principal_id": principal, "status": "erased", "changed": bool(changed), "membership_epoch": epoch, "audit_event": event,
             "rows_deleted": sum(int(v) for v in deleted.values()), "deleted": deleted,
             "apps": len(report.get("app_ids") or []), "boxes": len(report.get("box_ids") or []), "sources": len(report.get("source_ids") or []),
-            "sources_kept": report.get("sources_kept"), "boxes_detached": report.get("boxes_detached"), "live_shares": len(report.get("share_ids") or []),
-            "object_keys": report.get("object_keys") or [], "source_revisions": report.get("source_revisions") or [],
+            "sources_kept": report.get("sources_kept"), "works_removed": len(report.get("work_ids") or []),
+            "boxes_detached": report.get("boxes_detached"), "live_shares": len(report.get("share_ids") or []),
+            "object_keys": keys, "source_revisions": revisions,
             "agent_tokens_revoked": report.get("agent_tokens_revoked"), "agent_tokens_kept": report.get("agent_tokens_kept"),
+            "agent_log_scrubbed": report.get("agent_log_scrubbed"), "code_notes_cleared": report.get("code_notes_cleared"),
             "entitlements_revoked": report.get("entitlements_revoked"), "provider_subject": report.get("provider_subject"),
             "kept": ["principals (provider_subject erased:<id>)", "memberships (revoked, no name, role member)", "member_consents", "code_redemptions",
-                     "code_reservations (subject erased)", "entitlements (revoked)", "audit_events", "agent_access_log", "agent_tokens (revoked, label erased)",
+                     "access_codes (a single-use code's note cleared; a multi-use code's note names a group and stays)",
+                     "code_reservations (subject erased)", "entitlements (revoked)", "audit_events",
+                     "agent_access_log (scrubbed: ids, tool, outcome, codes, times and hashes; no label, no title)", "agent_tokens (revoked, label erased)",
                      "entries, publications, works, copies, labels, folder work and shares in resources someone else owns (authored by the nameless principal)",
-                     "sources a saved work created by someone else binds (sources_kept)", "someone else's folder for one of the member's apps, detached (boxes_detached)"],
+                     "sources a surviving saved work created by someone else binds (sources_kept)",
+                     "someone else's folder for one of the member's apps, detached (boxes_detached)"],
             "audit_events_kept": events}
 
 

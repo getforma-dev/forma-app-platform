@@ -54,16 +54,32 @@
 --     app's folder);
 --   * the folders the member owns and every file in them, every file the
 --     member uploaded anywhere, and the sources registered from those files
---     unless a saved work created by someone else binds the source (then the
---     source stays with that work, like an entry; a source bound only by the
---     member's own works goes, and those bindings with it). A folder someone
---     else owns for one of the member's apps is detached (kind `box`, no
---     app), never deleted, and keeps its files;
+--     unless a surviving saved work binds the source: one created by someone
+--     else in an app the erasure does not delete (then the source stays with
+--     that work, like an entry). A work someone else created inside the
+--     member's own app goes with that app and keeps nothing (recheck
+--     MINOR-4). A saved work the member created in someone else's app that
+--     binds a source the erasure deletes goes too, with everything under it:
+--     it is the member's work over the member's data, and without its
+--     binding it would break "every published input is bound exactly once"
+--     (recheck MINOR-5); the member's works there that bind nothing of the
+--     kind stay. A folder someone else owns for one of the member's apps is
+--     detached (kind `box`, no app), never deleted, and keeps its files;
 --   * sessions and pre-access sessions, Slack links, agent attributions,
 --     member cards and labels, artifact kinds, box shares and file grants,
 --     app, work and source permissions, work shares made by or to the
 --     member, live shares the member sponsors with the guests' links and
 --     sign-in flows naming them;
+--   * the operator's note on every single-use code the member redeemed
+--     (access_codes.note, "who it is for": the member's name; /admin and the
+--     operator's `list` show it beside the member) set NULL; a multi-use
+--     code's note names a group and stays (recheck MAJOR-1);
+--   * the member's rows of agent_access_log scrubbed in place: agent_label
+--     (the token label the member typed) becomes `erased`, resource_label
+--     (the title of the app or draft a call touched) NULL, scrubbed_at set.
+--     previous_hash and hash are not touched, so the chain's linkage still
+--     verifies; a scrubbed row no longer recomputes, and the verifier knows
+--     it by scrubbed_at (ADR-008 amendment 2026-12-02, recheck MAJOR-3);
 --   * entitlements revoked; agent tokens revoked with the label replaced by
 --     `erased` (the row stays: agent_access_log, the hash-chained MCP log,
 --     keys it); the membership's display_name NULL and role member, its
@@ -78,16 +94,25 @@
 -- so deleting it would delete other owners' records), the membership row
 -- (revoked, nameless), member_consents, code_redemptions and the reservation
 -- (identifiers and times: the legal record), entitlements (revoked), the
--- audit chains (actor ids, kinds, hashes), agent_access_log (the same, per
--- token), and every entry the member made in an app someone else owns, now
--- attributed to a nameless principal (Victor, Q3). The S3 objects of the
+-- audit chains (actor ids, kinds, hashes), agent_access_log (scrubbed: ids,
+-- tool, outcome, reason and space codes, times and the two hashes; no label
+-- and no title), and every entry the member made in an app someone else
+-- owns, now attributed to a nameless principal (Victor, Q3). The S3 objects of the
 -- deleted files and sources are the caller's (ops/promotion/admission.py
 -- erase-member), as at the purge. Outcomes: erased, unchanged (a repeat finds
 -- nothing to do), and the refusals above; the report names every count and
 -- the ids the caller proves against pg_catalog afterwards.
 --
--- Recorded debt, as 0008, 0023, 0024 and 0025 did: ADR-007 D7.8's closed
--- operator kind list gains the two kinds, and D7.1 names six definers.
+-- agent_access_log gains scrubbed_at (NULL on every row a call wrote), with a
+-- CHECK that a scrubbed row carries neither label; genui_workspace may read
+-- the column and can never write it (no INSERT, no UPDATE), so only the
+-- erasure marks a row.
+--
+-- Recorded in ADR-007 (amendment 2026-12-02: the two kinds join D7.8's closed
+-- operator list, the two genui_owner definers stand beside D7.1's six, and
+-- EXECUTE on them is never granted), ADR-014 (amendment 2026-12-02: the
+-- operator's organization-scoped SELECT and DELETE on the two guest tables)
+-- and ADR-008 (amendment 2026-12-02: the scrubbed agent log).
 -- Executed only by the checksummed, transactional migration runner (D7.12).
 SET LOCAL ROLE genui_owner;
 
@@ -106,23 +131,33 @@ ALTER POLICY operator_chain ON genui.audit_events
   'membership.role_changed','entitlement.extended','member.erased']));
 
 -- (b) The operator's organization-scoped reach into the guests' links and
--- the share sign-in flows, under FORCE: a permissive policy for genui_owner
--- only, beside account_scope. Both tables' keys reach live_work_shares and
--- neither is deferrable (an abandoned flow is never swept; review MAJOR-2).
-CREATE POLICY operator_scope ON genui_identity.linked_apps TO genui_owner
- USING (organization_id = nullif(current_setting('genui.organization_id',true),'')::uuid)
- WITH CHECK (organization_id = nullif(current_setting('genui.organization_id',true),'')::uuid);
-CREATE POLICY operator_scope ON genui_identity.shared_auth_flows TO genui_owner
- USING (owner_organization_id = nullif(current_setting('genui.organization_id',true),'')::uuid)
- WITH CHECK (owner_organization_id = nullif(current_setting('genui.organization_id',true),'')::uuid);
+-- the share sign-in flows, under FORCE: permissive policies for genui_owner
+-- only, beside account_scope, for SELECT and DELETE and nothing else (the
+-- erasure reads and deletes; it never writes a guest's link or flow; recheck
+-- MINOR-6). Both tables' keys reach live_work_shares and neither is
+-- deferrable (an abandoned flow is never swept; review MAJOR-2).
+CREATE POLICY operator_scope_select ON genui_identity.linked_apps FOR SELECT TO genui_owner
+ USING (organization_id = nullif(current_setting('genui.organization_id',true),'')::uuid);
+CREATE POLICY operator_scope_delete ON genui_identity.linked_apps FOR DELETE TO genui_owner
+ USING (organization_id = nullif(current_setting('genui.organization_id',true),'')::uuid);
+CREATE POLICY operator_scope_select ON genui_identity.shared_auth_flows FOR SELECT TO genui_owner
+ USING (owner_organization_id = nullif(current_setting('genui.organization_id',true),'')::uuid);
+CREATE POLICY operator_scope_delete ON genui_identity.shared_auth_flows FOR DELETE TO genui_owner
+ USING (owner_organization_id = nullif(current_setting('genui.organization_id',true),'')::uuid);
 
--- (c) The two operator definers, owned by genui_owner (this block's role).
+-- (c) The agent access log's scrub marker (recheck MAJOR-3): set only by
+-- erase_member, with both labels gone. previous_hash and hash stay as written.
+ALTER TABLE genui.agent_access_log ADD COLUMN scrubbed_at timestamptz,
+ ADD CONSTRAINT agent_access_log_scrubbed CHECK (scrubbed_at IS NULL OR (resource_label IS NULL AND agent_label = 'erased'));
+GRANT SELECT(scrubbed_at) ON genui.agent_access_log TO genui_workspace;
+
+-- (d) The two operator definers, owned by genui_owner (this block's role):
+-- SECURITY DEFINER, EXECUTE never granted (this header).
 CREATE FUNCTION genui_private.extend_entitlement(p_org uuid,p_principal uuid,p_until timestamptz)
  RETURNS TABLE(outcome text,changed boolean,expires_at timestamptz,expires_before timestamptz)
  LANGUAGE plpgsql SECURITY DEFINER STRICT VOLATILE PARALLEL UNSAFE
  SET search_path=pg_catalog,pg_temp AS $$
 #variable_conflict use_column
--- genui_owner's, SECURITY DEFINER, EXECUTE never granted (0026 header).
 DECLARE o_status text; m_status text; v_before timestamptz; v_after timestamptz; v_count bigint;
 BEGIN
  IF nullif(current_setting('genui.organization_id',true),'') IS DISTINCT FROM p_org::text
@@ -150,17 +185,22 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION genui_private.extend_entitlement(uuid,uuid,timestamptz) FROM PUBLIC;
 
+-- erase_member's walk, children before parents: one relation and one predicate
+-- each, constants of the body. Every statement is
+-- `DELETE FROM <relation> t WHERE <organization column>=$1 AND (<predicate>)`
+-- with $1 the organization, $2 the principal, $3 the member's apps, $4 their
+-- folders, $5 the sources that go, $6 the live shares, $7 their agent tokens,
+-- $8 to $10 the issuer, tenant and subject, $11 the member's works that go
+-- from other owners' apps; in a predicate %1$s is "in one of the member's
+-- apps" and %2$s "in one of those apps or one of those works".
 CREATE FUNCTION genui_private.erase_member(p_org uuid,p_principal uuid)
  RETURNS TABLE(outcome text,changed boolean,report jsonb)
  LANGUAGE plpgsql SECURITY DEFINER STRICT VOLATILE PARALLEL UNSAFE
  SET search_path=pg_catalog,pg_temp AS $$
 #variable_conflict use_column
--- genui_owner's, SECURITY DEFINER, EXECUTE never granted (0026 header).
 DECLARE o_status text; m_status text; m_role text; m_name text; v_subject text; v_issuer text; v_tenant text; v_tomb text;
- v_apps uuid[]; v_boxes uuid[]; v_sources uuid[]; v_kept bigint; v_shares uuid[]; v_tokens uuid[]; v_keys text[]; v_revs jsonb;
- n bigint; c bigint[]:='{}'; v_changed boolean; v_tok bigint; v_ent bigint; v_res bigint:=0; v_det bigint; v_scrub boolean:=false; i integer;
- -- Children before parents: the relation and its predicate ($1 org, $2 principal, $3 apps, $4 boxes, $5 sources,
- -- $6 shares, $7 tokens, $8 issuer, $9 tenant, $10 subject), constants of this body.
+ v_apps uuid[]; v_boxes uuid[]; v_sources uuid[]; v_works uuid[]; v_kept bigint; v_shares uuid[]; v_tokens uuid[]; v_keys text[]; v_revs jsonb;
+ n bigint; c bigint[]:='{}'; v_changed boolean; v_tok bigint; v_ent bigint; v_res bigint:=0; v_det bigint; v_note bigint; v_log bigint; v_scrub boolean:=false; i integer;
  names text[]:=ARRAY['genui_identity.shared_auth_flows','genui_identity.linked_apps','live_work_shares','agent_attributions','box_file_grants',
   'box_derivations','box_explanations','box_briefs','box_shares','box_file_sources','box_files','boxes','member_cards','member_labels',
   'work_artifact_kinds','work_data_copies','command_outcomes','command_claims','record_source_dependencies','internal_record_revisions',
@@ -168,25 +208,15 @@ DECLARE o_status text; m_status text; m_role text; m_name text; v_subject text; 
   'saved_work','publication_inputs','publication_record_schemas','publications','definition_inputs','definition_record_schemas',
   'definition_revisions','app_permissions','app_labels','apps','source_permissions','source_revisions','sources','sessions',
   'pre_access_sessions','slack_links'];
- preds text[]:=ARRAY['owner_organization_id=$1 AND share_id=ANY($6)','organization_id=$1 AND share_id=ANY($6)','organization_id=$1 AND share_id=ANY($6)',
-  'organization_id=$1 AND (token_id=ANY($7) OR app_id=ANY($3))',
-  'organization_id=$1 AND (principal_id=$2 OR app_id=ANY($3) OR box_id=ANY($4) OR EXISTS (SELECT 1 FROM genui.box_files f WHERE f.organization_id=$1 AND f.box_id=t.box_id AND f.file_id=t.file_id AND f.uploaded_by=$2))',
-  'organization_id=$1 AND (box_id=ANY($4) OR app_id=ANY($3))','organization_id=$1 AND app_id=ANY($3)','organization_id=$1 AND box_id=ANY($4)',
-  'organization_id=$1 AND (box_id=ANY($4) OR principal_id=$2)',
-  'organization_id=$1 AND (box_id=ANY($4) OR source_id=ANY($5) OR EXISTS (SELECT 1 FROM genui.box_files f WHERE f.organization_id=$1 AND f.box_id=t.box_id AND f.file_id=t.file_id AND f.uploaded_by=$2))',
-  'organization_id=$1 AND (box_id=ANY($4) OR uploaded_by=$2)','organization_id=$1 AND box_id=ANY($4)',
-  'organization_id=$1 AND (principal_id=$2 OR app_id=ANY($3))','organization_id=$1 AND (principal_id=$2 OR app_id=ANY($3))',
-  'organization_id=$1 AND (principal_id=$2 OR app_id=ANY($3))','organization_id=$1 AND app_id=ANY($3)','organization_id=$1 AND app_id=ANY($3)',
-  'organization_id=$1 AND app_id=ANY($3)','organization_id=$1 AND (app_id=ANY($3) OR source_id=ANY($5))','organization_id=$1 AND app_id=ANY($3)',
-  'organization_id=$1 AND app_id=ANY($3)','organization_id=$1 AND (app_id=ANY($3) OR source_id=ANY($5))',
-  'organization_id=$1 AND (app_id=ANY($3) OR source_id=ANY($5))','organization_id=$1 AND app_id=ANY($3)',
-  'organization_id=$1 AND (principal_id=$2 OR app_id=ANY($3))','organization_id=$1 AND (sharer_id=$2 OR grantee_id=$2 OR app_id=ANY($3))',
-  'organization_id=$1 AND (app_id=ANY($3) OR source_id=ANY($5))','organization_id=$1 AND app_id=ANY($3)','organization_id=$1 AND app_id=ANY($3)',
-  'organization_id=$1 AND app_id=ANY($3)','organization_id=$1 AND app_id=ANY($3)','organization_id=$1 AND app_id=ANY($3)',
-  'organization_id=$1 AND app_id=ANY($3)','organization_id=$1 AND app_id=ANY($3)','organization_id=$1 AND (principal_id=$2 OR app_id=ANY($3))',
-  'organization_id=$1 AND app_id=ANY($3)','organization_id=$1 AND app_id=ANY($3)','organization_id=$1 AND (principal_id=$2 OR source_id=ANY($5))',
-  'organization_id=$1 AND source_id=ANY($5)','organization_id=$1 AND source_id=ANY($5)','organization_id=$1 AND principal_id=$2',
-  'organization_id=$1 AND issuer=$8 AND provider_tenant_id=$9 AND provider_subject=$10','organization_id=$1 AND principal_id=$2'];
+ preds text[]:=ARRAY['share_id=ANY($6)','share_id=ANY($6)','share_id=ANY($6)','token_id=ANY($7) OR %2$s',
+  'principal_id=$2 OR %2$s OR box_id=ANY($4) OR EXISTS (SELECT 1 FROM genui.box_files f WHERE f.organization_id=$1 AND f.box_id=t.box_id AND f.file_id=t.file_id AND f.uploaded_by=$2)',
+  'box_id=ANY($4) OR %2$s','%2$s','box_id=ANY($4)','box_id=ANY($4) OR principal_id=$2',
+  'box_id=ANY($4) OR source_id=ANY($5) OR EXISTS (SELECT 1 FROM genui.box_files f WHERE f.organization_id=$1 AND f.box_id=t.box_id AND f.file_id=t.file_id AND f.uploaded_by=$2)',
+  'box_id=ANY($4) OR uploaded_by=$2','box_id=ANY($4)','principal_id=$2 OR %2$s','principal_id=$2 OR %1$s','principal_id=$2 OR %2$s',
+  '%2$s','%2$s','%2$s','%2$s OR source_id=ANY($5)','%2$s','%2$s','%2$s OR source_id=ANY($5)','%2$s OR source_id=ANY($5)','%2$s',
+  'principal_id=$2 OR %2$s','sharer_id=$2 OR grantee_id=$2 OR %2$s','%2$s OR source_id=ANY($5)','%2$s','%1$s','%1$s','%1$s','%1$s','%1$s','%1$s',
+  'principal_id=$2 OR %1$s','%1$s','%1$s','principal_id=$2 OR source_id=ANY($5)','source_id=ANY($5)','source_id=ANY($5)','principal_id=$2',
+  'issuer=$8 AND provider_tenant_id=$9 AND provider_subject=$10','principal_id=$2'];
 BEGIN
  IF nullif(current_setting('genui.organization_id',true),'') IS DISTINCT FROM p_org::text
   OR nullif(current_setting('genui.principal_id',true),'') IS NOT NULL THEN RETURN; END IF;
@@ -207,30 +237,43 @@ BEGIN
  SELECT p.provider_subject,p.issuer,p.provider_tenant_id INTO v_subject,v_issuer,v_tenant FROM genui.principals p
   WHERE p.organization_id=p_org AND p.principal_id=p_principal FOR UPDATE;
  v_tomb:='erased:'||p_principal::text;
- -- What the member owns. A source from the member's files stays when a saved work created by someone else binds it.
  v_apps:=ARRAY(SELECT app_id FROM genui.apps WHERE organization_id=p_org AND owner_principal_id=p_principal ORDER BY 1);
  v_boxes:=ARRAY(SELECT box_id FROM genui.boxes WHERE organization_id=p_org AND owner_principal_id=p_principal ORDER BY 1);
  v_tokens:=ARRAY(SELECT token_id FROM genui.agent_tokens WHERE organization_id=p_org AND principal_id=p_principal ORDER BY 1);
+ -- A source from the member's files stays only when a surviving work binds it: someone else's, outside the member's apps.
  v_sources:=ARRAY(SELECT DISTINCT s.source_id FROM genui.box_file_sources s
   JOIN genui.box_files f ON f.organization_id=s.organization_id AND f.box_id=s.box_id AND f.file_id=s.file_id
   WHERE s.organization_id=p_org AND (f.box_id=ANY(v_boxes) OR f.uploaded_by=p_principal)
   AND NOT EXISTS (SELECT 1 FROM genui.work_bindings b JOIN genui.saved_work w ON w.organization_id=b.organization_id AND w.app_id=b.app_id AND w.work_id=b.work_id
-   WHERE b.organization_id=p_org AND b.source_id=s.source_id AND w.created_by IS DISTINCT FROM p_principal));
+   WHERE b.organization_id=p_org AND b.source_id=s.source_id AND NOT (b.app_id=ANY(v_apps)) AND w.created_by IS DISTINCT FROM p_principal));
  SELECT count(DISTINCT s.source_id) INTO v_kept FROM genui.box_file_sources s
   JOIN genui.box_files f ON f.organization_id=s.organization_id AND f.box_id=s.box_id AND f.file_id=s.file_id
   WHERE s.organization_id=p_org AND (f.box_id=ANY(v_boxes) OR f.uploaded_by=p_principal) AND NOT (s.source_id=ANY(v_sources));
- v_shares:=ARRAY(SELECT share_id FROM genui.live_work_shares WHERE organization_id=p_org AND (sponsor_id=p_principal OR app_id=ANY(v_apps)) ORDER BY 1);
+ -- The member's own works in other owners' apps that bind a source that goes: they go whole, never left unbound.
+ v_works:=ARRAY(SELECT DISTINCT w.work_id FROM genui.saved_work w
+  JOIN genui.work_bindings b ON b.organization_id=w.organization_id AND b.app_id=w.app_id AND b.work_id=w.work_id
+  WHERE w.organization_id=p_org AND w.created_by=p_principal AND NOT (w.app_id=ANY(v_apps)) AND b.source_id=ANY(v_sources) ORDER BY 1);
+ v_shares:=ARRAY(SELECT share_id FROM genui.live_work_shares
+  WHERE organization_id=p_org AND (sponsor_id=p_principal OR app_id=ANY(v_apps) OR work_id=ANY(v_works)) ORDER BY 1);
  v_keys:=ARRAY(SELECT object_key FROM genui.box_files WHERE organization_id=p_org AND (box_id=ANY(v_boxes) OR uploaded_by=p_principal) ORDER BY 1);
  v_revs:=coalesce((SELECT jsonb_agg(jsonb_build_array(source_id::text,revision_id::text) ORDER BY source_id,revision_id)
   FROM genui.source_revisions WHERE organization_id=p_org AND source_id=ANY(v_sources)),'[]'::jsonb);
  -- Someone else's folder for one of the member's apps is detached, never deleted (review MINOR-3).
  UPDATE genui.boxes SET app_id=NULL,kind='box' WHERE organization_id=p_org AND app_id=ANY(v_apps) AND NOT (box_id=ANY(v_boxes)); GET DIAGNOSTICS v_det=ROW_COUNT;
  FOR i IN 1..array_length(names,1) LOOP
-  EXECUTE format('DELETE FROM %s t WHERE %s',CASE WHEN position('.' IN names[i])>0 THEN names[i] ELSE 'genui.'||names[i] END,preds[i])
-   USING p_org,p_principal,v_apps,v_boxes,v_sources,v_shares,v_tokens,v_issuer,v_tenant,v_subject;
+  EXECUTE format('DELETE FROM %s t WHERE %s=$1 AND (%s)',CASE WHEN position('.' IN names[i])>0 THEN names[i] ELSE 'genui.'||names[i] END,
+    CASE WHEN names[i]='genui_identity.shared_auth_flows' THEN 'owner_organization_id' ELSE 'organization_id' END,
+    format(preds[i],'app_id=ANY($3)','app_id=ANY($3) OR work_id=ANY($11)'))
+   USING p_org,p_principal,v_apps,v_boxes,v_sources,v_shares,v_tokens,v_issuer,v_tenant,v_subject,v_works;
   GET DIAGNOSTICS n=ROW_COUNT; c:=c||n;
  END LOOP;
- -- Kept as identifiers: revoked or scrubbed, each only while not yet so (a repeat changes nothing).
+ -- Kept as identifiers: cleared, revoked or scrubbed, each only while not yet so (a repeat changes nothing).
+ -- The name on the member's own single-use code; a multi-use code's note names a group and stays.
+ UPDATE genui.access_codes a SET note=NULL WHERE a.organization_id=p_org AND a.note IS NOT NULL AND a.max_redemptions=1
+  AND EXISTS (SELECT 1 FROM genui.code_redemptions d WHERE d.organization_id=p_org AND d.code_id=a.code_id AND d.principal_id=p_principal); GET DIAGNOSTICS v_note=ROW_COUNT;
+ -- The agent log's labels; previous_hash and hash stay, so the chain still links.
+ UPDATE genui.agent_access_log SET resource_label=NULL,agent_label='erased',scrubbed_at=now()
+  WHERE organization_id=p_org AND principal_id=p_principal AND scrubbed_at IS NULL; GET DIAGNOSTICS v_log=ROW_COUNT;
  UPDATE genui.agent_tokens SET revoked_at=coalesce(revoked_at,now()),label='erased'
   WHERE organization_id=p_org AND principal_id=p_principal AND (revoked_at IS NULL OR label<>'erased'); GET DIAGNOSTICS v_tok=ROW_COUNT;
  UPDATE genui.entitlements SET status='revoked',revoked_at=now()
@@ -240,13 +283,14 @@ BEGIN
    WHERE organization_id=p_org AND kind='pending' AND issuer=v_issuer AND provider_tenant_id=v_tenant AND provider_subject=v_subject; GET DIAGNOSTICS v_res=ROW_COUNT;
   UPDATE genui.principals SET provider_subject=v_tomb WHERE organization_id=p_org AND principal_id=p_principal; v_scrub:=true;
  END IF;
- v_changed:=v_scrub OR m_name IS NOT NULL OR m_role<>'member' OR v_tok>0 OR v_ent>0 OR v_res>0 OR v_det>0 OR EXISTS (SELECT 1 FROM unnest(c) x WHERE x>0);
+ v_changed:=v_scrub OR m_name IS NOT NULL OR m_role<>'member' OR v_tok>0 OR v_ent>0 OR v_res>0 OR v_det>0 OR v_note>0 OR v_log>0 OR EXISTS (SELECT 1 FROM unnest(c) x WHERE x>0);
  IF v_changed THEN
   UPDATE genui.memberships SET display_name=NULL,role='member',membership_epoch=membership_epoch+1 WHERE organization_id=p_org AND principal_id=p_principal;
  END IF;
  report:=jsonb_build_object('deleted',(SELECT jsonb_object_agg(names[i],c[i]) FROM generate_subscripts(names,1) i),
-  'app_ids',to_jsonb(v_apps),'box_ids',to_jsonb(v_boxes),'boxes_detached',v_det,'source_ids',to_jsonb(v_sources),'sources_kept',v_kept,'share_ids',to_jsonb(v_shares),
-  'object_keys',to_jsonb(v_keys),'source_revisions',v_revs,'agent_tokens_revoked',v_tok,'agent_tokens_kept',coalesce(array_length(v_tokens,1),0),
+  'app_ids',to_jsonb(v_apps),'box_ids',to_jsonb(v_boxes),'boxes_detached',v_det,'source_ids',to_jsonb(v_sources),'sources_kept',v_kept,
+  'work_ids',to_jsonb(v_works),'share_ids',to_jsonb(v_shares),'object_keys',to_jsonb(v_keys),'source_revisions',v_revs,
+  'agent_tokens_revoked',v_tok,'agent_tokens_kept',coalesce(array_length(v_tokens,1),0),'agent_log_scrubbed',v_log,'code_notes_cleared',v_note,
   'entitlements_revoked',v_ent,'reservations_scrubbed',v_res,'subject_scrubbed',v_scrub,'provider_subject',CASE WHEN v_scrub THEN v_subject END,
   'display_name_cleared',m_name IS NOT NULL,'role_before',m_role);
  outcome:=CASE WHEN v_changed THEN 'erased' ELSE 'unchanged' END; changed:=v_changed;

@@ -46,6 +46,7 @@ class TrialAWS(FakeAWS):
         self.objects = {}  # (bucket, key) -> [version ids]
         self.deleted = []
         self.forced = 0
+        self.fail_delete_after = None  # delete_object raises once this many versions are gone (an S3 error mid-sweep)
         self.page_size = None
         self.account = guards.ACCOUNT
 
@@ -104,6 +105,11 @@ class TrialAWS(FakeAWS):
             assert intents, 'delete_object before the intent receipt'
             intent = json.loads(self.s3.objects[intents[-1]])
             assert any(f['key'] == a['Key'] and any(v['VersionId'] == a['VersionId'] for v in f['versions']) for f in intent['files']), 'deletion outside the intent'
+            if intents[-1].endswith('/erase-objects-intent.json'):
+                # PR #163 recheck MAJOR-2: the same run's manifest receipt (the full key list) is written before its intent.
+                assert intents[-1].replace('erase-objects-intent', 'erase-objects-manifest') in self.s3.objects, 'erasure sweep before its manifest receipt'
+            if self.fail_delete_after is not None and len(self.deleted) >= self.fail_delete_after:
+                raise RuntimeError('synthetic S3 failure')
             self.deleted.append((a['Bucket'], a['Key'], a['VersionId']))
             self.objects[a['Bucket'], a['Key']].remove(a['VersionId'])
             return {}
@@ -146,8 +152,8 @@ class AdmissionTests(unittest.TestCase):
         self.aws.state = copy.deepcopy(self.state)
         self.expected = digest(self.state)
 
-    def trial(self, expected=None, organization=ORG):
-        return Trial(self.aws, self.store, expected or self.expected, organization, run_id='00000000-0000-4000-8000-00000000aaaa')
+    def trial(self, expected=None, organization=ORG, run_id='00000000-0000-4000-8000-00000000aaaa'):
+        return Trial(self.aws, self.store, expected or self.expected, organization, run_id=run_id)
 
     def issue_results(self, count):
         return [(0, {'code_id': '00000000-0000-4000-8000-0000000000c%d' % n, 'code_digest': None, 'kind': 'member_invite', 'expires_at': '2026-12-12T00:00:00Z',
@@ -510,7 +516,9 @@ class AdmissionTests(unittest.TestCase):
         """APP-230 (migration 0026, review MAJOR-3): the erase-member task decides behind --confirm; only after it
         has committed are the objects its result names swept (every file the member uploaded or kept in their
         folders, the deleted source's normalized objects), with an intent receipt; the result carries the fAuth
-        follow-up for the subject the task printed; a refused task deletes no object at all."""
+        follow-up for the subject the task printed; a refused task deletes no object at all and writes no manifest;
+        a result the front refuses after the task's commit deletes no object either, and the manifest receipt
+        written before that check holds the whole key list for a resume (recheck MAJOR-2)."""
         trial = self.trial()
         box, mine, theirs = '33333333-4444-4555-8666-777777777777', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee2'
         source, revision = 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeee3', 'cccccccc-bbbb-4ccc-8ddd-eeeeeeeeeee4'
@@ -537,7 +545,15 @@ class AdmissionTests(unittest.TestCase):
                                                            (BUCKET, prefix + 'original', 'v3'), (BUCKET, prefix + 'part.parquet', 'v4')]))
         self.assertEqual(self.aws.objects[BUCKET, foreign], ['v9'])
         receipts = self.receipts()
-        self.assertEqual(sorted(k.rsplit('/', 1)[-1] for k in receipts), ['erase-member-1-run.json', 'erase-member-1-stopped.json', 'erase-objects-done.json', 'erase-objects-intent.json'])
+        self.assertEqual(sorted(k.rsplit('/', 1)[-1] for k in receipts), ['erase-member-1-run.json', 'erase-member-1-stopped.json', 'erase-objects-done.json', 'erase-objects-intent.json',
+                                                                          'erase-objects-manifest.json'])
+        # The manifest: the full key and revision lists and the subject, as the task printed them, with the task it came from.
+        manifest_key, manifest = next((k, v) for k, v in receipts.items() if k.endswith('erase-objects-manifest.json'))
+        self.assertEqual((manifest['principal_id'], manifest['organization_id'], manifest['bucket'], manifest['object_keys'], manifest['source_revisions'], manifest['provider_subject'],
+                          manifest['result_read'], manifest['resumed_from'], manifest['audit_event']),
+                         (PRINCIPAL, ORG, BUCKET, [my_key, their_key], [[source, revision]], 'usr_abc', True, None, erased['audit_event']))
+        self.assertTrue(manifest['task_arn'].startswith('arn:aws:ecs:'))
+        self.assertEqual((result['manifest_receipt'], result['resumed_from']), (manifest_key[len('beta/'):], None))
         intent = next(v for k, v in receipts.items() if k.endswith('erase-objects-intent.json'))
         self.assertEqual((intent['principal_id'], intent['versions'], sorted(f['key'] for f in intent['files']), intent['source_prefixes'], intent['audit_event']),
                          (PRINCIPAL, 5, sorted([my_key, their_key, prefix + 'original', prefix + 'part.parquet']), [prefix], erased['audit_event']))
@@ -549,21 +565,118 @@ class AdmissionTests(unittest.TestCase):
         again = trial.erase_member(PRINCIPAL, PRINCIPAL)
         self.assertEqual((again['changed'], again['objects']['versions_deleted'], again['provider_subject']), (False, 0, None))
         self.assertIn('Already erased', again['next'])
+        self.assertIn('--resume-receipt', again['next'])
         self.assertEqual(self.aws.deleted, [])
-        # A refused task deletes nothing (review MAJOR-3); so does a foreign key, a source key as a file, a malformed revision, or more than 100 objects in the result.
+        # A refused task changed nothing in the database (it rolled back) and deletes no object (review MAJOR-3): no manifest, no intent.
+        # The task itself refuses erase_too_many_objects before its commit (app/runtime/test_admission_operator.py).
         for name, task in [('member active', (1, {'refused': 'member_active'})), ('last owner', (1, {'refused': 'last_owner'})),
-                           ('incomplete', (1, {'refused': 'erase_incomplete'})), ('no result', (1, None)),
-                           ('foreign key', (0, dict(erased, object_keys=[foreign]))),
-                           ('source key as file', (0, dict(erased, object_keys=[prefix + 'original']))),
-                           ('malformed revision', (0, dict(erased, source_revisions=[[source, '../x']]))),
-                           ('too many', (0, dict(erased, object_keys=['o/%s/b/%s/f/%s' % (ORG, box, 'aaaaaaaa-bbbb-4ccc-8ddd-%012x' % n) for n in range(101)])))]:
+                           ('incomplete', (1, {'refused': 'erase_incomplete'})), ('too many, refused by the task', (1, {'refused': 'erase_too_many_objects'})),
+                           ('no result', (1, None))]:
             with self.subTest(case=name):
                 self.setUp(); trial = self.trial(); self.aws.objects = {(BUCKET, my_key): ['v1'], (BUCKET, their_key): ['v2']}
                 self.aws.results = [task]
-                with self.assertRaises(Refused): trial.erase_member(PRINCIPAL, PRINCIPAL)
+                with self.assertRaises(Refused) as refused: trial.erase_member(PRINCIPAL, PRINCIPAL)
+                self.assertNotIn('--resume-receipt', str(refused.exception))
                 self.assertEqual(self.aws.deleted, [])
                 self.assertEqual(self.aws.objects[BUCKET, my_key], ['v1'])
-                self.assertFalse(any(k.endswith('erase-objects-intent.json') for k in self.receipts()))
+                self.assertFalse(any(k.endswith(('erase-objects-intent.json', 'erase-objects-manifest.json')) for k in self.receipts()))
+        # After the task committed (exit 0), a result this front refuses: the member's rows are already gone. No object is deleted and no
+        # intent is written; the manifest receipt, written before the check, holds the lists exactly as the task printed them, and the
+        # refusal names it for the resume. (More than 100 objects cannot come from the task, which refuses before its commit; this
+        # front's own bound is the second layer.)
+        too_many = ['o/%s/b/%s/f/%s' % (ORG, box, 'aaaaaaaa-bbbb-4ccc-8ddd-%012x' % n) for n in range(101)]
+        for name, changed in [('foreign key', dict(object_keys=[foreign])), ('source key as file', dict(object_keys=[prefix + 'original'])),
+                              ('malformed revision', dict(source_revisions=[[source, '../x']])), ('too many', dict(object_keys=too_many)),
+                              ('lists missing', dict(object_keys=None))]:
+            with self.subTest(case=name):
+                self.setUp(); trial = self.trial(); self.aws.objects = {(BUCKET, my_key): ['v1'], (BUCKET, their_key): ['v2']}
+                self.aws.results = [(0, dict(erased, **changed))]
+                with self.assertRaises(Refused) as refused: trial.erase_member(PRINCIPAL, PRINCIPAL)
+                self.assertEqual(self.aws.deleted, [])
+                self.assertEqual(self.aws.objects[BUCKET, my_key], ['v1'])
+                receipts = self.receipts()
+                self.assertFalse(any(k.endswith('erase-objects-intent.json') for k in receipts))
+                manifest_key, manifest = next((k, v) for k, v in receipts.items() if k.endswith('erase-objects-manifest.json'))
+                expected = dict(erased, **changed)
+                self.assertEqual((manifest['object_keys'], manifest['source_revisions'], manifest['provider_subject']), (expected['object_keys'], expected['source_revisions'], 'usr_abc'))
+                self.assertIn('--resume-receipt ' + manifest_key[len('beta/'):], str(refused.exception))
+
+    def test_erase_member_resumes_an_unfinished_sweep_from_its_manifest_receipt_without_running_the_task(self):
+        """PR #163 recheck MAJOR-2: the erase-member task's commit is irreversible and a repeat of the task names no key, so an
+        S3 failure in the middle of the sweep must not strand the bytes. The first run leaves the manifest and the intent and
+        says how to resume; a plain repeat sweeps nothing (the trap the resume exists for); --resume-receipt deletes what is
+        left without a RunTask, proves nothing remains and still carries the fAuth follow-up. A resume receipt for another
+        member, another organization, or one that is not a manifest refuses before any deletion."""
+        box, mine, theirs = '33333333-4444-4555-8666-777777777777', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee2'
+        source, revision = 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeee3', 'cccccccc-bbbb-4ccc-8ddd-eeeeeeeeeee4'
+        my_key, their_key = 'o/%s/b/%s/f/%s' % (ORG, box, mine), 'o/%s/b/%s/f/%s' % (ORG, box, theirs)
+        prefix = 'o/%s/s/%s/r/%s/' % (ORG, source, revision)
+        everything = [(BUCKET, my_key, 'v1'), (BUCKET, my_key, 'dm-1'), (BUCKET, their_key, 'v2'), (BUCKET, prefix + 'original', 'v3'), (BUCKET, prefix + 'part.parquet', 'v4')]
+        erased = {'principal_id': PRINCIPAL, 'status': 'erased', 'changed': True, 'audit_event': '00000000-0000-4000-8000-0000000000ee', 'rows_deleted': 12,
+                  'object_keys': [my_key, their_key], 'source_revisions': [[source, revision]], 'provider_subject': 'usr_abc'}
+        second, third = '00000000-0000-4000-8000-00000000bbbb', '00000000-0000-4000-8000-00000000cccc'
+
+        def world():
+            self.setUp()
+            self.aws.objects = {(BUCKET, my_key): ['v1', 'dm-1'], (BUCKET, their_key): ['v2'], (BUCKET, prefix + 'original'): ['v3'], (BUCKET, prefix + 'part.parquet'): ['v4']}
+        def left():
+            return sorted((b, k, v) for (b, k), versions in self.aws.objects.items() for v in versions)
+
+        # 1. S3 fails after two versions: three are left, with no row in the database naming them.
+        world(); self.aws.results = [(0, erased)]; self.aws.fail_delete_after = 2
+        with self.assertRaises(Refused) as stopped: self.trial().erase_member(PRINCIPAL, PRINCIPAL)
+        receipts = self.receipts()
+        self.assertEqual(sorted(k.rsplit('/', 1)[-1] for k in receipts), ['erase-member-1-run.json', 'erase-member-1-stopped.json', 'erase-objects-intent.json', 'erase-objects-manifest.json'])
+        manifest_key = next(k for k in receipts if k.endswith('erase-objects-manifest.json'))[len('beta/'):]
+        self.assertIn('the erasure is committed and its object sweep is not finished', str(stopped.exception))
+        self.assertIn('--resume-receipt ' + manifest_key, str(stopped.exception))
+        self.assertEqual((len(self.aws.deleted), len(left())), (2, 3))
+        # 2. A plain repeat: the task finds nothing to do and names no key, so nothing is swept. The result says how to resume.
+        self.aws.fail_delete_after = None
+        self.aws.results = [(0, dict(erased, changed=False, rows_deleted=0, object_keys=[], source_revisions=[], provider_subject=None, audit_event=None))]
+        again = self.trial(run_id=second).erase_member(PRINCIPAL, PRINCIPAL)
+        self.assertEqual((again['changed'], again['objects']['versions_deleted'], len(left())), (False, 0, 3))
+        self.assertIn('--resume-receipt', again['next'])
+        # 3. Refused resumes delete nothing: another member, a receipt that is not a manifest, a path that climbs, another organization's manifest.
+        other_member = '2b1c3d4e-5f60-4718-9a2b-abcdef012346'
+        self.s3.objects['beta/promotions/admission-%s/erase-objects-manifest.json' % third] = encoded(dict(receipts['beta/' + manifest_key], organization_id=OTHER_ORG))
+        runs = len(self.aws.run_requests)
+        for name, principal, key in [('another member', other_member, manifest_key), ('the intent receipt', PRINCIPAL, manifest_key.replace('manifest', 'intent')),
+                                     ('a climbing path', PRINCIPAL, 'promotions/admission-%s/../erase-objects-manifest.json' % second),
+                                     ('another organization', PRINCIPAL, 'promotions/admission-%s/erase-objects-manifest.json' % third)]:
+            with self.subTest(case=name):
+                with self.assertRaises(Refused): self.trial(run_id='00000000-0000-4000-8000-00000000dddd').erase_member(principal, principal, key)
+                self.assertEqual((len(self.aws.deleted), len(left()), len(self.aws.run_requests)), (2, 3, runs))
+        # 4. The resume: no task, the three remaining versions deleted behind a fresh intent, nothing remains, the subject is carried.
+        resumed = self.trial(run_id='00000000-0000-4000-8000-00000000eeee').erase_member(PRINCIPAL, PRINCIPAL, manifest_key)
+        self.assertEqual(len(self.aws.run_requests), runs)
+        self.assertEqual((sorted(self.aws.deleted), left()), (sorted(everything), []))
+        self.assertEqual((resumed['status'], resumed['resumed_from'], resumed['provider_subject'], resumed['objects']), ('erased', manifest_key, 'usr_abc',
+                                                                                                           {'files': 2, 'source_prefixes': 1, 'versions_deleted': 3}))
+        self.assertIn('DELETE /manage/users/usr_abc', resumed['next'])
+        receipts = {k: v for k, v in self.receipts().items() if '00000000eeee' in k}
+        self.assertEqual(sorted(k.rsplit('/', 1)[-1] for k in receipts), ['erase-objects-done.json', 'erase-objects-intent.json', 'erase-objects-manifest.json'])
+        done = next(v for k, v in receipts.items() if k.endswith('erase-objects-done.json'))
+        self.assertEqual((done['deleted'], done['remaining']), (3, []))
+        self.assertEqual(next(v for k, v in receipts.items() if k.endswith('erase-objects-manifest.json'))['resumed_from'], manifest_key)
+        # A second resume is harmless: nothing is left to delete.
+        once_more = self.trial(run_id='00000000-0000-4000-8000-00000000ffff').erase_member(PRINCIPAL, PRINCIPAL, manifest_key)
+        self.assertEqual((once_more['objects']['versions_deleted'], len(self.aws.deleted)), (0, 5))
+
+        # 5. The task committed (exit 0) but its result line could not be read: the manifest names the task, and the resume reads
+        # the line again from that task's log (no RunTask) and sweeps.
+        world(); self.aws.results = [(0, None)]
+        with self.assertRaises(Refused) as unread: self.trial().erase_member(PRINCIPAL, PRINCIPAL)
+        receipts = self.receipts()
+        manifest_key, manifest = next((k[len('beta/'):], v) for k, v in receipts.items() if k.endswith('erase-objects-manifest.json'))
+        self.assertEqual((manifest['result_read'], manifest['object_keys'], self.aws.deleted), (False, None, []))
+        self.assertIn('--resume-receipt ' + manifest_key, str(unread.exception))
+        arn = manifest['task_arn']
+        with self.assertRaises(Refused): self.trial(run_id=second).erase_member(PRINCIPAL, PRINCIPAL, manifest_key)  # the log still shows no result
+        self.assertEqual(self.aws.deleted, [])
+        self.aws.tasks[arn] = (0, erased, self.aws.tasks[arn][2])
+        resumed = self.trial(run_id=third).erase_member(PRINCIPAL, PRINCIPAL, manifest_key)
+        self.assertEqual((len(self.aws.run_requests), sorted(self.aws.deleted), left(), resumed['provider_subject']), (1, sorted(everything), [], 'usr_abc'))
 
     def test_suspend_runs_its_override(self):
         trial = self.trial()
