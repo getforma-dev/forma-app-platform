@@ -278,7 +278,10 @@ button, input, select, textarea { font: inherit; }
 .page button:hover { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 /* APP-090 (review round 4): a disabled control keeps its text at full strength,
    never faded below 4.5:1, and shows its state with a dashed edge. */
-.page :is(button, input, select, textarea):disabled { opacity: 1; border-style: dashed; }
+.page :is(button, input, select, textarea):disabled { opacity: 1; border-style: dashed; -webkit-text-fill-color: currentColor; }
+/* APP-090 (review round 5): an empty field's placeholder is drawn by the page
+   in the muted color, never the browser's own faded one (sign-in, record). */
+.page input::placeholder, .page textarea::placeholder { color: var(--muted); opacity: 1; }
 .page form + form { margin-top: 12px; }
 .entry { max-width: 28rem; gap: 12px; }
 .entry label { font-size: 13px; }

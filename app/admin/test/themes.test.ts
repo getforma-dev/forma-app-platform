@@ -1239,7 +1239,9 @@ function pageOf(entry: string): { html: Node_; unknown: string[] } {
   assert.ok(root, `${entry} mounts a page`);
   const make = (tag: string, parent: Node_ | null): Node_ => ({ tag, id: '', classes: [], attrs: {}, text: false, parent, children: [], label: tag });
   const html = make('html', null);
-  const holdsJsx = (node: ts.Node): boolean => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node) || (ts.forEachChild(node, holdsJsx) ?? false);
+  // An `h('tag', …)` call is an element too, written without JSX.
+  const isH = (node: ts.Node): node is ts.CallExpression => ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'h';
+  const holdsJsx = (node: ts.Node): boolean => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node) || isH(node) || (ts.forEachChild(node, holdsJsx) ?? false);
   const literal = (node: ts.Expression | undefined) => node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : undefined;
   const add = (tag: string, attrs: [string, string | undefined][], parent: Node_): Node_ => {
     const node = make(tag, parent);
@@ -1282,12 +1284,18 @@ function pageOf(entry: string): { html: Node_; unknown: string[] } {
       if (ts.isJsxElement(node)) for (const child of node.children) walk(child, made, depth);
       return;
     }
-    // `h('input', {…})`, and a component called as a function: `mount(() => Page({…}))`.
+    // `h('input', {…}, …children)`, and a component called as a function: `mount(() => Page({…}))`.
+    // An h() child is text when it is words or a value, an element when it holds one.
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-      const tag = node.expression.text === 'h' ? literal(node.arguments[0]) : undefined;
+      const tag = isH(node) ? literal(node.arguments[0]) : undefined;
+      assert.ok(!isH(node) || tag !== undefined, `${entry}: an h() call whose tag is computed`);
       if (tag !== undefined) {
-        const props = node.arguments[1];
-        add(tag, props && ts.isObjectLiteralExpression(props) ? props.properties.filter(ts.isPropertyAssignment).map((p): [string, string | undefined] => [p.name.getText().replace(/['"]/g, ''), literal(p.initializer)]) : [], parent);
+        const [, props, ...children] = node.arguments;
+        const made = add(tag, props && ts.isObjectLiteralExpression(props) ? props.properties.filter(ts.isPropertyAssignment).map((p): [string, string | undefined] => [p.name.getText().replace(/['"]/g, ''), literal(p.initializer)]) : [], parent);
+        for (const child of children) {
+          if (holdsJsx(child)) walk(child, made, depth);
+          else if (child.kind !== ts.SyntaxKind.NullKeyword && (literal(child) ?? 'x').trim()) made.text = true;
+        }
         return;
       }
       const body = components.get(node.expression.text);
@@ -1305,6 +1313,11 @@ const NATIVE_PAGES: [string, string, string[]][] = [
   ['/error', 'error/app.tsx', ['error']], ['/workspace', 'workspace/app.tsx', []], ['/record', 'record/app.tsx', []],
 ];
 
+const H_WRITTEN: Record<string, string[]> = {
+  '/signin': ['form.entry.signin-entry > input#signin-workspace'],
+  '/record': ['tr > th', 'tr > td', 'tr > td.muted', 'p.field > label', 'label > span.muted', 'p.field > input'],
+};
+
 test('the other native pages draw every text at 4.5:1 for a light and a dark reader', () => {
   const read = (name: string) => readFileSync(new URL(`../src/styles/${name}.css`, import.meta.url), 'utf8');
   const build = readFileSync(new URL('../build.ts', import.meta.url), 'utf8');
@@ -1319,6 +1332,8 @@ test('the other native pages draw every text at 4.5:1 for a light and a dark rea
     const collect = (node: Node_) => { if (node.text) texts.push(node); node.children.forEach(collect); };
     collect(html);
     assert.ok(texts.length >= 3, `${route} was read (${texts.length} texts)`);
+    // Elements written as h() calls, not JSX, are read too (APP-090 review round 5).
+    for (const label of H_WRITTEN[route] ?? []) assert.ok(texts.some((node) => node.label === label), `${route} reads ${label}, written with h()`);
     for (const dark of [false, true]) {
       const memos: Memos = new Map();
       for (const node of texts) {
@@ -1333,4 +1348,15 @@ test('the other native pages draw every text at 4.5:1 for a light and a dark rea
   }
   assert.ok(measured > 600, `the pages were read (${measured} measures)`);
   assert.deepEqual(misses, [], `${misses.length} texts under 4.5:1`);
+});
+
+// APP-090 review round 5: the Ask button has no border, so a dashed border
+// style draws nothing; its busy state shows as a dashed outline in its own
+// text color, which already clears 4.5:1 on the button.
+test('the borderless Ask button shows its busy state with a dashed line', () => {
+  const ask = readFileSync(new URL('../src/styles/ask.css', import.meta.url), 'utf8');
+  assert.match(ask, /\.context-ask-form button\s*\{[^}]*border:\s*0/, 'the Ask button is borderless');
+  const busy = /\.context-ask-form button:disabled\s*\{([^}]*)\}/.exec(ask)?.[1] ?? '';
+  assert.match(busy, /outline:\s*1px dashed currentColor/, 'a busy Ask button draws a dashed outline');
+  assert.match(busy, /outline-offset:\s*-\d+px/, 'inside its edge');
 });

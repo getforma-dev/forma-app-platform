@@ -10,7 +10,7 @@
 .share-primary:hover { background: #3b5849; }
 .share-danger { color: #973e3a; border-color: #ead9d6; }
 /* APP-090 (review round 4): a busy or unavailable control keeps its text at full strength and shows its state with a dashed edge. */
-.share-dialog :is(button, input, select, textarea):disabled,.shared-page button:disabled,.connected-app button:disabled { cursor: wait; opacity: 1; border-style: dashed; }
+.share-dialog :is(button, input, select, textarea):disabled,.shared-page button:disabled,.connected-app button:disabled { cursor: wait; opacity: 1; border-style: dashed; -webkit-text-fill-color: currentColor; }
 .share-dialog :focus-visible,.shared-page :focus-visible,.connected-app :focus-visible { outline: 3px solid #658f70; outline-offset: 3px; }
 .share-app-title { font-size: 18px; margin: 17px 0 8px; overflow-wrap: anywhere; }
 .share-policy { text-transform: uppercase; letter-spacing: .12em; font-size: 10px; font-weight: 700; color: #627968; line-height: 1.8; }
