@@ -1,0 +1,126 @@
+{
+  "scope": "The vendored canvas with the app stylesheets and a 90-card fixture in a headless browser. No server, sign-in, data or network. Synthetic pointer and wheel events; times are handler cost and two drawn frames, medians over the measured runs.",
+  "cards": 90,
+  "viewport": {
+    "width": 1600,
+    "height": 1000
+  },
+  "runs": 5,
+  "channel": "chrome",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "browser_version": "158.0.8127.91",
+  "load_average": [
+    8.94,
+    11.38,
+    12.19
+  ],
+  "metrics": {
+    "canvas_pan_500_events_ms": 1.3,
+    "canvas_pan_settled_ms": 35.2,
+    "canvas_drag_500_events_ms": 7.2,
+    "canvas_drag_settled_ms": 33.2,
+    "canvas_zoom_200_events_ms": 2.9,
+    "canvas_zoom_settled_ms": 33.5,
+    "canvas_wheel_pan_500_events_ms": 1.6,
+    "canvas_wheel_pan_settled_ms": 34
+  },
+  "budgets": [
+    {
+      "metric": "canvas_pan_500_events_ms",
+      "value": 1.3,
+      "maximum": 30,
+      "ok": true
+    },
+    {
+      "metric": "canvas_pan_settled_ms",
+      "value": 35.2,
+      "maximum": 140,
+      "ok": true
+    },
+    {
+      "metric": "canvas_drag_500_events_ms",
+      "value": 7.2,
+      "maximum": 100,
+      "ok": true
+    },
+    {
+      "metric": "canvas_drag_settled_ms",
+      "value": 33.2,
+      "maximum": 180,
+      "ok": true
+    },
+    {
+      "metric": "canvas_zoom_200_events_ms",
+      "value": 2.9,
+      "maximum": 30,
+      "ok": true
+    },
+    {
+      "metric": "canvas_zoom_settled_ms",
+      "value": 33.5,
+      "maximum": 120,
+      "ok": true
+    }
+  ],
+  "checks": {
+    "pan_moved_px": 499,
+    "parked_after_pan": 74,
+    "drag_moved_px": 499,
+    "zoom_ratio": 1.822,
+    "wheel_moved_px": 1000
+  },
+  "samples": [
+    {
+      "canvas_pan_500_events_ms": 1.3,
+      "canvas_pan_settled_ms": 35.4,
+      "canvas_drag_500_events_ms": 7.8,
+      "canvas_drag_settled_ms": 33,
+      "canvas_zoom_200_events_ms": 3.2,
+      "canvas_zoom_settled_ms": 33.2,
+      "canvas_wheel_pan_500_events_ms": 1.7,
+      "canvas_wheel_pan_settled_ms": 50.7
+    },
+    {
+      "canvas_pan_500_events_ms": 1.4,
+      "canvas_pan_settled_ms": 35.2,
+      "canvas_drag_500_events_ms": 7.2,
+      "canvas_drag_settled_ms": 34,
+      "canvas_zoom_200_events_ms": 2.8,
+      "canvas_zoom_settled_ms": 32.5,
+      "canvas_wheel_pan_500_events_ms": 1.6,
+      "canvas_wheel_pan_settled_ms": 32.1
+    },
+    {
+      "canvas_pan_500_events_ms": 1.2,
+      "canvas_pan_settled_ms": 35.6,
+      "canvas_drag_500_events_ms": 6.2,
+      "canvas_drag_settled_ms": 33.2,
+      "canvas_zoom_200_events_ms": 2.9,
+      "canvas_zoom_settled_ms": 33.7,
+      "canvas_wheel_pan_500_events_ms": 1.5,
+      "canvas_wheel_pan_settled_ms": 33.7
+    },
+    {
+      "canvas_pan_500_events_ms": 1.2,
+      "canvas_pan_settled_ms": 32,
+      "canvas_drag_500_events_ms": 6.2,
+      "canvas_drag_settled_ms": 31.4,
+      "canvas_zoom_200_events_ms": 2.8,
+      "canvas_zoom_settled_ms": 34.5,
+      "canvas_wheel_pan_500_events_ms": 1.6,
+      "canvas_wheel_pan_settled_ms": 34
+    },
+    {
+      "canvas_pan_500_events_ms": 1.3,
+      "canvas_pan_settled_ms": 34.7,
+      "canvas_drag_500_events_ms": 8,
+      "canvas_drag_settled_ms": 33.3,
+      "canvas_zoom_200_events_ms": 2.9,
+      "canvas_zoom_settled_ms": 33.5,
+      "canvas_wheel_pan_500_events_ms": 1.6,
+      "canvas_wheel_pan_settled_ms": 49.3
+    }
+  ],
+  "problems": [],
+  "passed": true
+}

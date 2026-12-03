@@ -144,7 +144,31 @@ fn view(id: &str, kind: &str, integers: &[&str]) -> WorkView {
         kind: kind.into(),
         integer_columns: integers.iter().map(|c| (*c).to_owned()).collect(),
         column_types: Default::default(),
+        own_window: false,
     }
+}
+
+/// APP-020 review: the canvas card carries the view's own-window flag (the
+/// island then sends the card no window parameter, `queries.ts`
+/// `parametersFor`), on the server-rendered page and in the group JSON.
+#[test]
+fn a_canvas_card_says_when_its_view_has_its_own_window() {
+    let rate = WorkView {
+        own_window: true,
+        ..view("rate", "summary", &["total_bytes"])
+    };
+    let total = view("total", "summary", &["total_bytes"]);
+    let own = canvas_card(APP, WORK, &rate, card(&rate, Outcome::Idle));
+    let plain = canvas_card(APP, WORK, &total, card(&total, Outcome::Idle));
+    assert!(own.own_window && !plain.own_window);
+    assert_eq!(
+        serde_json::to_value(&own).unwrap()["own_window"],
+        json!(true)
+    );
+    assert_eq!(
+        serde_json::to_value(&plain).unwrap()["own_window"],
+        json!(false)
+    );
 }
 
 #[test]
@@ -840,4 +864,13 @@ fn a_guest_records_card_never_carries_a_members_chosen_name() {
         labels(false),
         ("Member c0000e05".into(), "Member c0000e05".into())
     );
+}
+
+/// APP-171: a release build (no `dev-stand`) never offers the dev-only desktop
+/// icon experiment, even with the dev stand's switch in its environment.
+#[cfg(not(feature = "dev-stand"))]
+#[test]
+fn icon_lab_is_absent_from_release_builds() {
+    std::env::set_var("GENUI_DEV_APP_ICONS", "1");
+    assert_eq!(labs(), "");
 }

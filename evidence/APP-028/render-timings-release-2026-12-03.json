@@ -1,0 +1,35 @@
+{
+  "document_json": {
+    "max_ms": 0.238375,
+    "p50_ms": 0.193792,
+    "p95_ms": 0.219417,
+    "runs": 200
+  },
+  "document_json_bytes": 134380,
+  "kinds": [
+    "summary",
+    "table",
+    "detail",
+    "timeline",
+    "chart",
+    "filter",
+    "form",
+    "note",
+    "status",
+    "records_list",
+    "record_summary",
+    "record_trend",
+    "record_ranking",
+    "record_budget",
+    "countdown"
+  ],
+  "page_html_bytes": 120812,
+  "page_render": {
+    "max_ms": 2.141667,
+    "p50_ms": 1.763958,
+    "p95_ms": 1.923333,
+    "runs": 200
+  },
+  "profile": "release",
+  "ticket": "APP-028"
+}

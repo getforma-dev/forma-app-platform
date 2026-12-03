@@ -117,6 +117,56 @@ pub struct FieldChoice {
     pub selected: bool,
 }
 
+/// The options a field's form control offers, shared by the record page and
+/// the canvas form card so that both show the same control. A field with
+/// `choices` (a reference picker, a multi-select's checkboxes) offers those.
+/// Otherwise a field with `options` (an enum's declared values, or the one
+/// value an unconditional initial rule fixes) offers those values in order,
+/// each its own label (APP-090: the enum is a select with the same input name
+/// and values as the old text box). The select never picks a value the
+/// member did not choose (APP-090 review): a field that may be empty offers
+/// "Not set" (the empty value, which posts as null) first, selected while it
+/// is empty; a held value no longer among the declared values stays offered
+/// and selected, first, so a submit keeps it; only a field that must hold a
+/// value and holds none starts on its first value. Empty means a text box.
+/// Nothing here authorizes: storage judges the submitted value.
+pub fn offered_choices(row: &FieldRow) -> Vec<FieldChoice> {
+    if !row.choices.is_empty() {
+        return row.choices.clone();
+    }
+    if row.options.is_empty() {
+        return Vec::new();
+    }
+    let declared: Vec<&str> = row.options.split(" | ").collect();
+    let mut offered = Vec::with_capacity(declared.len() + 2);
+    if !row.value.is_empty() && !declared.contains(&row.value.as_str()) {
+        offered.push(FieldChoice {
+            value: row.value.clone(),
+            label: row.value.clone(),
+            selected: true,
+        });
+    }
+    if row.nullable {
+        offered.push(FieldChoice {
+            value: String::new(),
+            label: "Not set".to_owned(),
+            selected: row.value.is_empty(),
+        });
+    }
+    let first_by_default = row.value.is_empty() && !row.nullable;
+    offered.extend(
+        declared
+            .iter()
+            .enumerate()
+            .map(|(index, value)| FieldChoice {
+                value: (*value).to_owned(),
+                label: (*value).to_owned(),
+                selected: *value == row.value || (first_by_default && index == 0),
+            }),
+    );
+    offered
+}
+
 /// APP-205: at most this many records in one picker.
 pub const REFERENCE_CHOICES: usize = 200;
 /// APP-205: a picker label's bound, in Unicode scalar values.

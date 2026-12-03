@@ -10,6 +10,7 @@ class N {
   constructor(readonly ownerDocument: D) {}
   get isConnected(): boolean { return !!this.parentElement?.isConnected; }
   remove() { const p = this.parentElement; if (p) p.children = p.children.filter(n => n !== this); this.parentElement = null; }
+  after(n: N) { const p = this.parentElement; if (!p) return; n.remove(); p.children.splice(p.children.indexOf(this) + 1, 0, n); n.parentElement = p; }
   replaceWith(n: N) { const p = this.parentElement; if (!p) return; const i = p.children.indexOf(this); n.remove(); p.children.splice(i, 1, n); n.parentElement = p; this.parentElement = null; }
 }
 class E extends N {
@@ -60,8 +61,9 @@ class D{
 
 const APP='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', WORK='11111111-2222-4333-8444-555555555555';
 let moduleNumber=0;
-async function fixture(options:{defer?:boolean;standalone?:boolean}={}) {
+async function fixture(options:{defer?:boolean;standalone?:boolean;labs?:string}={}) {
  const d=new D(), parked=d.createElement('section');d.root.append(parked);
+ if(options.labs!==undefined){const canvasRoot=d.createElement('main');canvasRoot.setAttribute('id','cv-canvas');canvasRoot.dataset.labs=options.labs;d.root.append(canvasRoot);}
  const make=(id:string,kind:string)=>{const e=d.createElement('article');e.dataset.card=id;e.dataset.kind=kind;e.dataset.component=id;e.className='cv-card';parked.append(e);return e;};
  const face=make('face','app'),summary=make('summary','summary'),form=make('form','form');
  const input=d.createElement('input');input.value='Unsent draft';const key=d.createElement('input');key.type='hidden';key.value='same-command-key';form.append(input,key);
@@ -76,17 +78,17 @@ async function fixture(options:{defer?:boolean;standalone?:boolean}={}) {
  const store=new Map<string,string>();
  Object.assign(globalThis,{HTMLElement:E,document:d,matchMedia:()=>({matches:false}),localStorage:{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v)},__view:{board,ensure:async(_app:string,work:string)=>{loads++;await gate;return groups.get(work)??null;},remember:()=>remembered++,standalone:()=>!!options.standalone,removeWork:()=>0,hooks:null}});
  const stubs:Record<string,string>={
-  './board':`const f=globalThis.__view;export const stackBoard=f.board;export const ensureAppGroup=f.ensure;export const rememberAppPlacement=f.remember;export const isStandaloneWork=f.standalone;export const removeWork=f.removeWork;export const refreshGroupPresentation=async()=>true;export const refreshGroupCapabilities=(...args)=>f.refreshCapabilities?.(...args)??Promise.resolve(true);export const runGroup=()=>{};export const onLayoutSaved=()=>{};export const setUniteHooks=h=>f.hooks=h;`,
+  './board':`const f=globalThis.__view;export const stackBoard=f.board;export const ensureAppGroup=f.ensure;export const rememberAppPlacement=f.remember;export const isStandaloneWork=f.standalone;export const removeWork=f.removeWork;export const refreshGroupPresentation=async()=>true;export const refreshGroupCapabilities=(...args)=>f.refreshCapabilities?.(...args)??Promise.resolve(true);export const runGroup=()=>{f.runs=(f.runs??0)+1;};export const onLayoutSaved=()=>{};export const setUniteHooks=h=>f.hooks=h;`,
   './app-assistant':`export const showAppAssistant=(_host,options)=>{globalThis.__view.assistant=options;};export const disposeAppAssistant=()=>{};`,
   './library':`export const findApps=()=>[];`, './shape':`export const addressOfWork=()=>"whole-app";`, './slash':`export const registerCommands=()=>{};export const registerCompleter=()=>{};`,
-  './stacks':`export const releaseCards=()=>[];`, '../sharing/dialog':`export const dismissSharing=()=>false;export const openSharing=()=>{};`,
+  './stacks':`export const releaseCards=()=>[];`, '../sharing/dialog':`export const dismissSharing=()=>false;export const openSharing=(_d,...args)=>{(globalThis.__view.shared??=[]).push(args);};`,
   './render':`export const originKind=()=>'';export function el(d,t,a={},...children){const n=d.createElement(t);for(const[k,v]of Object.entries(a))n.setAttribute(k,v);n.append(...children.filter(c=>c!==null&&c!==undefined&&c!==false));return n;}`,
   '../canvas-vendor/index':`export function createCanvasItem(o){const item=o.content.ownerDocument.createElement('article');item.dataset.instanceId=o.instanceId;item.className='widget-instance';item.append(o.content);return item;}`,
  };
  const result=await build({entryPoints:[fileURLToPath(new URL('../src/canvas/unite.ts',import.meta.url))],bundle:true,write:false,format:'esm',platform:'node',banner:{js:`// fixture ${++moduleNumber}`},plugins:[{name:'app-view-test-boundaries',setup(b){b.onResolve({filter:/.*/},args=>stubs[args.path]?{path:args.path,namespace:'fixture'}:null);b.onLoad({filter:/.*/,namespace:'fixture'},args=>({contents:stubs[args.path]!,loader:'js'}));}}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0]!.text).toString('base64'));
  api.startUnite(d);
- return{api,d,group,groups,form,input,key,receipt,face,parked,store,release,canvas,setStandalone:(value:boolean)=>{options.standalone=value;},mounts:()=>mounts,removed:()=>removed,loads:()=>loads,remembered:()=>remembered};
+ return{api,d,group,groups,form,input,key,receipt,face,parked,store,release,canvas,setStandalone:(value:boolean)=>{options.standalone=value;},mounts:()=>mounts,removed:()=>removed,loads:()=>loads,remembered:()=>remembered,runs:()=>((globalThis as any).__view.runs??0) as number};
 }
 
 test('Card → Stack → Open retains one outer item and exact component/form/receipt nodes',async()=>{
@@ -213,6 +215,82 @@ test('hidden components leave Stack and Focus sequences but retain the same draf
 });
 
 
+test('Browse view hover-scrub: the strip has one segment per component, a move is a look, leaving puts it back, a click keeps and saves (APP-243)',async()=>{
+ const f=await fixture();await f.api.restoreAppViews();await f.api.setAppView(APP,WORK,'stack');const item=f.api.appViewForWork(WORK).item;
+ const strip=item.querySelector('[data-app-stack-scrub]');assert.ok(strip);assert.equal(strip.hidden,false);assert.equal(strip.getAttribute('aria-hidden'),'true');
+ const marks=()=>strip.children.map((segment:any)=>segment.className);
+ assert.deepEqual(marks(),['is-top','','']);assert.equal(f.api.selectedAppCard(item),f.face);
+ const saved=()=>f.store.get('forma.canvas.united.v1:0123456789abcdef')??'';const before=saved();assert.match(before,/"top":0/);
+ // The strip is 400 wide in this fixture: thirds at 0, 134 and 267.
+ strip.emit('pointermove',strip,{clientX:390,pointerType:'mouse'});
+ assert.equal(f.api.selectedAppCard(item),f.form);assert.deepEqual(marks(),['','','is-top']);assert.equal(f.input.value,'Unsent draft');
+ assert.equal(saved(),before,'a look saves nothing');
+ strip.emit('pointerleave');
+ assert.equal(f.api.selectedAppCard(item),f.face,'leaving puts back the component that was showing');assert.deepEqual(marks(),['is-top','','']);
+ strip.emit('pointermove',strip,{clientX:200,pointerType:'mouse'});strip.emit('click',strip,{clientX:200});strip.emit('pointerleave');
+ assert.equal(f.api.appViewForWork(WORK).top,1);assert.deepEqual(marks(),['','is-top','']);
+ assert.notEqual(saved(),before,'the kept component is saved');assert.match(saved(),/"top":1/);
+ assert.equal(f.api.appViewForWork(WORK).item,item);assert.equal(f.mounts(),1);assert.equal(f.key.value,'same-command-key');
+ // A hidden component leaves the strip; one left has nothing to scrub; Open has no strip showing.
+ f.store.set(`forma.app.hidden.v1:${APP}/${WORK}`,JSON.stringify(['form']));f.d.emit('forma:app-view-preferences',{app:APP,work:WORK});assert.equal(strip.children.length,2);
+ f.store.set(`forma.app.hidden.v1:${APP}/${WORK}`,JSON.stringify(['summary','form']));f.d.emit('forma:app-view-preferences',{app:APP,work:WORK});assert.equal(strip.hidden,true);
+ strip.emit('pointermove',strip,{clientX:390,pointerType:'mouse'});strip.emit('click',strip,{clientX:390});assert.equal(f.api.selectedAppCard(item),f.face);
+ await f.api.setAppView(APP,WORK,'open');strip.emit('pointermove',strip,{clientX:10,pointerType:'mouse'});strip.emit('click',strip,{clientX:10});assert.equal(f.api.appViewForWork(WORK).mode,'open');
+});
+test('Browse view hover-scrub: a look is never saved, a step during it is the kept component, and a hidden component is not restored by position (APP-243 review)',async()=>{
+ const f=await fixture();await f.api.restoreAppViews();await f.api.setAppView(APP,WORK,'stack');const item=f.api.appViewForWork(WORK).item;
+ const strip=item.querySelector('[data-app-stack-scrub]'),summary=f.group.cards[1];const saved=()=>f.store.get('forma.canvas.united.v1:0123456789abcdef')??'';
+ const prefs=(hidden:string[]|null)=>{const key=`forma.app.hidden.v1:${APP}/${WORK}`;if(hidden)f.store.set(key,JSON.stringify(hidden));else f.store.delete(key);f.d.emit('forma:app-view-preferences',{app:APP,work:WORK});};
+ // A look at the third component; meanwhile something else redraws and saves the app's views.
+ strip.emit('pointerenter',strip,{clientX:390,pointerType:'mouse'});
+ assert.equal(f.api.selectedAppCard(item),f.form);assert.equal(f.api.appViewForWork(WORK).top,0,'the kept component did not change');
+ prefs(null);
+ assert.equal(f.api.selectedAppCard(item),f.form,'the look survives the redraw');assert.match(saved(),/"top":0/,'an unrelated save does not store the look');
+ // ← while the pointer rests on the strip: one back from what is showing, kept and saved; leaving does not undo it.
+ assert.equal(f.api.shuffleAppView(item,-1),true);
+ assert.equal(f.api.selectedAppCard(item),summary);assert.match(saved(),/"top":1/);
+ strip.emit('pointerleave');
+ assert.equal(f.api.selectedAppCard(item),summary,'the view shows what was saved');assert.match(saved(),/"top":1/);
+ assert.deepEqual(strip.children.map((segment:any)=>segment.className),['','is-top','']);
+ // The kept component is hidden during a look: what comes back is what a reload shows, not "the second one".
+ strip.emit('pointerenter',strip,{clientX:390,pointerType:'mouse'});assert.equal(f.api.selectedAppCard(item),f.form);
+ prefs(['summary']);
+ assert.equal(strip.children.length,2);assert.equal(f.api.selectedAppCard(item),f.form,'still looking');assert.match(saved(),/"top":0/);
+ strip.emit('pointerleave');
+ assert.equal(f.api.selectedAppCard(item),f.face);assert.equal(f.api.appViewForWork(WORK).top,0);
+ // The looked-at component is hidden: the look ends by itself, and leaving changes nothing.
+ strip.emit('pointerenter',strip,{clientX:390,pointerType:'mouse'});assert.equal(f.api.selectedAppCard(item),f.form);
+ prefs(['summary','form']);assert.equal(f.api.selectedAppCard(item),f.face);strip.emit('pointerleave');assert.equal(f.api.selectedAppCard(item),f.face);
+ // A look does not outlive Browse view.
+ prefs(null);strip.emit('pointerenter',strip,{clientX:390,pointerType:'mouse'});assert.equal(f.api.selectedAppCard(item),f.form);
+ await f.api.setAppView(APP,WORK,'open');await f.api.setAppView(APP,WORK,'stack');
+ assert.equal(f.api.selectedAppCard(item),f.face,'back in Browse view on the kept component');assert.match(saved(),/"top":0/);
+});
+test('Browse view hover-scrub: a look reads nothing while the pointer moves; a component that has not loaded is read when the pointer rests; a click reads at once (APP-243 review)',async()=>{
+ const f=await fixture();await f.api.restoreAppViews();await f.api.setAppView(APP,WORK,'stack');const item=f.api.appViewForWork(WORK).item;
+ const strip=item.querySelector('[data-app-stack-scrub]'),summary=f.group.cards[1];
+ const rest=()=>new Promise(resolve=>setTimeout(resolve,f.api.LOOK_REST_MS+60));
+ summary.classList.add('cv-view');summary.dataset.state='ready';
+ const start=f.runs();
+ // A loaded component: the look shows what it holds, and leaving reads nothing either.
+ strip.emit('pointerenter',strip,{clientX:200,pointerType:'mouse'});assert.equal(f.api.selectedAppCard(item),summary);
+ await rest();strip.emit('pointerleave');await rest();
+ assert.equal(f.runs(),start,'no read for a look at a loaded component');
+ // One that has not loaded: nothing while the pointer passes, one read once it rests.
+ summary.dataset.state='';
+ strip.emit('pointerenter',strip,{clientX:200,pointerType:'mouse'});strip.emit('pointerleave');await rest();
+ assert.equal(f.runs(),start,'the pointer only passed over it');
+ strip.emit('pointerenter',strip,{clientX:200,pointerType:'mouse'});assert.equal(f.runs(),start,'not at once');
+ await rest();assert.equal(f.runs(),start+1,'read once the pointer rested');
+ strip.emit('pointerleave');await rest();assert.equal(f.runs(),start+1);
+ // A step by ‹ › ends a look before its read is due: only the step reads.
+ strip.emit('pointerenter',strip,{clientX:200,pointerType:'mouse'});f.api.shuffleAppView(item,1);await rest();
+ assert.equal(f.runs(),start+2);assert.equal(f.api.selectedAppCard(item),f.form);strip.emit('pointerleave');
+ // A click keeps and reads at once, as ‹ › do.
+ strip.emit('pointerenter',strip,{clientX:200,pointerType:'mouse'});strip.emit('click',strip,{clientX:200});
+ assert.equal(f.runs(),start+3);assert.equal(f.api.appViewForWork(WORK).top,1);
+ strip.emit('pointerleave');await rest();assert.equal(f.runs(),start+3);
+});
 test('Arrange moves whole frames into rows and persists positions without changing modes, Open sizes or drafts',async()=>{
  const f=await fixture();await f.api.restoreAppViews();
  const otherWork='22222222-2222-4333-8444-555555555555';
@@ -338,4 +416,62 @@ test('an upgrade finishing after app removal cannot refresh or restore its canva
  assert.equal(f.remembered(),remembered);assert.equal(f.mounts(),1);assert.equal(f.removed(),1);
  assert.equal(await finished(),false);assert.equal(reads,1,'a late callback does not even start a new capability read');
  assert.deepEqual(JSON.parse(f.store.get('forma.canvas.united.v1:0123456789abcdef')!),[]);
+});
+
+// APP-171 spike: the dev-only desktop icon presentation of Card mode.
+const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+const docEvent=async(f:any,type:string,target:E,extra:Record<string,unknown>={})=>{for(const listener of [...(f.d.listeners.get(type)??[])])listener({target,detail:1,preventDefault(){},stopPropagation(){},...extra});await tick();await tick();};
+
+test('without the dev lab there is no Icon choice and Card mode is unchanged',async()=>{
+ for(const labs of [undefined,'','other']){
+  const f=await fixture(labs===undefined?{}:{labs});await f.api.setAppView(APP,WORK,'face');const item=f.api.appViewForWork(WORK).item,root=item.querySelector('.cv-unite');
+  assert.equal(f.api.iconLab(),false);
+  assert.equal(item.querySelector('[data-app-face-style]'),null);
+  assert.deepEqual(item.querySelector('.cv-app-view-picker').querySelectorAll('button').map((b:E)=>b.textContent),['Card','Browse','Open']);
+  assert.equal(root.dataset.appFace,undefined);assert.ok(item.querySelector('.cv-app-face-summary'));assert.equal(item.querySelector('[data-app-icon]'),null);
+ }
+});
+
+test('the dev lab icon reuses the one whole-app placement, its new-tab page and its controls',async()=>{
+ const f=await fixture({labs:'app-icons'});await f.api.setAppView(APP,WORK,'face',{at:{x:120,y:160}});
+ const item=f.api.appViewForWork(WORK).item,root=item.querySelector('.cv-unite'),stored=()=>JSON.parse(f.store.get('forma.canvas.united.v1:0123456789abcdef')??'[]');
+ await f.api.restoreAppViews();
+ const picker=item.querySelector('.cv-app-view-picker');
+ assert.deepEqual(picker.querySelectorAll('button').map((b:E)=>b.textContent),['Card','Icon','Browse','Open']);
+ const before=f.canvas.getItemState(item);
+ await docEvent(f,'click',picker.querySelector('[data-app-face-style="icon"]'));
+ assert.equal(f.api.appViewForWork(WORK).item,item);assert.equal(f.api.appViewForWork(WORK).mode,'face');assert.equal(root.dataset.appFace,'icon');
+ assert.equal(f.mounts(),1);assert.equal(f.removed(),0);
+ assert.deepEqual({x:f.canvas.getItemState(item).x,y:f.canvas.getItemState(item).y},{x:before.x,y:before.y},'the icon keeps the placement position');
+ assert.equal(picker.querySelector('[data-app-face-style]').getAttribute('aria-pressed'),'true');
+ assert.equal(picker.querySelector('[data-app-view-mode="face"]').getAttribute('aria-pressed'),'false');
+ const open=item.querySelector('[data-app-icon-open]');assert.equal(open.tag,'button');
+ assert.equal(open.querySelector('[data-app-face-title]').textContent,'One app','the accessible name is the app title');
+ assert.equal(f.d.activeElement,open,'choosing Icon moves keyboard focus to the icon');
+ const page=item.querySelector('[data-app-icon-page]');
+ assert.equal(page.getAttribute('href'),`/w/${APP}/${WORK}`);assert.equal(page.getAttribute('target'),'_blank');assert.equal(page.getAttribute('rel'),'noopener');
+ const actions=item.querySelector('[data-app-icon]').querySelector('.cv-app-icon-actions');
+ assert.deepEqual(actions.querySelectorAll('button').map((b:E)=>b.getAttribute('aria-label')),['Focus app','App settings','Share app','Show as Card']);
+ const settings=actions.querySelector('[data-edit-presentation]');assert.equal(settings.getAttribute('data-app'),APP);assert.equal(settings.getAttribute('data-work'),WORK);
+ const view=(globalThis as any).__view;view.shared=[];
+ await docEvent(f,'click',actions.querySelector('[data-unite-share]'));
+ assert.deepEqual(view.shared,[[APP,WORK,'One app']],'Share app on the icon calls the window\'s openSharing for this app and work');
+ assert.equal(f.api.appViewForWork(WORK).mode,'face');assert.equal(root.dataset.appFace,'icon','sharing leaves the icon in place');
+ assert.ok(item.contains(f.form));assert.equal(f.input.value,'Unsent draft');assert.equal(f.key.value,'same-command-key');assert.ok(item.contains(f.receipt));
+ assert.equal(stored()[0].mode,'face');assert.deepEqual(Object.keys(stored()[0]).sort(),['app','height','mode','previous','top','width','work','x','y'],'nothing about the icon is stored');
+ await docEvent(f,'click',open,{pointerType:'mouse'});
+ assert.equal(f.api.appViewForWork(WORK).mode,'face','a mouse click only selects');
+ await docEvent(f,'click',open,{detail:0,pointerType:''});
+ assert.equal(f.api.appViewForWork(WORK).mode,'open','Enter opens the same app');assert.equal(f.api.appViewForWork(WORK).item,item);assert.equal(root.dataset.appFace,undefined);
+ assert.deepEqual({x:f.canvas.getItemState(item).x,y:f.canvas.getItemState(item).y},{x:before.x,y:before.y});
+ await docEvent(f,'click',picker.querySelector('[data-app-face-style="icon"]'));
+ await docEvent(f,'click',item.querySelector('[data-app-icon-open]'),{pointerType:'touch'});
+ assert.equal(f.api.appViewForWork(WORK).mode,'open','a touch tap opens');
+ await docEvent(f,'click',picker.querySelector('[data-app-face-style="icon"]'));
+ await docEvent(f,'dblclick',item.querySelector('[data-app-icon-open]'));
+ assert.equal(f.api.appViewForWork(WORK).mode,'open','a double-click opens');
+ await docEvent(f,'click',picker.querySelector('[data-app-face-style="icon"]'));
+ await docEvent(f,'click',item.querySelector('.cv-app-icon-actions').querySelector('[data-app-view-mode="face"]'));
+ assert.equal(f.api.appViewForWork(WORK).mode,'face');assert.equal(root.dataset.appFace,undefined);assert.ok(item.querySelector('.cv-app-face-summary'),'Show as Card returns to the App Card');
+ assert.equal(f.mounts(),1);assert.equal(f.removed(),0);assert.equal(f.input.value,'Unsent draft');
 });

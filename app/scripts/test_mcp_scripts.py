@@ -69,6 +69,37 @@ class HaikuAgent(unittest.TestCase):
         self.assertFalse(report["committed"])
         self.assertNotIn(TOKEN, out.getvalue())
 
+    def test_a_commit_awaiting_the_members_submit_passes(self):
+        # APP-045 D-045-4: no Submit was pressed, so the commit waits and writes nothing.
+        awaiting = {"result": {"content": [{"type": "text", "text": "The user has not submitted this draft."}],
+                               "structuredContent": {"error": "awaiting_submission"}, "isError": True}}
+        drafted = {"result": {"content": [{"type": "text", "text": "Draft d1"}], "structuredContent": {}, "isError": False}}
+        for commit, passed in ((awaiting, True), ({"result": {"content": [], "structuredContent": {"error": "draft_not_found"}, "isError": True}}, False)):
+            replies = iter([
+                {"result": {"tools": [{"name": "forma_draft_decision", "inputSchema": {"type": "object"}},
+                                      {"name": "forma_commit", "inputSchema": {"type": "object"}}]}},
+                drafted, commit,
+            ])
+            model = iter([
+                {"content": [{"type": "tool_use", "id": "t1", "name": "forma_draft_decision", "input": {}}]},
+                {"content": [{"type": "tool_use", "id": "t2", "name": "forma_commit", "input": {}}]},
+                {"content": [{"type": "text", "text": "Waiting for your Submit."}]},
+            ])
+
+            def fake_post(url, body, headers, timeout=60):
+                return next(model) if url == haiku.MESSAGES else next(replies)
+
+            with self.subTest(passed=passed), tempfile.TemporaryDirectory() as directory:
+                env = Path(directory) / ".env"; env.write_text("ANTHROPIC_API_KEY=sk-ant-synthetic\n")
+                stand = Path(directory) / "stand.json"; stand.write_text(json.dumps({"sarah_token": TOKEN, "origin": "http://127.0.0.1:3000"}))
+                out = io.StringIO()
+                with mock.patch.object(haiku, "post", side_effect=fake_post), mock.patch.dict(os.environ, {"GENUI_ENV_FILE": str(env)}), \
+                        mock.patch("sys.argv", ["mcp_haiku_agent.py", "--stand-file", str(stand)]), contextlib.redirect_stdout(out):
+                    code = haiku.main()
+                report = json.loads(out.getvalue())
+                self.assertEqual((code, report["passed"], report["committed"]), (0 if passed else 1, passed, False))
+                self.assertEqual(report["awaiting_submission"], passed)
+
     def test_scope_demo_passes_only_when_time_off_is_hidden_and_refused(self):
         def run(listed, drafted):
             replies = iter([{"jsonrpc": "2.0", "id": 1, "result": listed}, {"jsonrpc": "2.0", "id": 2, "result": drafted}])
@@ -157,6 +188,17 @@ class OpenAiSmoke(unittest.TestCase):
 
         code, out, _ = self.run_main("--server-url", "https://beta.example.test/v1/mcp", opener=Slow())
         self.assertEqual((code, json.loads(out)["error"]), (1, "TimeoutError"))
+
+    def test_a_commit_awaiting_the_members_submit_passes(self):
+        # APP-045 D-045-4: the hosted mcp tool reports Forma's tool error text.
+        drafted = {"tool": "forma_draft_decision", "error": False, "awaiting_submission": False}
+        waiting = {"type": "mcp_call", "name": "forma_commit", "error": "The user has not submitted this draft. Nothing was written."}
+        self.assertTrue(openai.awaiting(waiting))
+        self.assertFalse(openai.awaiting({"type": "mcp_call", "name": "forma_commit", "error": "Draft not found."}))
+        self.assertTrue(openai.commit_passed([drafted, {"tool": "forma_commit", "error": True, "awaiting_submission": True}]))
+        self.assertTrue(openai.commit_passed([drafted, {"tool": "forma_commit", "error": False, "awaiting_submission": False}]))
+        self.assertFalse(openai.commit_passed([drafted, {"tool": "forma_commit", "error": True, "awaiting_submission": False}]))
+        self.assertFalse(openai.commit_passed([{"tool": "forma_commit", "error": True, "awaiting_submission": True}]))
 
 
 if __name__ == "__main__":

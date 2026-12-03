@@ -2,13 +2,23 @@
 //! the token's member with the member's `TrustedRequest` and calls the same
 //! code the canvas routes call; a token never exceeds the member's rights:
 //!
+//! APP-045 (design D13, R12, SR4): every tool sits inside exactly one of the
+//! five assistant boundaries ([`Boundary`], [`boundary_of`]): compose, set
+//! parameters, query, explain, propose a command. No tool publishes, changes
+//! policy or grants a permission (`forma_share` left the set: sharing is the
+//! member's own act on the canvas). A query hands the agent identifiers, the
+//! receipt id and a count, never rows; a proposed command is written only
+//! after the member submits it from the member's own session
+//! ([`drafts`]), so neither an agent nor an instruction injected into a cell,
+//! header or note it read can write, grant or publish anything.
+//!
 //! - `forma_list_apps`: `Workspace::composer_context` (the library apps the
 //!   member may instantiate, with the record fields a draft may set) and
 //!   `Data::openable_works` (the member's saved and shared work).
 //! - `forma_run_view`: `Data::work_outline` and the JSON query route's
 //!   [`crate::query::routes::run_released`]: authorization, the engine, the
-//!   contract-checked receipt and the release, the receipt id with the rows
-//!   (at most `MAX_ROWS` shown).
+//!   contract-checked receipt and the release; the agent gets the receipt id,
+//!   the row count and the column names, never a row (APP-045).
 //! - `forma_compose_app`: the composer route's
 //!   [`crate::composer::routes::compose_for`] under the same per-member limit
 //!   (seam noted in APP-099: the route-level function, never `plan.rs`);
@@ -18,7 +28,9 @@
 //!   `Data::dry_run_command`), fed by the agent's structured arguments
 //!   instead of the router model's parse; values are typed under the
 //!   published schema (I5). The result is a held draft, not a write.
-//! - `forma_commit`: the held draft through the command route's
+//! - `forma_commit`: the held draft the member submitted (APP-045; an
+//!   unsubmitted one is `awaiting_submission`, nothing written) through the
+//!   command route's
 //!   [`crate::commands::routes::commit`] with its server-minted key
 //!   (I4), then each resolved approver by the standing judged again after
 //!   the commit (APP-206, `Workspace::approver_standing`): the share route's
@@ -26,8 +38,11 @@
 //!   reviewer (who already sees the record) or anyone else;
 //!   `record.committed` updates the teammates' canvases live.
 //! - `forma_list_pending`: the records the member may decide now
-//!   (`Data::list_records` over the member's writable works).
-//! - `forma_share`: the share route's `Workspace::share_work`.
+//!   (`Data::list_records` over the member's writable works), each by id,
+//!   version, an identifier line (app title, typed amounts, version:
+//!   `actions::resolve::agent_label`), status and filer; no field values and
+//!   no record text (APP-045 D-045-3). `forma_draft_decision` names its
+//!   target by the same line.
 //!
 //! Every denial is the same tool error (`not_found`, "Not found."): a foreign
 //! organization's app id, another member's work and a nonexistent id are
@@ -58,14 +73,13 @@ pub const DRAFT_RECORD: &str = "forma_draft_record";
 pub const DRAFT_DECISION: &str = "forma_draft_decision";
 pub const COMMIT: &str = "forma_commit";
 pub const LIST_PENDING: &str = "forma_list_pending";
-pub const SHARE: &str = "forma_share";
 /// APP-108: folders (the member-facing noun of a box).
 pub const LIST_FOLDERS: &str = "forma_list_folders";
 pub const FOLDER_FORMATION: &str = "forma_folder_formation";
 pub const FOLDER_BRIEF: &str = "forma_folder_brief";
-/// The ticket's closed tool set (its text says seven; its list names eight,
-/// the two drafts sharing one bullet), and nothing else.
-pub const NAMES: [&str; 11] = [
+/// The closed tool set (APP-099, APP-108; APP-045 removed `forma_share`),
+/// and nothing else.
+pub const NAMES: [&str; 10] = [
     LIST_APPS,
     RUN_VIEW,
     COMPOSE_APP,
@@ -73,13 +87,55 @@ pub const NAMES: [&str; 11] = [
     DRAFT_DECISION,
     COMMIT,
     LIST_PENDING,
-    SHARE,
     LIST_FOLDERS,
     FOLDER_FORMATION,
     FOLDER_BRIEF,
 ];
-/// Rows of a view shown to the agent.
-pub const MAX_ROWS: usize = 50;
+
+/// APP-045: the five assistant boundaries of design D13 (R12, SR4).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Boundary {
+    /// Propose or adapt a typed definition through admission.
+    Compose,
+    /// Set a view's declared parameters (no tool yet: APP-045 Log).
+    SetParameters,
+    /// Identifiers, a receipt id and a count; never a row.
+    Query,
+    /// Prose over governed results and their receipts.
+    Explain,
+    /// A held command the member submits; the only path to a record write.
+    ProposeCommand,
+}
+impl Boundary {
+    pub const ALL: [Boundary; 5] = [
+        Boundary::Compose,
+        Boundary::SetParameters,
+        Boundary::Query,
+        Boundary::Explain,
+        Boundary::ProposeCommand,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Boundary::Compose => "compose",
+            Boundary::SetParameters => "set_parameters",
+            Boundary::Query => "query",
+            Boundary::Explain => "explain",
+            Boundary::ProposeCommand => "propose_command",
+        }
+    }
+}
+
+/// The boundary a tool sits in; `None` for any name outside [`NAMES`], which
+/// [`call`] refuses before any storage call.
+pub fn boundary_of(name: &str) -> Option<Boundary> {
+    match name {
+        COMPOSE_APP | FOLDER_FORMATION => Some(Boundary::Compose),
+        LIST_APPS | RUN_VIEW | LIST_PENDING | LIST_FOLDERS => Some(Boundary::Query),
+        FOLDER_BRIEF => Some(Boundary::Explain),
+        DRAFT_RECORD | DRAFT_DECISION | COMMIT => Some(Boundary::ProposeCommand),
+        _ => None,
+    }
+}
 /// Pending records listed.
 const MAX_PENDING: usize = 50;
 /// Writable works searched for pending records.
@@ -97,9 +153,21 @@ fn write(title: &str, idempotent: bool) -> Value {
     json!({"title": title, "readOnlyHint": false, "destructiveHint": false, "idempotentHint": idempotent, "openWorldHint": false})
 }
 
-/// `tools/list`: every tool's name, description, closed JSON Schema and
-/// annotations.
+/// `tools/list`: every tool's name, description, closed JSON Schema,
+/// annotations and (APP-045) its boundary in `_meta`.
 pub fn definitions() -> Vec<Value> {
+    let mut all = listed();
+    for definition in &mut all {
+        let boundary = definition["name"]
+            .as_str()
+            .and_then(boundary_of)
+            .map(Boundary::name);
+        definition["_meta"] = json!({"forma/boundary": boundary});
+    }
+    all
+}
+
+fn listed() -> Vec<Value> {
     let uuid = json!({"type": "string", "pattern": UUID_SCHEMA});
     vec![
         json!({
@@ -112,7 +180,7 @@ pub fn definitions() -> Vec<Value> {
         json!({
             "name": RUN_VIEW,
             "title": "Run a view",
-            "description": "Run one view of a saved work through Forma's governed query engine. Returns typed rows (at most 50) and the receipt id that proves where every number came from. Omit `view` for the work's first view.",
+            "description": "Run one view of a saved work through Forma's governed query engine. Returns the receipt id that proves where every number came from, the row count and the column names; the rows stay on the member's canvas (open the link) and never reach the agent. Omit `view` for the work's first view.",
             "inputSchema": {"type": "object", "properties": {
                 "app_id": uuid, "work_id": uuid,
                 "view": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
@@ -132,7 +200,7 @@ pub fn definitions() -> Vec<Value> {
         json!({
             "name": DRAFT_RECORD,
             "title": "Draft a record",
-            "description": "Draft a new record (an expense claim, a time off, purchase, access or discount request, a vendor invoice) in one of the member's record apps. Nothing is written: the values are typed under the app's published schema and checked by storage, and a draft_id is returned. Show the draft to the user and call forma_commit only after they confirm. The status is set by the app's workflow.",
+            "description": "Draft a new record (an expense claim, a time off, purchase, access or discount request, a vendor invoice) in one of the member's record apps. Nothing is written: the values are typed under the app's published schema and checked by storage, and a draft_id is returned. The user then submits or declines it in Forma (Connect an agent, Waiting for you); forma_commit writes it only after the user submitted it. The status is set by the app's workflow.",
             "inputSchema": {"type": "object", "properties": {
                 "app_hint": {"type": "string", "minLength": 1, "maxLength": 120, "description": "The app's id or title, e.g. \"Expense claims\"."},
                 "values": {"type": "object", "description": "Field id to value, e.g. {\"amount\": \"86.00\", \"merchant\": \"Nobu\", \"category\": \"meals\", \"spent_on\": \"2026-10-29\", \"note\": \"client dinner\"}.",
@@ -144,7 +212,7 @@ pub fn definitions() -> Vec<Value> {
         json!({
             "name": DRAFT_DECISION,
             "title": "Draft a decision",
-            "description": "Draft approving or rejecting a pending record the member may decide (see forma_list_pending). Approve takes the next approval step the app's declared rules allow (a purchase over $5,000 is approved by the manager first, then finance; access is granted; an approved invoice is paid). Nothing is written; returns a draft_id for forma_commit after the user confirms.",
+            "description": "Draft approving or rejecting a pending record the member may decide (see forma_list_pending). Approve takes the next approval step the app's declared rules allow (a purchase over $5,000 is approved by the manager first, then finance; access is granted; an approved invoice is paid). Nothing is written; returns a draft_id. The user submits or declines it in Forma (Connect an agent, Waiting for you); forma_commit writes it only after the user submitted it.",
             "inputSchema": {"type": "object", "properties": {
                 "target_hint": {"type": "string", "minLength": 1, "maxLength": 120, "description": "The record: its id, or words from it such as \"Nobu dinner\"."},
                 "decision": {"type": "string", "enum": ["approve", "reject"]},
@@ -155,7 +223,7 @@ pub fn definitions() -> Vec<Value> {
         json!({
             "name": COMMIT,
             "title": "Commit a draft",
-            "description": "Commit a draft the user confirmed, through Forma's audited command path (one transaction, idempotent, on the audit chain), then reach the resolved approver: a reviewer of the app already sees the record, a teammate the user may share with gets the share, anyone else gets a note. Committing the same draft again returns the same record. Drafts expire after 10 minutes.",
+            "description": "Commit a draft the user submitted in Forma (an unsubmitted draft answers awaiting_submission and writes nothing; a declined one is gone), through Forma's audited command path (one transaction, idempotent, on the audit chain), then reach the resolved approver: a reviewer of the app already sees the record, a teammate the user may share with gets the share, anyone else gets a note. Committing the same draft again returns the same record. Drafts expire after 10 minutes.",
             "inputSchema": {"type": "object", "properties": {
                 "draft_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
             }, "required": ["draft_id"], "additionalProperties": false},
@@ -164,20 +232,9 @@ pub fn definitions() -> Vec<Value> {
         json!({
             "name": LIST_PENDING,
             "title": "List pending decisions",
-            "description": "List the records waiting for this member's decision (expense claims, time off, purchase, access and discount requests, vendor invoices), filed by teammates.",
+            "description": "List the records waiting for this member's decision (expense claims, time off, purchase, access and discount requests, vendor invoices), filed by teammates: each by id, version, an identifier line (app title, amounts, version), status and filer, with its canvas link. Record text is not included; the user reads it in Forma.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
             "annotations": read_only("List pending decisions"),
-        }),
-        json!({
-            "name": SHARE,
-            "title": "Share a work",
-            "description": "Share one of the member's saved works with a teammate of the same organization, by name. The teammate gets exactly the subset of the member's own permissions that opening it requires (and record_write only when asked for and held).",
-            "inputSchema": {"type": "object", "properties": {
-                "app_id": uuid, "work_id": uuid,
-                "member_name": {"type": "string", "minLength": 1, "maxLength": 120},
-                "record_write": {"type": "boolean"},
-            }, "required": ["app_id", "work_id", "member_name"], "additionalProperties": false},
-            "annotations": write("Share a work", true),
         }),
         json!({
             "name": LIST_FOLDERS,
@@ -371,6 +428,11 @@ pub async fn call(state: &Mcp, caller: &AgentCaller, name: &str, arguments: &Val
     let Some(stores) = state.auth().stores.clone() else {
         return Output::not_found();
     };
+    // APP-045: a name outside the five boundaries (a publish, policy or
+    // grant tool among them) never reaches storage.
+    if boundary_of(name).is_none() {
+        return Output::not_found();
+    }
     if let Err(refused) = in_scope(caller, name, arguments) {
         return refused;
     }
@@ -382,7 +444,6 @@ pub async fn call(state: &Mcp, caller: &AgentCaller, name: &str, arguments: &Val
         DRAFT_DECISION => draft_decision(state, &stores, caller, arguments).await,
         COMMIT => commit(state, &stores, caller, arguments).await,
         LIST_PENDING => list_pending(state, &stores, caller, arguments).await,
-        SHARE => share(state, &stores, caller, arguments).await,
         LIST_FOLDERS => list_folders(state, caller, arguments).await,
         FOLDER_FORMATION => folder_formation(state, &stores, caller, arguments).await,
         FOLDER_BRIEF => folder_brief(caller, arguments).await,
@@ -412,7 +473,7 @@ fn in_scope(caller: &AgentCaller, name: &str, arguments: &Value) -> Result<(), O
         .and_then(Value::as_str)
         .filter(|id| storage::valid_identifier(id));
     match name {
-        RUN_VIEW | SHARE => match named_app {
+        RUN_VIEW => match named_app {
             Some(app) if !scope::allows_app(&caller.scope, app) => Err(Output::outside(app, None)),
             _ => Ok(()),
         },
@@ -568,7 +629,18 @@ fn engine_output(error: &QueryError) -> Output {
             "narrow_the_query",
             "The query is too large for its budget; narrow the window.",
         ),
-        QueryError::Refused(_) => Output::error("query_refused", "The view could not be run."),
+        // APP-021: the two conditions of the data say what they are.
+        QueryError::Refused(code) => match crate::query::worker::refused_problem(code) {
+            "unknown_value_in_aggregate" => Output::error(
+                "unknown_value_in_aggregate",
+                "The view adds up a value that is empty in the data. No number is shown.",
+            ),
+            "ratio_zero_denominator" => Output::error(
+                "ratio_zero_denominator",
+                "The view would divide by zero. No number is shown.",
+            ),
+            _ => Output::error("query_refused", "The view could not be run."),
+        },
         QueryError::SourceUnavailable => Output::error(
             "source_unavailable",
             "The view's data source is unavailable right now.",
@@ -629,24 +701,20 @@ async fn run_view(
         ViewRefusal::Engine(error) => engine_output(&error),
         ViewRefusal::NoEngine => Output::unavailable(),
     })?;
-    let rows = document["rows"].as_array().cloned().unwrap_or_default();
-    let total = rows.len();
-    let shown: Vec<Value> = rows.into_iter().take(MAX_ROWS).collect();
+    // APP-045 (SR4, N8): the receipt id and the count; no row re-enters the
+    // agent's context.
+    let total = document["rows"].as_array().map_or(0, Vec::len);
     let receipt_id = document["receipt"]["digest"].clone();
     // DS-80: the synthetic-data sentence, demo organization only. Elsewhere
     // (APP-098 DS-84) a work reading the library's sample sources says so.
     let synthetic = demo::is_demo_org(member.organization());
     let summary = format!(
-        "{} ({}): {} row(s){}. Receipt {}.{}",
+        "{} ({}): {} row(s). Receipt {}. The rows are on the canvas: {}.{}",
         chosen.title,
         outline.title,
         total,
-        if total > MAX_ROWS {
-            format!(", first {MAX_ROWS} shown")
-        } else {
-            String::new()
-        },
         receipt_id.as_str().unwrap_or(""),
+        link(state, &app, &work),
         if synthetic {
             " Synthetic data."
         } else if outline.sample_data {
@@ -662,9 +730,9 @@ async fn run_view(
             "app_id": app, "work_id": work, "work_title": outline.title,
             "view_id": chosen.id, "view_title": chosen.title, "sample_data": outline.sample_data,
             "columns": document["columns"], "column_types": document["column_types"],
-            "rows": shown, "rows_shown": total.min(MAX_ROWS), "rows_total": total,
+            "row_count": total, "rows_total": total,
             "truncated_page": document["truncated_page"],
-            "receipt_id": receipt_id, "receipt": document["receipt"],
+            "receipt_id": receipt_id,
             "synthetic": synthetic, "link": link(state, &app, &work),
         }),
     ))
@@ -975,17 +1043,26 @@ async fn hold(
     if draft.placed {
         attribute(stores, caller, &draft.app, &draft.work, None).await;
     }
-    let structured = draft_document(state, &draft);
+    let mut structured = draft_document(state, &draft);
+    // APP-045 D-045-3: of an existing record, the agent reads identifiers,
+    // typed amounts and the values its decision sets, never the record's
+    // other text; the member's Waiting-for-you list keeps the whole record.
+    let shown = agent_values(&draft);
+    if let Some(target) = draft.target.as_ref() {
+        structured["target"]["summary"] = json!(target.label);
+        structured["values"] = json!(shown
+            .iter()
+            .map(|v| json!({"field_id": v.field, "label": v.label, "display": v.display}))
+            .collect::<Vec<_>>());
+    }
     let id = state.drafts.hold(caller, draft.clone()).ok_or_else(|| {
         Output::error(
             "too_many_drafts",
             "Too many open drafts. Commit or let some expire first.",
         )
     })?;
-    let mut structured = structured;
     structured["draft_id"] = json!(id);
-    let values: Vec<String> = draft
-        .values
+    let values: Vec<String> = shown
         .iter()
         .map(|v| format!("{} {}", v.label, v.display))
         .collect();
@@ -997,7 +1074,7 @@ async fn hold(
     let target = draft
         .target
         .as_ref()
-        .map(|t| format!(" Record: {} (v{}).", t.summary, t.version))
+        .map(|t| format!(" Record: {}.", t.label))
         .unwrap_or_default();
     // APP-107: the declared rule behind the status, and the PO match.
     let mut notes: Vec<String> = draft.rule.iter().cloned().collect();
@@ -1015,7 +1092,7 @@ async fn hold(
     Ok(Output::ok(
         "drafted",
         format!(
-            "Draft {id} ({}, not written yet): {}.{target}{approver} Ask the user to confirm, then call forma_commit with this draft_id. It expires in 10 minutes.",
+            "Draft {id} ({}, not written yet): {}.{target}{approver} Ask the user to submit or decline it in Forma (Connect an agent, Waiting for you); after they submit, call forma_commit with this draft_id. It expires in 10 minutes.",
             draft.title,
             values.join(" · ")
         ),
@@ -1023,7 +1100,29 @@ async fn hold(
     ))
 }
 
-fn draft_document(state: &Mcp, draft: &Draft) -> Value {
+/// The draft's values an agent may read (APP-045 D-045-3): all of a new
+/// record's (the agent supplied them), only the fields a decision sets of an
+/// existing record (its other values are the record's text).
+pub(crate) fn agent_values(draft: &Draft) -> Vec<&resolve::DraftValue> {
+    if draft.target.is_none() {
+        return draft.values.iter().collect();
+    }
+    let set: Vec<&str> = draft
+        .request
+        .values
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.get("field_id").and_then(Value::as_str))
+        .collect();
+    draft
+        .values
+        .iter()
+        .filter(|v| set.contains(&v.field.as_str()))
+        .collect()
+}
+
+pub(crate) fn draft_document(state: &Mcp, draft: &Draft) -> Value {
     json!({
         "action": draft.kind.as_str(),
         "app_id": draft.app, "work_id": draft.work, "title": draft.title,
@@ -1037,6 +1136,8 @@ fn draft_document(state: &Mcp, draft: &Draft) -> Value {
         "target": draft.target.as_ref().map(|t| json!({"record_id": t.record_id, "version": t.version, "summary": t.summary})),
         "expires_in_seconds": drafts::DRAFT_TTL.as_secs(),
         "written": false,
+        "submitted": false,
+        "submit_in": "Forma: Connect an agent, Waiting for you",
         "link": link(state, &draft.app, &draft.work),
     })
 }
@@ -1136,6 +1237,14 @@ async fn commit(
         )
     };
     let held = state.drafts.get(caller, id).ok_or_else(refused)?;
+    // APP-045 (D13): the member submits every mutation, from the member's
+    // own session; the agent's say-so is not a submission.
+    if !held.submitted {
+        return Err(Output::error(
+            "awaiting_submission",
+            "The user has not submitted this draft. Nothing was written. Ask them to submit or decline it in Forma (Connect an agent, Waiting for you), then call forma_commit again.",
+        ));
+    }
     let draft = held.draft;
     // APP-115: the held draft's app and, for a decision, the decide action,
     // judged again at the write.
@@ -1339,12 +1448,11 @@ async fn list_pending(
                 pending.push(json!({
                     "app_id": work.app, "work_id": work.work, "app_title": work.title,
                     "record_id": record.record_id, "version": record.version,
-                    "summary": resolve::summarize(record),
+                    // APP-045 D-045-3: identifiers and typed amounts only;
+                    // no record text (a note, a merchant) reaches the agent.
+                    "summary": format!("{} · {}", work.title, resolve::agent_label(record)),
                     "status": status,
                     "filed_by": directory::label(member.organization(), &record.creator),
-                    "values": record.values.as_array().into_iter().flatten().filter_map(|v| Some(json!({
-                        "field_id": v.get("field_id")?, "display": resolve::display(v.get("value")?),
-                    }))).collect::<Vec<_>>(),
                     "link": link(state, &work.app, &work.work),
                 }));
             }
@@ -1381,68 +1489,6 @@ async fn list_pending(
         "ok",
         summary,
         json!({"pending": pending, "synthetic": synthetic}),
-    ))
-}
-
-// --- forma_share ---
-
-async fn share(
-    state: &Mcp,
-    stores: &Stores,
-    caller: &AgentCaller,
-    arguments: &Value,
-) -> ToolResult {
-    let arguments = closed(
-        arguments,
-        &["app_id", "work_id", "member_name", "record_write"],
-    )
-    .ok_or_else(|| {
-        Output::invalid("Allowed arguments: app_id, work_id, member_name, record_write.")
-    })?;
-    let app = id_arg(&arguments, "app_id")?;
-    let work = id_arg(&arguments, "work_id")?;
-    let name = text_arg(&arguments, "member_name", 120)?
-        .ok_or_else(|| Output::invalid("`member_name` is required."))?;
-    let record_write = match arguments.get("record_write") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(_) => return Err(Output::invalid("`record_write` must be a boolean.")),
-    };
-    let member = &caller.request;
-    let members = stores
-        .workspace
-        .members(member)
-        .await
-        .map_err(storage_output)?;
-    // No teammate of that name is the uniform denial too (a member of
-    // another organization is never named).
-    let grantee = resolve::match_approver(&name, &members).ok_or_else(Output::not_found)?;
-    // The canvas route's own path, the composition's adaptation included.
-    // The agent tool keeps its `record_write` flag (its own published
-    // argument list); it maps to the viewer or contributor role, and an
-    // agent's share only adds (`Ensure`): it never lowers what a person holds.
-    let shared = crate::sharing::share_with_lineage(
-        stores,
-        member,
-        &app,
-        &work,
-        &grantee.principal,
-        crate::storage::ShareRole::from_record_write(record_write),
-        crate::storage::ShareMode::Ensure,
-    )
-    .await
-    .map_err(storage_output)?;
-    Ok(Output::ok(
-        "ok",
-        format!(
-            "Shared with {}. It appears on their canvas live.",
-            grantee.label
-        ),
-        json!({
-            "app_id": app, "work_id": work, "shared_with": grantee.label,
-            "granted": shared.granted.iter().map(|g| json!({"scope": g.scope, "resource_id": g.resource, "permission": g.permission})).collect::<Vec<_>>(),
-            "link": link(state, &app, &work),
-        }),
     ))
 }
 
@@ -1684,5 +1730,30 @@ fn folder_refused(
             Output::error("daily_limit", composer::model::daily_limit_text_for(caller))
         }
         _ => Output::unavailable(),
+    }
+}
+
+#[cfg(test)]
+mod engine_output_tests {
+    use super::{engine_output, QueryError};
+
+    /// APP-021: an unknown value under a total and a zero denominator are
+    /// conditions of the data. Each keeps its own code and says what it is;
+    /// every other engine refusal stays the uniform `query_refused`.
+    #[test]
+    fn a_condition_of_the_data_keeps_its_own_code_and_sentence() {
+        let refused = |code: &str| engine_output(&QueryError::Refused(code.into()));
+        let unknown = refused("unknown_value_in_aggregate");
+        assert_eq!(unknown.code, "unknown_value_in_aggregate");
+        assert!(unknown.text.contains("empty in the data"));
+        let zero = refused("ratio_zero_denominator");
+        assert_eq!(zero.code, "ratio_zero_denominator");
+        assert!(zero.text.contains("divide by zero"));
+        for output in [&unknown, &zero] {
+            assert!(output.text.ends_with("No number is shown."));
+        }
+        for code in ["unit_refused", "currency_refused", "operator_not_qualified"] {
+            assert_eq!(refused(code).code, "query_refused", "{code}");
+        }
     }
 }

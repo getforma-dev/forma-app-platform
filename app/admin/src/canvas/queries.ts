@@ -7,6 +7,8 @@
 // `Retry-After` and retries, showing busy meanwhile.
 import { released, renderNoValue, renderReleased } from './render';
 import type { Fetch } from './live';
+import { acceptOrganization, linkFor, mismatch, type Link } from './linked';
+import { gap, nearestFirst, type Seen } from './nearest';
 
 export type Parameters = { window?: { start: string; end: string }; destination?: string };
 
@@ -15,18 +17,27 @@ const MAX_BUSY_RETRIES = 3;
 // APP-198: a `409 stale` answer (the list changed while the view computed,
 // twice over) is "Updating…" and a re-read, not a denial.
 const MAX_STALE_RETRIES = 3;
-let inFlight = 0;
-const waiting: (() => void)[] = [];
+// APP-243: a free slot goes to the waiting card nearest the viewport (`nearest.ts`).
+const slot = nearestFirst(MAX_IN_FLIGHT);
 
-async function slot<T>(run: () => Promise<T>): Promise<T> {
-  if (inFlight >= MAX_IN_FLIGHT) await new Promise<void>((resolve) => waiting.push(resolve));
-  inFlight += 1;
-  try {
-    return await run();
-  } finally {
-    inFlight -= 1;
-    waiting.shift()?.();
+/**
+ * APP-243: how far a card is from what the member sees now (0: on screen).
+ * The canvas viewport when the page has one, otherwise the window. Read when
+ * a slot frees, so it follows the camera; `seen` holds the viewport box for
+ * that one pick, so it is found and measured once however many cards wait.
+ */
+export function cardGap(card: HTMLElement, seen: Seen = new Map()): number {
+  const document_ = card.ownerDocument;
+  let screen = seen.get(document_);
+  if (!screen) {
+    const view = document_.querySelector<HTMLElement>('[data-forma-canvas-viewport]')?.getBoundingClientRect();
+    const window_ = document_.defaultView;
+    screen = view && view.width > 0 && view.height > 0
+      ? { left: view.left, top: view.top, right: view.right, bottom: view.bottom }
+      : { left: 0, top: 0, right: window_?.innerWidth ?? 0, bottom: window_?.innerHeight ?? 0 };
+    seen.set(document_, screen);
   }
+  return gap(screen, card.getBoundingClientRect());
 }
 
 /** `datetime-local` text as the contract's UTC timestamp (`routes::form_timestamp`). */
@@ -43,9 +54,12 @@ export function timestamp(value: string): string | null {
  * computes over the whole bound revision and its receipt records no window);
  * `null` when the form is not acceptable.
  */
-export function parametersOf(form: HTMLFormElement | null): Parameters | null {
+export function parametersOf(form: HTMLFormElement | null, read: (input: HTMLInputElement) => string = (input) => input.value): Parameters | null {
   if (!form) return {};
-  const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? '';
+  const field = (name: string) => {
+    const input = form.elements.namedItem(name) as HTMLInputElement | null;
+    return input ? read(input) : '';
+  };
   const [start, end, destination] = [field('window_start'), field('window_end'), field('destination').trim()];
   const parameters: Parameters = {};
   if (start || end) {
@@ -57,6 +71,25 @@ export function parametersOf(form: HTMLFormElement | null): Parameters | null {
   return parameters;
 }
 
+/**
+* APP-025: the parameters the server rendered the form with (each input's
+ * `value` attribute), which are the ones its server-run views used.
+ */
+export function serverParametersOf(form: HTMLFormElement | null): Parameters | null {
+  return parametersOf(form, (input) => input.defaultValue);
+}
+
+/**
+ * The group's parameters as `card` takes them (`routes::view_parameters`,
+ * APP-020 review): a card whose view declares its own window
+ * (`data-own-window`) runs over that window. The server refuses a window
+ * parameter for it, so none is sent; the destination filter still is.
+ */
+export function parametersFor(card: HTMLElement, parameters: Parameters): Parameters {
+  if (card.dataset.ownWindow !== 'true' || !parameters.window) return parameters;
+  return parameters.destination ? { destination: parameters.destination } : {};
+}
+
 const NO_NUMBER = 'No number is shown.';
 const WINDOW = 'That time range isn’t valid: the start must come before the end.';
 function failure(status: number, code: string): [string, string, string] {
@@ -66,6 +99,13 @@ function failure(status: number, code: string): [string, string, string] {
   }
   if (status === 422 && code === 'narrow_the_query') {
     return ['failed', 'failed', 'Too much data for one card. Narrow the time range.'];
+  }
+  // APP-021: a condition of the data, not a calculation that is unsupported.
+  if (status === 422 && code === 'unknown_value_in_aggregate') {
+    return ['failed', 'failed', `This card adds up a value that is empty in the data. ${NO_NUMBER}`];
+  }
+  if (status === 422 && code === 'ratio_zero_denominator') {
+    return ['failed', 'failed', `This card would divide by zero. ${NO_NUMBER}`];
   }
   if (status === 422 && code === 'query_refused') {
     return ['failed', 'failed', 'This card uses a calculation that isn’t supported yet.'];
@@ -82,14 +122,24 @@ const sleep = (seconds: number) => new Promise((resolve) => setTimeout(resolve, 
 /**
  * Runs one view card; a newer run of the same card supersedes this one (its
  * answer is dropped). `request`: the read; a live hint's run passes one that
- * tries a 503 or a network error once more (APP-195).
+ * tries a 503 or a network error once more (APP-195). `link` (APP-025): the
+ * work's filter epoch and context this run was dispatched for; the run
+ * carries the epoch, its answer is dropped once the work's filter changes,
+ * and a receipt for any other epoch, work, view, organization, destination
+ * or window shows no number.
  */
-export async function runView(card: HTMLElement, parameters: Parameters, request: Fetch = (input, init) => fetch(input, init)): Promise<void> {
+export async function runView(card: HTMLElement, parameters: Parameters, request: Fetch = (input, init) => fetch(input, init), link?: Link): Promise<void> {
   const url = card.dataset.query;
   if (!url || !url.startsWith('/v1/work/')) return;
   const epoch = String(Number(card.dataset.epoch ?? '0') + 1);
   card.dataset.epoch = epoch;
-  const current = () => card.dataset.epoch === epoch;
+  const current = () => card.dataset.epoch === epoch && (link?.current() ?? true);
+  // APP-020 with APP-025: a card with its own window is sent no window, and
+  // its receipt records none, so its link expects none; the work's filter
+  // epoch (which the group's window still moves) and destination still apply.
+  const taken = parametersFor(card, parameters);
+  const expected = link && taken !== parameters ? { ...link, window: null } : link;
+  const sent = link ? { ...taken, filter_epoch: link.epoch } : taken;
   renderNoValue(card, 'loading', 'loading', 'Loading…');
   for (let attempt = 0; ; attempt += 1) {
     let response: Response | null;
@@ -101,9 +151,9 @@ export async function runView(card: HTMLElement, parameters: Parameters, request
           credentials: 'same-origin',
           cache: 'no-store',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ parameters }),
+          body: JSON.stringify({ parameters: sent }),
         })
-        : Promise.resolve(null)));
+        : Promise.resolve(null)), (seen) => cardGap(card, seen));
     } catch {
       if (current()) renderNoValue(card, 'failed', 'failed', 'This card couldn’t load. Check your connection.');
       return;
@@ -124,8 +174,14 @@ export async function runView(card: HTMLElement, parameters: Parameters, request
     if (!current()) return;
     if (response.ok) {
       const result = released(body);
-      if (result) renderReleased(card, result);
-      else renderNoValue(card, 'failed', 'failed', `This result came without its proof. ${NO_NUMBER}`);
+      const why = result && expected ? mismatch(expected, result.receipt) : null;
+      if (!result) renderNoValue(card, 'failed', 'failed', `This result came without its proof. ${NO_NUMBER}`);
+      else if (why === 'organization') renderNoValue(card, 'denied', 'denied', `This app now answers for another organization. Reload the page to see it. ${NO_NUMBER}`);
+      else if (why) renderNoValue(card, 'failed', 'failed', `This answer was for another filter or app, so it isn’t shown. ${NO_NUMBER}`);
+      else {
+        if (link) acceptOrganization(link.work, result.receipt.organization_id);
+        renderReleased(card, result);
+      }
       return;
     }
     const code = typeof body === 'object' && body !== null && typeof (body as { code?: unknown }).code === 'string'
@@ -143,4 +199,13 @@ export async function runView(card: HTMLElement, parameters: Parameters, request
     renderNoValue(card, state, badge, message);
     return;
   }
+}
+
+/**
+ * APP-025: runs every view card of one work (`app`, `work`) at the work's
+ * filter epoch for `parameters`: a changed window or destination starts the
+ * next epoch, and every answer of an earlier one is dropped on arrival.
+ */
+export function runLinked(app: string, work: string, cards: HTMLElement[], parameters: Parameters, request?: Fetch): Promise<void>[] {
+  return cards.map((card) => runView(card, parameters, request, linkFor(app, work, card.dataset.view ?? '', parameters)));
 }

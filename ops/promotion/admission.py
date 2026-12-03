@@ -11,10 +11,11 @@ nothing is retried, replayed or forced.
 issue           mint N codes locally (the task never sees a secret), write the one-shot
                 OperatorInvitationInput secret, run one `admission issue --code-digest
                 --provider-input-from-secret --note` task per code, wait for each, and
-                ALWAYS empty the secret afterwards, even on failure. The codes go only
+                ALWAYS empty the secret afterwards (two puts, ADR-003), even on failure. The codes go only
                 to the new private 0600 --output file. One restart (`restart`) then
                 hands every capability issued so far to the service, up to 128.
-list            codes, status, notes and redemptions of the organization (identifiers only).
+list            codes, status, notes and redemptions of the organization (identifiers only; the
+                notes go to the caller's output and never into a receipt).
 revoke          revoke one code by id; the task drops its capability and provider invitation.
 set-role        one member's organization role (ADR-021: owner, admin, manager, member or
                 viewer); needs migration 0025 in the database. grant-admin and revoke-admin
@@ -136,6 +137,17 @@ def redact_notes(value):
     return value
 
 
+def redact_result_notes(value):
+    """A deep copy of a task's printed result with the value of every `note` key replaced (APP-246, the final
+    recheck of PR #163): the issue result echoes the code's note and every code in a list result carries its
+    note, and a stopped receipt is immutable. The caller's own output still gets the result as printed."""
+    if isinstance(value, dict):
+        return {key: NOTE_REDACTED if key == 'note' and isinstance(item, str) else redact_result_notes(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [redact_result_notes(item) for item in value]
+    return value
+
+
 def modules():
     """The request composer and the operator's own validators, loaded by path (never installed)."""
     spec = importlib.util.spec_from_file_location('genui_window_requests', WINDOW_REQUESTS)
@@ -159,6 +171,10 @@ def stack_ready(stack, organization, state):
     require(state['live']['config'].get('clean_trial_organization_id') == organization, 'organization differs from the canonical clean-trial organization')
     require(parameters == state['live']['parameters'], 'live stack parameters drifted')
     return outputs
+
+
+class StageCheckUnreadable(Exception):
+    """Both empty puts of the invitation input landed, but `describe_secret` raised (APP-246 review)."""
 
 
 class Trial:
@@ -199,7 +215,8 @@ class Trial:
 
     def operator_task(self, override, sets, step):
         """RunTask one documented override, wait for it to stop, and read its one JSON result line. The task gets
-        the command as composed; both receipts carry it with every --note value redacted (redact_notes)."""
+        the command as composed; both receipts carry it with every --note value redacted (redact_notes), and the
+        stopped receipt carries the result with every `note` value redacted (redact_result_notes)."""
         overrides, command = self.compose(override, sets)
         # One logical run, one client token and one pair of receipts: never reused within a session.
         self.task_runs += 1
@@ -217,7 +234,7 @@ class Trial:
         exit_code = containers[0].get('exitCode') if len(containers) == 1 else None
         result = self.task_result(arn)
         self.receipt(step + '-stopped', {'task_arn': arn, 'command': redact_notes(command), 'stop_code': task.get('stopCode'), 'stopped_reason': task.get('stoppedReason'),
-                                         'exit_code': exit_code, 'result': result})
+                                         'exit_code': exit_code, 'result': redact_result_notes(result)})
         return {'task_arn': arn, 'exit_code': exit_code, 'result': result, 'command': command}
 
     def task_result(self, arn):
@@ -254,6 +271,31 @@ class Trial:
         response = self.aws.call('secretsmanager', 'put_secret_value', SecretId=arn, SecretString=text, ClientRequestToken=str(uuid.uuid4()))
         self.receipt(name, {'secret_arn': arn, 'bytes': len(text.encode()), 'sha256': hashlib.sha256(text.encode()).hexdigest(),
                             'version_id': response.get('VersionId')})
+        return response.get('VersionId')
+
+    def clear_input(self, arn):
+        """Empty the one-shot invitation input as ADR-003 says (APP-246): two puts of the empty document, each with
+        its own client request token, because one put only moves the address-bearing version to AWSPREVIOUS; the
+        second moves it out of every staging label. True only when both puts returned two distinct version ids,
+        `describe_secret` shows no version but those two carrying a stage, and the current value is the empty document.
+        A `describe_secret` that raises (an operator identity without `secretsmanager:DescribeSecret` on the input,
+        infra/README.md) raises `StageCheckUnreadable` after both puts landed, so the refusal can say the secret was
+        emptied and only its stages are unconfirmed. An unlabeled version is deprecated, not deleted: Secrets Manager
+        removes deprecated versions only once the secret holds more than 100 versions (and none created in the last
+        24 hours), so the address-bearing version stays readable by its version id (the `invitation-input-written`
+        receipt records it) until then or until the secret is deleted and recreated (APP-084, now APP-174)."""
+        cleared = [self.put_secret(arn, EMPTY_INPUT, 'invitation-input-cleared'),
+                   self.put_secret(arn, EMPTY_INPUT, 'invitation-input-cleared-2')]
+        try:
+            stages = self.aws.call('secretsmanager', 'describe_secret', SecretId=arn).get('VersionIdsToStages')
+        except Exception as error:
+            self.receipt('invitation-input-staged', {'secret_arn': arn, 'staged_versions': None, 'cleared_versions': sorted(v for v in cleared if v),
+                                                     'check_error': type(error).__name__})
+            raise StageCheckUnreadable(type(error).__name__) from error
+        staged = sorted(version for version, labels in (stages or {}).items() if labels)
+        self.receipt('invitation-input-staged', {'secret_arn': arn, 'staged_versions': staged, 'cleared_versions': sorted(v for v in cleared if v)})
+        return (isinstance(stages, dict) and None not in cleared and len(set(cleared)) == 2 and set(staged) <= set(cleared)
+                and json.loads(self.secret(arn)) == {})
 
     def issue(self, recipients, identifiers, count, with_notes, expires_days, output):
         admission = self.admission
@@ -296,8 +338,10 @@ class Trial:
                   'handling': 'Deliver each code privately once, by your own email. Never paste it into a task, log, ticket, chat or evidence.'}
         _write(output, record)  # The codes exist on disk before anything reaches AWS.
         issued = failed = 0
-        self.put_secret(input_arn, text, 'invitation-input-written')
         try:
+            # Inside the try (APP-246 review): a put that lands but whose response or receipt fails still leaves
+            # the addresses as AWSCURRENT, so the finally clears after an ambiguous write too.
+            self.put_secret(input_arn, text, 'invitation-input-written')
             for index, entry in enumerate(record['codes']):
                 sets = [('--organization', self.organization), ('--code-digest', entry['code_digest']), ('--expires-days', str(expires_days))]
                 if with_notes:
@@ -316,13 +360,17 @@ class Trial:
         finally:
             # Always: the input holds the addresses and must not outlive the wave.
             try:
-                self.put_secret(input_arn, EMPTY_INPUT, 'invitation-input-cleared')
-                record['input_cleared'] = json.loads(self.secret(input_arn)) == {}
+                record['input_cleared'] = self.clear_input(input_arn)
+            except StageCheckUnreadable:
+                record['input_cleared'], record['input_stage_check'] = False, 'unreadable'
             except Exception:
                 record['input_cleared'] = False
             record['status'] = 'issued' if failed == 0 and issued == count else 'incomplete'
             record['issued'], record['failed'] = issued, failed
             _write(output, record)
+        require(record.get('input_stage_check') != 'unreadable',
+                'invitation input secret was emptied twice but its staging labels could not be read (the identity needs '
+                'secretsmanager:DescribeSecret on it): run describe-secret as runbook section 4 says before anything else')
         require(record['input_cleared'] is True, 'invitation input secret was not confirmed empty; clear it before anything else')
         require(failed == 0 and issued == count, 'wave incomplete: the private output names each code\'s outcome; issue the rest in a new wave')
         after = self.runtime.capability_map(self.secret(capability_arn))

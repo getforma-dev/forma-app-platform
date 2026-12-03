@@ -276,6 +276,23 @@ async fn refusal_mapping_matches_design_section_nine() {
             422,
             "query_refused",
         ),
+        // APP-021: a definition refusal stays uniform; the two conditions of
+        // the data keep their own code.
+        (
+            engine_refusal(&QueryError::Refused("unit_refused".into())),
+            422,
+            "query_refused",
+        ),
+        (
+            engine_refusal(&QueryError::Refused("unknown_value_in_aggregate".into())),
+            422,
+            "unknown_value_in_aggregate",
+        ),
+        (
+            engine_refusal(&QueryError::Refused("ratio_zero_denominator".into())),
+            422,
+            "ratio_zero_denominator",
+        ),
         (
             engine_refusal(&QueryError::SourceUnavailable),
             503,
@@ -557,6 +574,7 @@ fn view(id: &str, kind: &str) -> WorkView {
         kind: kind.into(),
         integer_columns: Vec::new(),
         column_types: Default::default(),
+        own_window: false,
     }
 }
 /// A result whose integer columns are the byte counts (`total_bytes`,
@@ -598,6 +616,87 @@ fn shows_no_number(card: &CardProps) -> bool {
         && !card.message.bytes().any(|b| b.is_ascii_digit())
 }
 
+/// APP-020 review (MAJOR): the only ratio view there is (Northstar `rate`)
+/// declares its own window, and `Data::run_query` refuses a window parameter
+/// for such a view. The page sent its window to every view, so the card read
+/// "You do not have access to this result". The page now sends that view no
+/// window and keeps the destination filter; its released card says whose
+/// time range it used. `storage::query_qualification` proves the same
+/// through the routes, the database and the real engine.
+#[test]
+fn a_view_with_its_own_window_is_sent_no_page_window() {
+    let page = json!({
+        "window": {"start": "2026-10-22T10:00:00Z", "end": "2026-10-22T10:05:00Z"},
+        "destination": "198.51.100.7",
+        "filter_epoch": 1,
+    });
+    let total = view("total", "summary");
+    let rate = WorkView {
+        own_window: true,
+        ..view("rate", "summary")
+    };
+    // Every other view takes the parameters unchanged.
+    assert_eq!(view_parameters(&total, &page), page);
+    // The window stays home; the destination and the filter epoch travel.
+    let sent = view_parameters(&rate, &page);
+    assert_eq!(
+        sent,
+        json!({"destination": "198.51.100.7", "filter_epoch": 1})
+    );
+    // What is sent is what storage accepts for a view with its own window:
+    // it applies to the stored query, where the page's parameters do not.
+    let stored = json!({"operator_version": 1, "inputs": ["events"], "null_policy": "unknown",
+        "operations": [{"type": "aggregate", "group_by": [], "measures": [
+            {"id": "total_bytes", "operation": "sum", "field": {"input_id": "events", "field_id": "bytes"}}]}],
+        "window": {"start": "2026-10-22T10:00:00Z", "end": "2026-10-22T10:10:00Z", "bounds": "half_open"}});
+    let fields = crate::storage::events_fields();
+    let applied =
+        |parameters: &Value| crate::storage::effective_query(parameters, &stored, &fields);
+    assert_eq!(applied(&page), None, "the page window is refused");
+    let effective = applied(&sent).expect("the view runs over its declared window");
+    assert_eq!(effective["window"], stored["window"]);
+    assert_eq!(
+        effective["operations"][0]["value"],
+        json!({"type": "text", "value": "198.51.100.7"})
+    );
+    assert_eq!(view_parameters(&rate, &json!({})), json!({}));
+    assert_eq!(
+        view_parameters(
+            &rate,
+            &json!({"window": {"start": "2026-10-22T10:00:00Z", "end": "2026-10-22T10:05:00Z"}})
+        ),
+        json!({})
+    );
+
+    // The released card: the number, and one sentence about the time range.
+    let released = WorkerResult {
+        column_types: [
+            (
+                "total_bytes".to_owned(),
+                crate::query::worker::ColumnType::Integer,
+            ),
+            (
+                "bytes_per_minute".to_owned(),
+                crate::query::worker::ColumnType::Rational {
+                    unit: "byte_per_minute".into(),
+                },
+            ),
+        ]
+        .into(),
+        ..result(
+            &["total_bytes", "bytes_per_minute"],
+            vec![vec![json!("1140000"), json!("114000/1")]],
+        )
+    };
+    let receipt = receipt_for(&released);
+    let shown = card(&rate, Outcome::Released(&released, &receipt));
+    assert_eq!((shown.state.as_str(), shown.ready), ("ready", true));
+    assert_eq!(shown.summary[1].value, "114,000");
+    assert_eq!(shown.message, crate::query::page::OWN_WINDOW_NOTE);
+    let plain = card(&total, Outcome::Released(&released, &receipt));
+    assert!(plain.ready && plain.message.is_empty());
+}
+
 #[test]
 fn view_states_loading_empty_failed_denied_never_zero() {
     let total = view("total", "summary");
@@ -633,6 +732,8 @@ fn view_states_loading_empty_failed_denied_never_zero() {
         Reason::Engine,
         Reason::SourceUnavailable,
         Reason::NotQualified,
+        Reason::UnknownValue,
+        Reason::ZeroDenominator,
         Reason::NarrowTheQuery,
         Reason::Store,
     ] {
@@ -640,6 +741,31 @@ fn view_states_loading_empty_failed_denied_never_zero() {
         assert_eq!(failed.state, "failed");
         assert!(failed.failed && shows_no_number(&failed) && !failed.has_receipt);
         assert!(failed.message.contains("No number is shown"), "{reason:?}");
+    }
+    // APP-021: a condition of the data has its own sentence; it is never
+    // called an operation that is not qualified. Every other engine code is.
+    assert_eq!(
+        Reason::refused("unknown_value_in_aggregate"),
+        Reason::UnknownValue
+    );
+    assert_eq!(
+        Reason::refused("ratio_zero_denominator"),
+        Reason::ZeroDenominator
+    );
+    for code in [
+        "unit_refused",
+        "currency_refused",
+        "ratio_refused",
+        "operator_not_qualified",
+    ] {
+        assert_eq!(Reason::refused(code), Reason::NotQualified, "{code}");
+    }
+    let unknown = card(&total, Outcome::Failed(Reason::UnknownValue));
+    assert!(unknown.message.contains("is empty in the data"));
+    let zero = card(&total, Outcome::Failed(Reason::ZeroDenominator));
+    assert!(zero.message.contains("divide by zero"));
+    for card in [&unknown, &zero] {
+        assert!(!card.message.contains("not qualified"));
     }
     // An aggregate over no matching input answers one unknown cell: empty,
     // with its receipt, and never a zero.

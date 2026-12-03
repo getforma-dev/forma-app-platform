@@ -7,12 +7,78 @@
 // a placeholder only, never a live token. Nothing here grants anything: a
 // token acts as this member, with this member's permissions, receipts and
 // audit, and the server re-judges every call.
+//
+// APP-045: "Waiting for you" lists the drafts an agent proposed
+// (`GET /v1/agent-drafts`). Nothing an agent drafts is written until the
+// member presses Submit here (`POST /v1/agent-drafts/{id}/submit`); Decline
+// drops it (`.../decline`). The agent's commit writes only a submitted draft.
 import { registerCommands } from './command-registry';
 import { when as displayWhen } from './display';
 import { activityButton, scopeFields } from './governance';
 import { el, isUuid } from './render';
 
 export const TOKENS_URL = '/v1/agent-tokens';
+export const DRAFTS_URL = '/v1/agent-drafts';
+const DRAFT_ID = /^[0-9a-f]{32}$/;
+
+export type WaitingDraft = {
+  draft_id: string;
+  agent: string;
+  title: string;
+  action: string;
+  values: { label: string; display: string }[];
+  target: { summary: string } | null;
+  /** `standing` is the server's APP-206 word: reviewer, shareable or unreachable. */
+  approvers: { label: string; standing: string }[];
+};
+
+/** The server's waiting drafts, keeping only well-formed entries. */
+export function waitingDrafts(body: unknown): WaitingDraft[] {
+  const drafts = (body as { drafts?: unknown } | null)?.drafts;
+  if (!Array.isArray(drafts)) return [];
+  return drafts.flatMap((raw): WaitingDraft[] => {
+    const d = raw as Record<string, unknown>;
+    if (typeof d.draft_id !== 'string' || !DRAFT_ID.test(d.draft_id) || typeof d.title !== 'string') return [];
+    const values = Array.isArray(d.values)
+      ? (d.values as Record<string, unknown>[]).filter((v) => typeof v.label === 'string' && typeof v.display === 'string')
+        .map((v) => ({ label: String(v.label), display: String(v.display) }))
+      : [];
+    const target = d.target && typeof (d.target as Record<string, unknown>).summary === 'string'
+      ? { summary: String((d.target as Record<string, unknown>).summary) } : null;
+    const approvers = Array.isArray(d.approvers)
+      ? (d.approvers as Record<string, unknown>[]).filter((a) => typeof a.label === 'string')
+        .map((a) => ({ label: String(a.label), standing: typeof a.standing === 'string' ? a.standing : '' }))
+      : [];
+    return [{ draft_id: d.draft_id, agent: typeof d.agent === 'string' ? d.agent : 'An agent', title: d.title, action: typeof d.action === 'string' ? d.action : '', values, target, approvers }];
+  });
+}
+
+/** What submitting means for one approver (APP-045 D-045-2): a `shareable`
+ * approver is given access to this work when the member submits. */
+const STANDING_NOTE: Record<string, string> = {
+  shareable: 'gets access to this work',
+  reviewer: 'already reviews this app',
+  unreachable: 'not a reviewer of this app',
+};
+
+/** One line saying what the draft would do: `Expense claims: Amount $86.00 · Merchant Nobu`. */
+export function draftLine(draft: WaitingDraft): string {
+  const parts = draft.values.map((v) => `${v.label} ${v.display}`);
+  const what = draft.target ? `${draft.action === 'decide' ? 'Decide' : 'Change'} ${draft.target.summary}` : '';
+  const named = draft.approvers.map((a) => (STANDING_NOTE[a.standing] ? `${a.label} (${STANDING_NOTE[a.standing]})` : a.label));
+  const approver = named.length ? `Approver: ${named.join(', ')}` : '';
+  return [`${draft.title}:`, [what, ...parts].filter(Boolean).join(' · '), approver].filter(Boolean).join(' ');
+}
+
+async function listDrafts(): Promise<WaitingDraft[] | null> {
+  try {
+    const response = await fetch(DRAFTS_URL, { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) return null;
+    return waitingDrafts(await response.json());
+  } catch {
+    return null;
+  }
+}
 const PLACEHOLDER = '<YOUR_FORMA_TOKEN>';
 
 type TokenJson = { token_id: string; label: string; created_at: string; last_used_at: string | null; expires_at?: string | null };
@@ -100,6 +166,7 @@ function buildPanel(document_: Document): HTMLDialogElement {
   const status = el(document_, 'p', { class: 'cv-agent-status', role: 'status' });
   const minted = el(document_, 'div', { class: 'cv-agent-minted', hidden: '' });
   const list = el(document_, 'ul', { class: 'cv-agent-list', 'aria-label': 'Connected agents' });
+  const waiting = el(document_, 'ul', { class: 'cv-agent-list cv-agent-waiting', 'aria-label': 'Waiting for you' });
   const snippets = el(document_, 'div', { class: 'cv-agent-snippets' });
   const input = el(document_, 'input', { type: 'text', name: 'label', maxlength: '40', value: 'Claude', 'aria-label': 'Agent name', required: '' });
   const create = el(document_, 'button', { type: 'submit', class: 'cv-agent-create' }, 'Create token');
@@ -110,12 +177,49 @@ function buildPanel(document_: Document): HTMLDialogElement {
   const dialog = el(document_, 'dialog', { class: 'cv-agent-panel', 'aria-labelledby': 'cv-agent-title' },
     el(document_, 'header', { class: 'cv-agent-head' }, el(document_, 'h2', { id: 'cv-agent-title' }, 'Connect an agent'), activityButton(document_), close),
     el(document_, 'p', { class: 'cv-agent-copy-text' },
-      'Any MCP client — Claude, OpenAI, Cursor or your own agent — acts through Forma as you: your permissions, receipts on every number, every write an audited command that asks you to confirm.'),
+      'Any MCP client — Claude, OpenAI, Cursor or your own agent — acts through Forma as you: your permissions, receipts on every number, every write waits until you submit it here.'),
+    el(document_, 'h3', {}, 'Waiting for you'), waiting,
     form, status, minted,
     el(document_, 'h3', {}, 'Set it up'), snippets,
     el(document_, 'h3', {}, 'Connected agents'), list);
 
+  const renderWaiting = async (): Promise<void> => {
+    const drafts = await listDrafts();
+    if (!drafts) {
+      waiting.replaceChildren(el(document_, 'li', { class: 'cv-agent-empty' }, 'Drafts from your agents could not be read right now.'));
+      return;
+    }
+    if (!drafts.length) {
+      waiting.replaceChildren(el(document_, 'li', { class: 'cv-agent-empty' }, 'Nothing from your agents is waiting. Anything they draft appears here, and nothing is saved until you submit it.'));
+      return;
+    }
+    waiting.replaceChildren(...drafts.map((draft) => {
+      const submit = el(document_, 'button', { type: 'button', class: 'cv-agent-submit' }, 'Submit');
+      const decline = el(document_, 'button', { type: 'button', class: 'cv-agent-revoke' }, 'Decline');
+      const act = (verb: 'submit' | 'decline') => void (async () => {
+        submit.disabled = true;
+        decline.disabled = true;
+        let ok = false;
+        try {
+          const response = await fetch(`${DRAFTS_URL}/${draft.draft_id}/${verb}`, { method: 'POST', credentials: 'same-origin', cache: 'no-store' });
+          ok = verb === 'submit' ? response.status === 200 : response.status === 204;
+        } catch { /* reported below */ }
+        status.textContent = !ok
+          ? 'That draft could not be changed. It may have expired; ask your agent to draft it again.'
+          : verb === 'submit' ? `Submitted. ${draft.agent} can now save it.` : `Declined. ${draft.agent} cannot save it.`;
+        await renderWaiting();
+      })();
+      submit.addEventListener('click', () => act('submit'));
+      decline.addEventListener('click', () => act('decline'));
+      return el(document_, 'li', { class: 'cv-agent-item' },
+        el(document_, 'span', { class: 'cv-agent-name' }, draft.agent),
+        el(document_, 'span', { class: 'cv-agent-meta' }, draftLine(draft)),
+        submit, decline);
+    }));
+  };
+
   const render = async (): Promise<void> => {
+    void renderWaiting();
     const listed = await listTokens();
     if (!listed) {
       list.replaceChildren(el(document_, 'li', { class: 'cv-agent-empty' }, 'The connected agents could not be read right now.'));

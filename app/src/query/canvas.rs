@@ -128,6 +128,10 @@ pub struct CanvasProps {
     pub display_name: String,
     /// The synchronizer token of `POST /me/name` (`csrf::Form::DisplayName`).
     pub csrf_display_name: String,
+    /// APP-171 spike: the canvas's `data-labs` text, "app-icons" only in the
+    /// local dev stand with `GENUI_DEV_APP_ICONS=1` ([`labs`]). Empty in every
+    /// release build, so members never see the experiment.
+    pub labs: String,
 }
 
 /// APP-104: one category of the library pane ("Finance", "My apps").
@@ -354,6 +358,20 @@ pub fn demo_organizations() -> std::collections::BTreeSet<String> {
     crate::composer::demo_organizations(
         &std::env::var(crate::composer::DEMO_ORGANIZATIONS_ENV).unwrap_or_default(),
     )
+}
+/// APP-171 spike: the dev-only canvas experiments. The desktop icon
+/// presentation of an App Card is offered only by the local dev binary
+/// (feature `dev-stand`, which the Dockerfile never enables) and only when its
+/// environment sets `GENUI_DEV_APP_ICONS=1`. A release build returns "".
+pub fn labs() -> &'static str {
+    #[cfg(feature = "dev-stand")]
+    {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *ON.get_or_init(|| std::env::var("GENUI_DEV_APP_ICONS").as_deref() == Ok("1")) {
+            return "app-icons";
+        }
+    }
+    ""
 }
 /// Whether the canvas shows `organization` in demo mode: listed here and by
 /// [`crate::demo::is_demo_org`] (so `GENUI_DEMO_MODE` off turns it off).
@@ -630,6 +648,9 @@ pub struct CanvasCardProps {
     /// The view's result column value types as compact JSON, the same
     /// object the query route returns as `column_types` (APP-093 review M4).
     pub column_types: String,
+    /// The view declares its own window (`WorkView::own_window`): the
+    /// island sends this card no window parameter (APP-020 review).
+    pub own_window: bool,
     /// A one-row summary: its first value, compact with its unit, and the
     /// exact value; the other values as small stats.
     pub has_insight: bool,
@@ -789,6 +810,7 @@ pub fn canvas_card(
         query: format!("/v1/work/{app}/{work}/queries/{}", view.id),
         integer_columns: view.integer_columns.join(","),
         column_types: super::worker::column_types_json(&view.column_types).to_string(),
+        own_window: view.own_window,
         has_receipt: card.has_receipt,
         receipt_short: digest_prefix(&card.receipt_digest),
         receipt_digest: card.receipt_digest,
@@ -904,34 +926,16 @@ pub fn form_card(work: &str, view: &commands::RecordView) -> Option<FormCardProp
             .map(|field| {
                 // APP-205: a reference picker's records (value = record id,
                 // label = its first text), else the declared enum values.
-                let choices: Vec<ChoiceProps> = if !field.choices.is_empty() {
-                    field
-                        .choices
-                        .iter()
-                        .enumerate()
-                        .map(|(index, choice)| ChoiceProps {
-                            id: format!("o{index}"),
-                            value: choice.value.clone(),
-                            label: choice.label.clone(),
-                            selected: choice.selected,
-                        })
-                        .collect()
-                } else if field.options.is_empty() {
-                    Vec::new()
-                } else {
-                    field
-                        .options
-                        .split(" | ")
-                        .enumerate()
-                        .map(|(index, value)| ChoiceProps {
-                            id: format!("o{index}"),
-                            value: value.to_owned(),
-                            label: value.to_owned(),
-                            selected: value == field.value
-                                || (field.value.is_empty() && index == 0),
-                        })
-                        .collect()
-                };
+                let choices: Vec<ChoiceProps> = commands::offered_choices(field)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, choice)| ChoiceProps {
+                        id: format!("o{index}"),
+                        value: choice.value,
+                        label: choice.label,
+                        selected: choice.selected,
+                    })
+                    .collect();
                 let no_choices = field.writable && field.nothing_to_choose;
                 // ADR-020 §9 (APP-208): a multi-select is checkboxes, never a
                 // select or a text box; its value stays the joined text.
@@ -1925,6 +1929,7 @@ async fn canvas_page(State(canvas): State<Arc<Canvas>>, request: Request) -> Res
             .unwrap_or_default(),
         display_name: display_name.flatten().unwrap_or_default(),
         csrf_display_name: auth.csrf.token(csrf::Form::DisplayName, &cookie),
+        labs: labs().to_owned(),
     };
     canvas.pages.canvas(&props)
 }

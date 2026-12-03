@@ -7,8 +7,8 @@ use super::admit_record_components_receipt;
 use super::canonical::{decode, encode, MAX_DOCUMENT_BYTES};
 use super::digest::{self, digest, DOMAINS};
 use super::validate::{
-    admit_definition, admit_problem, check_exact_rational, exact_rational, AdmittedDefinition,
-    MAX_DEFINITION_BYTES, PROBLEM_CODES, RECORD_KINDS, RENDERERS,
+    admit_definition, admit_new_definition, admit_problem, check_exact_rational, exact_rational,
+    AdmittedDefinition, MAX_DEFINITION_BYTES, PROBLEM_CODES, RECORD_KINDS, RENDERERS,
 };
 use super::AdmissionError::{self, *};
 use serde_json::{json, Value};
@@ -27,7 +27,91 @@ const LOCK: &str = include_str!("../../../contracts/implementation-lock.json");
 // One line per embed: the managed source bundle's scan reads each embed macro
 // and its quoted path on one line.
 #[rustfmt::skip]
-const FIXTURES: [(&str, &str); 44] = [
+const FIXTURES: [(&str, &str); 65] = [
+    (
+        "contracts/fixtures/impl-2026-12-03.1/canonical-vectors.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/canonical-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/command-recovery.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/command-recovery.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/keyed-review.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/keyed-review.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/locked-entry.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/locked-entry.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/negative-vectors.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/negative-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/northstar.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/northstar.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/participation.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/participation.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/shared-v1/query-receipt.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/shared-v1/query-receipt.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/spend-review.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/spend-review.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/stored/expense-claims-d70710d3.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/stored/expense-claims-d70710d3.json"),
+    ),
+    (
+        "contracts/fixtures/component-visibility.json",
+        include_str!("../../../contracts/fixtures/component-visibility.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/canonical-vectors.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/canonical-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/command-recovery.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/command-recovery.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/locked-entry.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/locked-entry.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/negative-vectors.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/negative-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/northstar.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/northstar.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/participation.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/participation.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/spend-review.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/spend-review.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/shared-v1/query-receipt.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/shared-v1/query-receipt.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/stored/expense-claims-d70710d3.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/stored/expense-claims-d70710d3.json"),
+    ),
+    (
+        "contracts/fixtures/keyed-review.json",
+        include_str!("../../../contracts/fixtures/keyed-review.json"),
+    ),
     (
         "contracts/fixtures/impl-2026-11-14.2/canonical-vectors.json",
         include_str!("../../../contracts/fixtures/impl-2026-11-14.2/canonical-vectors.json"),
@@ -605,6 +689,12 @@ fn admit(definition: &Value) -> Result<AdmittedDefinition, AdmissionError> {
     admit_definition(&serde_json::to_vec(definition).unwrap())
 }
 
+/// The authoring verdict (validate.py `validate(.., new_content=True)`,
+/// edition impl-2026-12-03.1).
+fn admit_new(definition: &Value) -> Result<AdmittedDefinition, AdmissionError> {
+    admit_new_definition(&serde_json::to_vec(definition).unwrap())
+}
+
 /// Keeps the submitted digest consistent so a test isolates another rule.
 fn rehash(definition: &mut Value) {
     let canonical = encode(&definition["content"]).unwrap();
@@ -690,6 +780,15 @@ fn schema_vector(name: &str) -> (&'static str, &'static str) {
         "command reviewer_only false refused" | "command reviewer_only must be true" => {
             ("encoding", "$.content.commands[0].reviewer_only")
         }
+        // Edition impl-2026-12-03.2 (APP-170): the presentation's `hidden` is
+        // a bounded list of distinct IDs, and no other shape carries it.
+        "empty hidden list refused" | "duplicate hidden component refused" => {
+            ("encoding", "$.content.presentation.hidden")
+        }
+        "hidden member on a presentation section refused" => {
+            ("unknown_field", "$.content.presentation.sections[0].hidden")
+        }
+        "hidden member on a view refused" => ("unknown_field", "$.content.views[2].hidden"),
         "visibility on a command refused" => ("unknown_field", "$.content.commands[0].visibility"),
         "reviewer_only on a record schema refused" => {
             ("unknown_field", "$.content.record_schemas[0].reviewer_only")
@@ -809,7 +908,7 @@ fn sized_definition(target: usize) -> Value {
 fn canonical_vectors_match_contracts_lock() {
     // The embedded vectors and specimens are exactly the locked edition's set.
     let lock: Value = serde_json::from_str(LOCK).unwrap();
-    assert_eq!(lock["edition"], "impl-2026-12-02.1");
+    assert_eq!(lock["edition"], "impl-2026-12-03.2");
     assert_eq!(lock["canonical_encoding"], "forma-json-v1");
     let locked_fixtures: BTreeSet<&str> = lock["artifacts"]
         .as_object()
@@ -850,6 +949,27 @@ fn canonical_vectors_match_contracts_lock() {
     // (definitions, a record-components receipt and two problem bodies).
     assert_eq!(
         negative_vectors("contracts/fixtures/negative-vectors.json", bundle),
+        EDITION_TWO_DEFINITION_VECTORS
+            + RELEASE_C_VECTORS.len()
+            + LOCKED_VECTORS.len()
+            + KEYED_RULES_VECTORS.len()
+            + VISIBILITY_VECTORS.len()
+    );
+    assert_eq!(
+        negative_vectors(
+            "contracts/fixtures/impl-2026-12-03.1/negative-vectors.json",
+            bundle
+        ),
+        EDITION_TWO_DEFINITION_VECTORS
+            + RELEASE_C_VECTORS.len()
+            + LOCKED_VECTORS.len()
+            + KEYED_RULES_VECTORS.len()
+    );
+    assert_eq!(
+        negative_vectors(
+            "contracts/fixtures/impl-2026-12-02.1/negative-vectors.json",
+            bundle
+        ),
         EDITION_TWO_DEFINITION_VECTORS + RELEASE_C_VECTORS.len() + LOCKED_VECTORS.len()
     );
     assert_eq!(
@@ -919,6 +1039,17 @@ fn judge_vector(vector: &Value, load: fn(&str) -> Value) -> bool {
     }
     let target = &document[entity];
     let verdict = match target.get("kind").and_then(Value::as_str) {
+        // Edition impl-2026-12-03.1 (APP-242): a vector carrying
+        // `new_content: true` judges the authoring verdict, as
+        // contracts/test_contracts.py `judge` does.
+        // It narrows nowhere: the stored-document verdict admits the same
+        // mutated document.
+        Some("app_definition") if vector["new_content"] == true => {
+            if !STORED_SHAPE_ELSEWHERE.contains(&name) {
+                admit(target).unwrap_or_else(|error| panic!("{name}: stored verdict: {error}"));
+            }
+            admit_new(target).map(|_| ())
+        }
         Some("app_definition") => admit(target).map(|_| ()),
         Some("record_components_receipt") => admit_record_components_receipt(target),
         None => admit_problem(target),
@@ -1658,7 +1789,7 @@ fn retained(name: &str) -> Value {
 #[test]
 fn edition_two_vectors_match_contracts_lock() {
     let lock: Value = serde_json::from_str(LOCK).unwrap();
-    assert_eq!(lock["edition"], "impl-2026-12-02.1");
+    assert_eq!(lock["edition"], "impl-2026-12-03.2");
     let retained_lock = &lock["retained_editions"]["impl-2026-10-28.1"]["artifacts"];
     for (path, identity) in EDITION_ONE {
         assert_eq!(retained_lock[path], identity, "{path}");
@@ -1727,6 +1858,30 @@ fn edition_two_vectors_match_contracts_lock() {
     for (path, identity) in retained_eight {
         assert_eq!(lock["artifacts"][path], *identity, "{path}");
         let current = path.replace("impl-2026-11-14.2/", "");
+        retained_unchanged_or_leading(&current, path);
+    }
+    // Edition impl-2026-12-03.1 (APP-242) retains edition impl-2026-12-02.1
+    // the same way: nine artifacts (edition eight's and the locked-entry
+    // specimen), the negative vectors extended only.
+    let retained_nine = lock["retained_editions"]["impl-2026-12-02.1"]["artifacts"]
+        .as_object()
+        .unwrap();
+    assert_eq!(retained_nine.len(), 9);
+    for (path, identity) in retained_nine {
+        assert_eq!(lock["artifacts"][path], *identity, "{path}");
+        let current = path.replace("impl-2026-12-02.1/", "");
+        retained_unchanged_or_leading(&current, path);
+    }
+    // Edition impl-2026-12-03.2 (APP-170) retains edition impl-2026-12-03.1
+    // the same way: ten artifacts (edition nine's and the keyed-review
+    // specimen), the negative vectors extended only.
+    let retained_ten = lock["retained_editions"]["impl-2026-12-03.1"]["artifacts"]
+        .as_object()
+        .unwrap();
+    assert_eq!(retained_ten.len(), 10);
+    for (path, identity) in retained_ten {
+        assert_eq!(lock["artifacts"][path], *identity, "{path}");
+        let current = path.replace("impl-2026-12-03.1/", "");
         retained_unchanged_or_leading(&current, path);
     }
 
@@ -2421,7 +2576,9 @@ const LOCKED_VECTORS: [&str; 4] = [
 fn locked_vectors_match_validate_py() {
     // Every vector edition impl-2026-12-02.1 adds, by name and in order after
     // the retained list, is refused by Rust admission with validate.py's verdict.
-    let current = locked("contracts/fixtures/negative-vectors.json");
+    // This edition's own list is retained in fixtures/impl-2026-12-02.1/
+    // (edition impl-2026-12-03.1 extends the current list again).
+    let current = locked("contracts/fixtures/impl-2026-12-02.1/negative-vectors.json");
     let retained = locked("contracts/fixtures/impl-2026-11-14.2/negative-vectors.json");
     let (kept, added) = current
         .as_array()
@@ -2433,6 +2590,299 @@ fn locked_vectors_match_validate_py() {
     for vector in added {
         assert!(judge_vector(vector, bundle), "{}", vector["name"]);
     }
+}
+
+/// Edition impl-2026-12-03.1 (APP-242, ADR-020 §17.50 to §17.53): the vectors
+/// it adds, in order, after edition impl-2026-12-02.1's retained list;
+/// `contracts/test_contracts.py` `KEYED_RULES_VECTORS`. Each carries
+/// `new_content: true`.
+const KEYED_RULES_VECTORS: [&str; 10] = [
+    "matches ranking over a list without one_per_creator refused",
+    "matches summary over a list without one_per_creator refused",
+    "matches ranking fields omitting a key field refused",
+    "matches summary fields omitting a key field refused",
+    "one_per_creator key in a transition create's writable fields refused",
+    "set_now naming a one_per_creator key refused",
+    "initial naming a one_per_creator key refused",
+    "multi_enum field on a source input refused",
+    // APP-242 review, minor 1: edition impl-2026-10-31.4's two authoring
+    // rules, which Rust admission's authoring verdict now judges as well.
+    "duplicate transition in new content refused",
+    "filing create writing a governed enum field without initial refused",
+];
+
+/// APP-242 review, nit 3: the `new_content` vectors whose one-path change
+/// cannot leave a document the stored-document verdict admits (the key that
+/// `set_now` names must also be written by the filing create, which `set_now`
+/// forbids; the retyped source field is a lookup operand);
+/// `no_command_stamps_or_starts_a_key_and_no_source_input_is_multi_enum`
+/// shows each stored shape keeps its verdict instead.
+/// `contracts/test_contracts.py` `STORED_SHAPE_ELSEWHERE`.
+const STORED_SHAPE_ELSEWHERE: [&str; 2] = [
+    "set_now naming a one_per_creator key refused",
+    "multi_enum field on a source input refused",
+];
+
+fn keyed_review() -> Value {
+    bundle("keyed-review")["definition"].clone()
+}
+
+/// The specimen after `change`, its digest kept consistent.
+fn keyed_review_with(change: impl FnOnce(&mut Value)) -> Value {
+    let mut definition = keyed_review();
+    change(&mut definition["content"]);
+    rehash(&mut definition);
+    definition
+}
+
+#[test]
+fn the_authoring_verdict_holds_edition_10_31_4_rules_in_validate_py_order() {
+    // APP-242 review, minor 1: admit_new_definition is validate.py's
+    // validate(.., new_content=True) whole, edition impl-2026-10-31.4's two
+    // rules included; each stored shape keeps its verdict.
+    let duplicated = keyed_review_with(|content| {
+        let again = content["commands"][5]["transitions"][0].clone();
+        content["commands"][5]["transitions"]
+            .as_array_mut()
+            .unwrap()
+            .push(again);
+    });
+    refused_as_new(&duplicated, "duplicate transition");
+    admit(&duplicated).unwrap();
+    let unstarted = keyed_review_with(|content| {
+        content["commands"][3]
+            .as_object_mut()
+            .unwrap()
+            .remove("initial");
+    });
+    refused_as_new(
+        &unstarted,
+        "create writing a governed enum field requires initial",
+    );
+    admit(&unstarted).unwrap();
+    // validate.py's position: the command loop runs after the keyed loop and
+    // before the views, so with the matches rule also broken the duplicate is
+    // the first refusal.
+    let both = keyed_review_with(|content| {
+        content["record_schemas"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("one_per_creator");
+        let again = content["commands"][5]["transitions"][0].clone();
+        content["commands"][5]["transitions"]
+            .as_array_mut()
+            .unwrap()
+            .push(again);
+    });
+    refused_as_new(&both, "duplicate transition");
+}
+
+/// The authoring verdict refuses `definition` with exactly `rule`.
+fn refused_as_new(definition: &Value, rule: &str) {
+    let error = admit_new(definition).expect_err(rule);
+    assert_eq!(error.code(), "encoding", "{rule}: {error}");
+    assert!(
+        error.to_string().ends_with(&format!(": {rule}")),
+        "{rule}: {error}"
+    );
+}
+
+#[test]
+fn keyed_rules_vectors_match_validate_py() {
+    // Every vector edition impl-2026-12-03.1 adds, by name and in order after
+    // the retained list, is refused by Rust's authoring verdict with
+    // validate.py's message; none of the retained vectors asks for that
+    // verdict. This edition's own list is retained in
+    // fixtures/impl-2026-12-03.1/ (edition impl-2026-12-03.2 extends the
+    // current list again).
+    let current = locked("contracts/fixtures/impl-2026-12-03.1/negative-vectors.json");
+    let retained = locked("contracts/fixtures/impl-2026-12-02.1/negative-vectors.json");
+    let (kept, added) = current
+        .as_array()
+        .unwrap()
+        .split_at(retained.as_array().unwrap().len());
+    assert_eq!(kept, retained.as_array().unwrap().as_slice());
+    assert!(kept
+        .iter()
+        .all(|vector| vector.get("new_content").is_none()));
+    let names: Vec<&str> = added.iter().map(|v| v["name"].as_str().unwrap()).collect();
+    assert_eq!(names, KEYED_RULES_VECTORS);
+    assert!(STORED_SHAPE_ELSEWHERE
+        .iter()
+        .all(|name| KEYED_RULES_VECTORS.contains(name)));
+    for vector in added {
+        assert_eq!(vector["new_content"], true, "{}", vector["name"]);
+        assert!(judge_vector(vector, bundle), "{}", vector["name"]);
+    }
+}
+
+#[test]
+fn keyed_review_specimen_meets_both_verdicts_with_validate_py_identity() {
+    // The specimen (make_fixtures.keyed_review) admits under the stored and
+    // the authoring verdict with the digest validate.py computed: a keyed
+    // list whose transition create lists no key field, scored by `matches`.
+    let specimen = keyed_review();
+    for verdict in [admit, admit_new] {
+        let admitted = verdict(&specimen).unwrap();
+        assert_eq!(admitted.digest, specimen["digest"]);
+        assert_eq!(admitted.schema_version, 2);
+        assert_eq!(decode(&admitted.canonical).unwrap(), specimen["content"]);
+    }
+    let accept = &specimen["content"]["commands"][5];
+    assert_eq!(accept["operation"], "create");
+    assert_eq!(accept["writable_fields"], json!(["status"]));
+    assert_eq!(accept["transitions"].as_array().unwrap().len(), 1);
+    // Every earlier worked example still meets the authoring verdict; the
+    // retained multi-select specimen keeps its stored verdict, is refused as
+    // new content by the new rule alone, and keyed on its compared field
+    // meets the authoring verdict.
+    let participation = participation();
+    for member in ["definition", "definition_v1"] {
+        admit_new(&participation[member]).unwrap();
+    }
+    let mut multi_select = participation["multi_select"].clone();
+    admit(&multi_select).unwrap();
+    refused_as_new(
+        &multi_select,
+        "matches measure requires a one_per_creator schema",
+    );
+    multi_select["content"]["record_schemas"][0]["one_per_creator"] = json!(["title"]);
+    rehash(&mut multi_select);
+    admit_new(&multi_select).unwrap();
+    // The other bundles' definitions and the stored-data vector too.
+    for name in ["northstar", "spend-review"] {
+        admit_new(&bundle(name)["definition"]).unwrap();
+    }
+}
+
+#[test]
+fn matches_scores_only_a_keyed_list_whose_key_fields_are_compared() {
+    // APP-204 review, finding 1 (ADR-020 §17.50): over an unkeyed list a
+    // member who files the same right answer five times scores five; with a
+    // key field the measure does not compare, one person's entries under two
+    // keys could match one expected entry. The ranking (view 4), then the
+    // summary (view 5), each as the only `matches` view. New content only: a
+    // stored definition of either shape keeps its verdict.
+    for (view, other) in [(4_usize, 5_usize), (5, 4)] {
+        let alone = |content: &mut Value| {
+            content["views"].as_array_mut().unwrap().remove(other);
+            content["default_layout"]
+                .as_array_mut()
+                .unwrap()
+                .remove(other);
+        };
+        admit_new(&keyed_review_with(alone)).unwrap();
+        let unkeyed = keyed_review_with(|content| {
+            alone(content);
+            content["record_schemas"][1]
+                .as_object_mut()
+                .unwrap()
+                .remove("one_per_creator");
+        });
+        refused_as_new(
+            &unkeyed,
+            "matches measure requires a one_per_creator schema",
+        );
+        admit(&unkeyed).unwrap();
+        let partial = keyed_review_with(|content| {
+            alone(content);
+            content["views"][view.min(4)]["records"]["measure"]["fields"] = json!(["choice"]);
+        });
+        refused_as_new(&partial, "matches fields must include every key field");
+        admit(&partial).unwrap();
+    }
+    // A count over the same unkeyed list is not a score.
+    admit_new(&keyed_review_with(|content| {
+        content["record_schemas"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("one_per_creator");
+        for view in [4, 5] {
+            content["views"][view]["records"]["measure"] = json!({"op": "count"});
+        }
+    }))
+    .unwrap();
+    // A key of two fields: the measure compares both.
+    admit_new(&keyed_review_with(|content| {
+        content["record_schemas"][1]["one_per_creator"] = json!(["item", "choice"]);
+    }))
+    .unwrap();
+}
+
+#[test]
+fn only_a_filing_create_writes_the_key() {
+    // APP-203 review, finding 3 (ADR-020 §17.51): a decision form that offers
+    // the key field could give one person two entries for one key.
+    let listed = keyed_review_with(|content| {
+        content["commands"][5]["writable_fields"] = json!(["item", "status"]);
+    });
+    refused_as_new(
+        &listed,
+        "a transition create on a keyed schema cannot write a key field",
+    );
+    // Edition impl-2026-11-14.2 required exactly that shape, so a stored
+    // definition that has it keeps loading.
+    admit(&listed).unwrap();
+    // A filing create still writes every key field and an update still none,
+    // under both verdicts.
+    let unwritten = keyed_review_with(|content| {
+        content["commands"][3]["writable_fields"] = json!(["choice", "status"]);
+    });
+    let updated = keyed_review_with(|content| {
+        let accept = &mut content["commands"][5];
+        accept["operation"] = json!("update");
+        accept["transitions"] = json!([]);
+        accept["writable_fields"] = json!(["item", "status"]);
+    });
+    for verdict in [admit, admit_new] {
+        for (definition, rule) in [
+            (
+                &unwritten,
+                "a create on a keyed schema must write every key field",
+            ),
+            (
+                &updated,
+                "an update on a keyed schema cannot write a key field",
+            ),
+        ] {
+            let error = verdict(definition).expect_err(rule);
+            assert!(error.to_string().ends_with(rule), "{rule}: {error}");
+        }
+    }
+}
+
+#[test]
+fn no_command_stamps_or_starts_a_key_and_no_source_input_is_multi_enum() {
+    // APP-202 review, minor 1 (b), nit 2 and nit 3 (ADR-020 §17.52, §17.53):
+    // new content only; each stored shape keeps its verdict.
+    let restamped = keyed_review_with(|content| {
+        content["record_schemas"][1]["one_per_creator"] = json!(["item", "answered_at"]);
+        let respond = content["commands"][3].as_object_mut().unwrap();
+        respond.remove("set_now");
+        respond["writable_fields"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("answered_at"));
+        content["commands"].as_array_mut().unwrap().push(json!({
+            "id": "restamp", "record_schema_id": "responses", "operation": "update",
+            "writable_fields": ["choice"], "transitions": [], "set_now": ["answered_at"]
+        }));
+    });
+    refused_as_new(&restamped, "set_now cannot name a key field");
+    admit(&restamped).unwrap();
+    let started = keyed_review_with(|content| {
+        content["record_schemas"][1]["one_per_creator"] = json!(["item", "status"]);
+    });
+    refused_as_new(&started, "initial cannot name a key field");
+    admit(&started).unwrap();
+    let mut northstar = northstar_definition();
+    northstar["content"]["inputs"][1]["fields"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "tags", "value_type": {"type": "multi_enum", "values": ["a", "b"]}, "nullable": true}));
+    rehash(&mut northstar);
+    refused_as_new(&northstar, "source input field cannot be multi_enum");
+    admit(&northstar).unwrap();
 }
 
 #[test]
@@ -2586,5 +3036,650 @@ fn problem_bodies_match_validate_py() {
         let error = admit_problem(&body).unwrap_err();
         assert_eq!(error.code(), code, "{body}: {error}");
         assert!(error.to_string().contains(rule), "{body}: {error}");
+    }
+}
+
+/// Edition impl-2026-12-03.2 (APP-170, ADR-018 amendment of 2026-12-03): the
+/// vectors it adds, in order, after edition impl-2026-12-03.1's retained
+/// list; `contracts/test_contracts.py` `VISIBILITY_VECTORS`. None carries
+/// `new_content`: both verdicts refuse each one.
+const VISIBILITY_VECTORS: [&str; 10] = [
+    "hidden component naming no view refused",
+    "hidden components out of order refused",
+    "presentation hiding every placed component refused",
+    "hidden component a dialog action opens refused",
+    "hidden component a navigation action targets refused",
+    "record filter whose every target is hidden refused",
+    "empty hidden list refused",
+    "duplicate hidden component refused",
+    "hidden member on a presentation section refused",
+    "hidden member on a view refused",
+];
+
+fn component_visibility() -> Value {
+    bundle("component-visibility")["definition"].clone()
+}
+
+/// The specimen after `change`, its digest kept consistent.
+fn component_visibility_with(change: impl FnOnce(&mut Value)) -> Value {
+    let mut definition = component_visibility();
+    change(&mut definition["content"]);
+    rehash(&mut definition);
+    definition
+}
+
+/// Both verdicts refuse `definition` with exactly `rule`.
+fn refused_by_both(definition: &Value, rule: &str) {
+    for verdict in [admit, admit_new] {
+        let error = verdict(definition).expect_err(rule);
+        assert_eq!(error.code(), "encoding", "{rule}: {error}");
+        assert!(
+            error.to_string().ends_with(&format!(": {rule}")),
+            "{rule}: {error}"
+        );
+    }
+}
+
+#[test]
+fn visibility_vectors_match_validate_py() {
+    // Every vector edition impl-2026-12-03.2 adds, by name and in order after
+    // the retained list, is refused by Rust admission with validate.py's
+    // verdict; none asks for the authoring verdict.
+    let current = locked("contracts/fixtures/negative-vectors.json");
+    let retained = locked("contracts/fixtures/impl-2026-12-03.1/negative-vectors.json");
+    let (kept, added) = current
+        .as_array()
+        .unwrap()
+        .split_at(retained.as_array().unwrap().len());
+    assert_eq!(kept, retained.as_array().unwrap().as_slice());
+    let names: Vec<&str> = added.iter().map(|v| v["name"].as_str().unwrap()).collect();
+    assert_eq!(names, VISIBILITY_VECTORS);
+    for vector in added {
+        assert!(vector.get("new_content").is_none(), "{}", vector["name"]);
+        assert_eq!(vector["fixture"], "component-visibility");
+        assert!(judge_vector(vector, bundle), "{}", vector["name"]);
+    }
+}
+
+#[test]
+fn component_visibility_specimen_meets_both_verdicts_with_validate_py_identity() {
+    // The specimen (make_fixtures.component_visibility) admits under both
+    // verdicts with the digest validate.py computed. Its hidden view keeps
+    // its layout position and its section.
+    let specimen = component_visibility();
+    for verdict in [admit, admit_new] {
+        let admitted = verdict(&specimen).unwrap();
+        assert_eq!(admitted.digest, specimen["digest"]);
+        assert_eq!(decode(&admitted.canonical).unwrap(), specimen["content"]);
+    }
+    let content = &specimen["content"];
+    assert_eq!(content["presentation"]["hidden"], json!(["count"]));
+    assert!(content["default_layout"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|position| position["view_id"] == "count"));
+    assert!(content["presentation"]["sections"][0]["components"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("count")));
+    // Showing it again is the same definition without the member: only the
+    // presentation differs, so visibility changes no input, schema, command,
+    // view, filter or layout.
+    let shown = component_visibility_with(|content| {
+        content["presentation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("hidden");
+    });
+    let admitted = admit(&shown).unwrap();
+    assert_ne!(admitted.digest, specimen["digest"]);
+    let mut left = shown["content"].clone();
+    let mut right = specimen["content"].clone();
+    left.as_object_mut().unwrap().remove("presentation");
+    right.as_object_mut().unwrap().remove("presentation");
+    assert_eq!(left, right);
+}
+
+#[test]
+fn hidden_components_keep_their_references_and_leave_a_working_page() {
+    // validate.py `_presentation`, rule by rule and in its order.
+    let hide = |ids: Value| {
+        component_visibility_with(move |content| content["presentation"]["hidden"] = ids)
+    };
+    refused_by_both(&hide(json!(["missing"])), "unknown hidden component");
+    refused_by_both(
+        &hide(json!(["total", "count"])),
+        "hidden components out of order",
+    );
+    refused_by_both(
+        &hide(json!(["count", "ledger", "total"])),
+        "presentation must show a component",
+    );
+    refused_by_both(
+        &hide(json!(["add"])),
+        "hidden component is an action target",
+    );
+    refused_by_both(
+        &hide(json!(["ledger"])),
+        "hidden component is an action target",
+    );
+    refused_by_both(
+        &component_visibility_with(|content| {
+            content["record_filters"][0]["targets"] = json!(["count"]);
+        }),
+        "record filter has no visible target",
+    );
+    admit(&hide(json!(["count", "total"]))).unwrap();
+    // Order of refusal: an unknown ID before order, order before an empty page.
+    refused_by_both(
+        &hide(json!(["total", "missing"])),
+        "unknown hidden component",
+    );
+    refused_by_both(
+        &hide(json!(["total", "ledger", "count"])),
+        "hidden components out of order",
+    );
+    // Hiding is not removal: the hidden view still needs its section and its
+    // layout position.
+    refused_by_both(
+        &component_visibility_with(|content| {
+            content["presentation"]["sections"][0]["components"] = json!(["total"]);
+        }),
+        "presentation must reach every view",
+    );
+    refused_by_both(
+        &component_visibility_with(|content| {
+            content["default_layout"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|position| position["view_id"] != "count");
+        }),
+        "layout must name each view exactly once",
+    );
+    // A form can be hidden once no button opens it; its command is unchanged.
+    let hidden_form = component_visibility_with(|content| {
+        let browse = content["presentation"]["actions"][1].clone();
+        content["presentation"]["actions"] = json!([browse]);
+        content["presentation"]["sections"][1]["components"] = json!(["ledger", "add"]);
+        content["presentation"]["hidden"] = json!(["add"]);
+    });
+    for verdict in [admit, admit_new] {
+        verdict(&hidden_form).unwrap();
+    }
+    assert_eq!(
+        hidden_form["content"]["commands"],
+        component_visibility()["content"]["commands"]
+    );
+    // Without sections the page is every view.
+    let flat = |ids: Value| {
+        component_visibility_with(move |content| {
+            let presentation = content["presentation"].as_object_mut().unwrap();
+            presentation.remove("sections");
+            presentation.insert("actions".into(), json!([]));
+            presentation.insert("hidden".into(), ids);
+        })
+    };
+    admit(&flat(json!(["add", "count", "total"]))).unwrap();
+    refused_by_both(
+        &flat(json!(["add", "count", "ledger", "total"])),
+        "presentation must show a component",
+    );
+    refused_by_both(
+        &flat(json!(["add", "count", "ledger"])),
+        "record filter has no visible target",
+    );
+    // No other shape carries the member, and the list holds IDs only.
+    for (change, code) in [
+        (json!([]), "encoding"),
+        (json!(["count", "count"]), "encoding"),
+        (json!(["https://example.invalid"]), "executable_content"),
+        (json!("count"), "encoding"),
+    ] {
+        let error = admit(&hide(change.clone())).expect_err("hidden shape");
+        assert_eq!(error.code(), code, "{change}: {error}");
+    }
+    let on_content = component_visibility_with(|content| content["hidden"] = json!(["count"]));
+    assert_eq!(admit(&on_content).unwrap_err().code(), "unknown_field");
+}
+
+#[test]
+fn every_earlier_definition_keeps_its_verdict_and_digest_without_hidden() {
+    // Absence keeps every earlier meaning: no retained or current specimen
+    // carries the member, and each admits with its recorded digest.
+    let mut seen = 0;
+    for (path, text) in FIXTURES {
+        let document: Value = serde_json::from_str(text).unwrap();
+        let Some(definition) = document.get("definition") else {
+            continue;
+        };
+        if path.ends_with("component-visibility.json") {
+            continue;
+        }
+        assert!(
+            definition["content"]["presentation"]
+                .get("hidden")
+                .is_none(),
+            "{path}"
+        );
+        let admitted = admit(definition).unwrap_or_else(|error| panic!("{path}: {error}"));
+        assert_eq!(admitted.digest, definition["digest"], "{path}");
+        seen += 1;
+    }
+    assert!(seen >= 20, "{seen} definitions judged");
+}
+
+/// APP-020 clause 2: the typed query grammar is closed before any engine
+/// exists. Each change to the Northstar `total` view's query is refused by
+/// admission with a coded reason: an unregistered operator, comparison, rule
+/// or operator version; SQL or an engine command as a member or an operator;
+/// an unknown field, an undeclared input, an incompatible type; and more
+/// than eight operations. A literal has one admitted spelling.
+#[test]
+fn typed_query_admission_is_closed_before_any_engine() {
+    let field = |name: &str| json!({"input_id": "events", "field_id": name});
+    let total = json!({"type": "aggregate", "group_by": [], "measures": [
+        {"id": "total_bytes", "operation": "sum", "field": field("bytes")}]});
+    let ratio = |numerator: &str| {
+        json!({"type": "ratio", "numerator": numerator,
+            "denominator": {"type": "constant", "value": "10", "unit": "minute"},
+            "output_field": "rate", "output_unit": "byte_per_minute",
+            "zero_denominator": "error", "rounding": "exact_rational"})
+    };
+    let filter = |comparison: &str, value: Value| json!({"type": "filter", "field": field("bytes"), "comparison": comparison, "value": value});
+    let bytes = |text: &str| json!({"type": "integer", "unit": "byte", "value": text});
+    let judge = |change: &dyn Fn(&mut Value)| {
+        let mut definition = northstar_definition();
+        change(&mut definition["content"]["views"][0]["query"]);
+        rehash(&mut definition);
+        admit(&definition)
+    };
+    let operations = |operations: Vec<Value>| {
+        judge(&|query: &mut Value| query["operations"] = json!(operations))
+    };
+    // The supported shapes are admitted: the baseline for every refusal below.
+    assert!(operations(vec![
+        filter("gte", bytes("7")),
+        total.clone(),
+        ratio("total_bytes")
+    ])
+    .is_ok());
+    assert!(operations(vec![filter("gte", bytes("-7")), total.clone()]).is_ok());
+
+    // A label, the verdict, the codes it may carry and a rule its text names.
+    type Verdict = Result<AdmittedDefinition, AdmissionError>;
+    type Case<'a> = (&'a str, Verdict, &'a [&'a str], &'a str);
+    let refused: Vec<Case> = vec![
+        (
+            "an sql operator",
+            operations(vec![json!({"type": "sql", "text": "SELECT 1"})]),
+            &["unregistered_operator", "executable_content"],
+            "",
+        ),
+        (
+            "a join operator",
+            operations(vec![json!({"type": "join", "fields": [field("bytes")]})]),
+            &["unregistered_operator"],
+            "",
+        ),
+        (
+            "sql text as an operation",
+            operations(vec![json!("SELECT 1")]),
+            &["executable_content", "encoding"],
+            "",
+        ),
+        (
+            "an sql member on an operation",
+            operations(vec![
+                json!({"type": "project", "fields": [field("bytes")], "sql": "SELECT 1"}),
+            ]),
+            &["unknown_field", "executable_content"],
+            "",
+        ),
+        (
+            "an sql member on the query",
+            judge(&|query: &mut Value| query["sql"] = json!("SELECT 1")),
+            &["unknown_field", "executable_content"],
+            "",
+        ),
+        (
+            "an engine setting on the query",
+            judge(&|query: &mut Value| query["pragma"] = json!({"threads": 64})),
+            &["unknown_field", "executable_content"],
+            "",
+        ),
+        (
+            "another operator version",
+            judge(&|query: &mut Value| query["operator_version"] = json!(2)),
+            &["unregistered_operator"],
+            "",
+        ),
+        (
+            "an unregistered comparison",
+            operations(vec![filter("like", bytes("7")), total.clone()]),
+            &["unregistered_operator"],
+            "",
+        ),
+        (
+            "an unregistered measure",
+            operations(vec![
+                json!({"type": "aggregate", "group_by": [], "measures": [{"id": "m", "operation": "median", "field": field("bytes")}]}),
+            ]),
+            &["unregistered_operator"],
+            "",
+        ),
+        (
+            "an unregistered lookup rule",
+            operations(vec![
+                json!({"type": "lookup", "left": field("destination"), "right": field("destination"), "rule": "regex", "cardinality": "at_most_one"}),
+            ]),
+            &["unregistered_operator"],
+            "",
+        ),
+        (
+            "an unknown field",
+            operations(vec![json!({"type": "project", "fields": [field("ghost")]})]),
+            &["encoding"],
+            "unknown query field",
+        ),
+        (
+            "an undeclared input",
+            operations(vec![
+                json!({"type": "project", "fields": [{"input_id": "inventory", "field_id": "address"}]}),
+            ]),
+            &["encoding"],
+            "field uses undeclared query input",
+        ),
+        (
+            "an unknown input",
+            judge(&|query: &mut Value| query["inputs"] = json!(["ghost"])),
+            &["encoding"],
+            "query names unknown input",
+        ),
+        (
+            "a sum of text",
+            operations(vec![
+                json!({"type": "aggregate", "group_by": [], "measures": [{"id": "m", "operation": "sum", "field": field("destination")}]}),
+            ]),
+            &["encoding"],
+            "sum requires numeric field",
+        ),
+        (
+            "a bucket of text",
+            operations(vec![
+                json!({"type": "time_bucket", "field": field("destination"), "seconds": 60, "timezone": "UTC", "output_field": "minute"}),
+            ]),
+            &["encoding"],
+            "time bucket requires timestamp",
+        ),
+        (
+            "a filter of another type",
+            operations(vec![
+                filter("eq", json!({"type": "text", "value": "7"})),
+                total.clone(),
+            ]),
+            &["encoding"],
+            "filter value type/unit mismatch",
+        ),
+        (
+            "a filter of another unit",
+            operations(vec![
+                filter(
+                    "eq",
+                    json!({"type": "integer", "unit": "packet", "value": "7"}),
+                ),
+                total.clone(),
+            ]),
+            &["encoding"],
+            "filter value type/unit mismatch",
+        ),
+        (
+            "a ratio of an undeclared measure",
+            operations(vec![total.clone(), ratio("ghost")]),
+            &["encoding"],
+            "ratio requires prior declared numerator",
+        ),
+        (
+            "a ratio before its measure",
+            operations(vec![ratio("total_bytes"), total.clone()]),
+            &["encoding"],
+            "ratio requires prior declared numerator",
+        ),
+        (
+            "a float rounding",
+            operations(vec![total.clone(), {
+                let mut op = ratio("total_bytes");
+                op["rounding"] = json!("float");
+                op
+            }]),
+            &["encoding"],
+            "",
+        ),
+        (
+            "a zero constant",
+            operations(vec![total.clone(), {
+                let mut op = ratio("total_bytes");
+                op["denominator"]["value"] = json!("0");
+                op
+            }]),
+            &["encoding"],
+            "",
+        ),
+        (
+            "nine operations",
+            operations(vec![filter("gte", bytes("7")); 9]),
+            &["too_many_operations"],
+            "",
+        ),
+        ("no operation", operations(vec![]), &["encoding"], ""),
+        (
+            "a bucket width outside the registry",
+            operations(vec![
+                json!({"type": "time_bucket", "field": field("time"), "seconds": 61, "timezone": "UTC", "output_field": "minute"}),
+            ]),
+            &["encoding"],
+            "",
+        ),
+        (
+            "a local time zone",
+            operations(vec![
+                json!({"type": "time_bucket", "field": field("time"), "seconds": 60, "timezone": "Europe/Paris", "output_field": "minute"}),
+            ]),
+            &["encoding"],
+            "",
+        ),
+        (
+            "a page over 500 rows",
+            operations(vec![json!({"type": "limit", "rows": 501})]),
+            &["encoding"],
+            "",
+        ),
+        (
+            "a window with a zone offset",
+            judge(
+                &|query: &mut Value| query["window"] = json!({"start": "2026-10-22T10:00:00+00:00", "end": "2026-10-22T10:10:00Z", "bounds": "half_open"}),
+            ),
+            &["encoding"],
+            "",
+        ),
+        (
+            "a closed window",
+            judge(
+                &|query: &mut Value| query["window"] = json!({"start": "2026-10-22T10:00:00Z", "end": "2026-10-22T10:10:00Z", "bounds": "closed"}),
+            ),
+            &["encoding"],
+            "",
+        ),
+    ];
+    for (label, verdict, codes, rule) in refused {
+        let error = verdict.expect_err(label);
+        assert!(codes.contains(&error.code()), "{label}: {error}");
+        assert!(error.to_string().contains(rule), "{label}: {error}");
+    }
+    // One spelling per literal: nothing is normalized because nothing else is admitted.
+    for spelling in ["+7", "007", "-0", "7.0", "7e0", " 7", "0x7", "٧"] {
+        let error =
+            operations(vec![filter("gte", bytes(spelling)), total.clone()]).expect_err(spelling);
+        assert!(
+            ["encoding", "executable_content"].contains(&error.code()),
+            "{spelling}: {error}"
+        );
+    }
+}
+
+/// APP-020 clause 3: a typed query has one normal form, one canonical
+/// encoding and one `forma:query:v1` identity, whatever its spelling; and
+/// everything that carries meaning changes the identity.
+#[test]
+fn a_typed_query_has_one_normal_form_and_one_identity() {
+    use digest::{normal_query, normal_query_digest};
+    let field = |input: &str, name: &str| json!({"input_id": input, "field_id": name});
+    let filter = |name: &str, comparison: &str, value: &str| {
+        json!({"type": "filter", "field": field("events", name), "comparison": comparison,
+            "value": {"type": "text", "value": value}})
+    };
+    let project = |names: &[&str]| json!({"type": "project", "fields": names.iter().map(|name| field("events", name)).collect::<Vec<_>>()});
+    let query = |inputs: &[&str], operations: Vec<Value>| json!({"operator_version": 1, "inputs": inputs, "operations": operations, "null_policy": "unknown"});
+    let identity = |query: &Value| normal_query_digest(query).unwrap();
+    let (a, b, c) = (
+        filter("destination", "eq", "203.0.113.10"),
+        filter("asset", "ne", "build-worker-17"),
+        filter("region", "eq", "emea"),
+    );
+    let fields = project(&["destination", "bytes"]);
+    let normal = normal_query(&query(
+        &["inventory", "events"],
+        vec![c.clone(), a.clone(), b.clone(), fields.clone()],
+    ))
+    .unwrap();
+    // The two orders without meaning are fixed: inputs, and a run of filters.
+    assert_eq!(normal["inputs"], json!(["events", "inventory"]));
+    // Canonical bytes order the run: members sort by key, so `comparison` leads.
+    assert_eq!(normal["operations"], json!([a, c, b, fields]));
+    // Every spelling of that query has this form, these bytes and this identity.
+    let spellings = [
+        query(&["events", "inventory"], vec![a.clone(), b.clone(), c.clone(), fields.clone()]),
+        query(&["inventory", "events"], vec![b.clone(), c.clone(), a.clone(), fields.clone()]),
+        query(&["events", "inventory"], vec![c.clone(), a.clone(), c.clone(), b.clone(), a.clone(), fields.clone()]),
+        // Member order, whitespace and string escapes are the encoding's.
+        decode(br#"{ "null_policy":"unknown","operations":[
+            {"value":{"value":"emea","type":"text"},"comparison":"eq","field":{"field_id":"region","input_id":"events"},"type":"filter"},
+            {"type":"filter","field":{"input_id":"events","field_id":"asset"},"comparison":"ne","value":{"type":"text","value":"build-worker-17"}},
+            {"type":"filter","field":{"input_id":"events","field_id":"destination"},"comparison":"eq","value":{"type":"text","value":"203.0.113.10"}},
+            {"fields":[{"input_id":"events","field_id":"destination"},{"field_id":"bytes","input_id":"events"}],"type":"project"}],
+            "inputs":["inventory","events"],"operator_version":1}"#).unwrap(),
+        normal.clone(),
+    ];
+    let bytes = encode(&normal).unwrap();
+    for spelling in &spellings {
+        assert_eq!(normal_query(spelling).unwrap(), normal, "{spelling}");
+        assert_eq!(encode(&normal_query(spelling).unwrap()).unwrap(), bytes);
+        assert_eq!(identity(spelling), digest(digest::QUERY, &bytes));
+    }
+    // Everything that carries meaning is kept and changes the identity.
+    let base = query(&["events"], vec![a.clone(), fields.clone(), b.clone()]);
+    let sort = |names: &[&str]| json!({"type": "sort", "fields": names.iter().map(|name| json!({"field": field("events", name), "direction": "asc"})).collect::<Vec<_>>(), "stable_tiebreak": field("events", "time")});
+    let measures = |ids: &[&str]| json!({"type": "aggregate", "group_by": [], "measures": ids.iter().map(|id| json!({"id": id, "operation": "count", "field": field("events", "bytes")})).collect::<Vec<_>>()});
+    let mut windowed = base.clone();
+    windowed["window"] = json!({"start": "2026-10-22T10:00:00Z", "end": "2026-10-22T10:10:00Z", "bounds": "half_open"});
+    let mut later = windowed.clone();
+    later["window"]["end"] = json!("2026-10-22T10:11:00Z");
+    let different = [
+        base.clone(),
+        // Filters apart are not one run: the projection between them stays between them.
+        query(&["events"], vec![b.clone(), fields.clone(), a.clone()]),
+        query(&["events"], vec![a.clone(), b.clone(), fields.clone()]),
+        query(&["events"], vec![a.clone(), fields.clone()]),
+        query(
+            &["events"],
+            vec![a.clone(), project(&["bytes", "destination"]), b.clone()],
+        ),
+        query(
+            &["events"],
+            vec![
+                filter("destination", "ne", "203.0.113.10"),
+                fields.clone(),
+                b.clone(),
+            ],
+        ),
+        query(
+            &["events"],
+            vec![
+                filter("destination", "eq", "203.0.113.11"),
+                fields.clone(),
+                b.clone(),
+            ],
+        ),
+        query(&["traffic"], vec![a.clone(), fields.clone(), b.clone()]),
+        query(&["events"], vec![sort(&["bytes", "destination"])]),
+        query(&["events"], vec![sort(&["destination", "bytes"])]),
+        query(&["events"], vec![measures(&["first", "second"])]),
+        query(&["events"], vec![measures(&["second", "first"])]),
+        query(
+            &["events"],
+            vec![sort(&["bytes"]), json!({"type": "limit", "rows": 5})],
+        ),
+        query(
+            &["events"],
+            vec![sort(&["bytes"]), json!({"type": "limit", "rows": 6})],
+        ),
+        windowed,
+        later,
+    ];
+    let identities: BTreeSet<String> = different.iter().map(identity).collect();
+    assert_eq!(identities.len(), different.len());
+    for query in &different {
+        // Idempotent, and each of these is already its own normal form.
+        assert_eq!(&normal_query(query).unwrap(), query);
+        assert_eq!(
+            identity(query),
+            digest(digest::QUERY, &encode(query).unwrap())
+        );
+    }
+    // Every query the contract fixtures and the library carry is its own
+    // normal form, so no stored `query_digest` and no parameterless
+    // `predicate_digest` moves.
+    let mut seen = 0;
+    let mut check = |bundle: &Value| {
+        for view in bundle["definition"]["content"]["views"].as_array().unwrap() {
+            if let Some(query) = view.get("query") {
+                assert_eq!(&normal_query(query).unwrap(), query, "{}", view["id"]);
+                seen += 1;
+            }
+        }
+    };
+    for (_, text) in FIXTURES {
+        let value: Value = serde_json::from_str(text).unwrap();
+        let bundle = value.get("definition");
+        if bundle.is_some_and(|definition| definition["content"]["views"].is_array()) {
+            check(&value);
+        }
+    }
+    let library =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../contracts/fixtures/library");
+    for entry in std::fs::read_dir(library).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|extension| extension.to_str()) != Some("json") {
+            continue;
+        }
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        if value
+            .get("definition")
+            .is_some_and(|definition| definition["content"]["views"].is_array())
+        {
+            check(&value);
+        }
+    }
+    assert!(seen > 40, "{seen} fixture and library queries checked");
+    // A value that is not a query is refused, never guessed.
+    for bad in [
+        json!([]),
+        json!({"operations": []}),
+        json!({"inputs": ["events"]}),
+        json!({"inputs": [7], "operations": []}),
+        json!({"inputs": "events", "operations": []}),
+        json!({"inputs": ["events"], "operations": {}}),
+    ] {
+        assert_eq!(normal_query(&bad).unwrap_err().code(), "encoding", "{bad}");
     }
 }

@@ -17,13 +17,15 @@ import { decorateAppCard } from './address-chip';
 import { freezeControls, submitCommand } from './commands';
 import { clearLayouts, loadCamera, loadLayout, loadPlaced, mergeArtifactKinds, saveCamera, saveLayout, savePlaced, loadStandaloneWorks, saveStandaloneWorks, type ItemLayout, type PlacedWork } from './layout';
 import { hintSchedule, retryOnce, sharedAppNotice, subscribeLive, type Fetch, type LiveEvent } from './live';
-import { parametersOf, runView } from './queries';
+import { parametersOf, runLinked, serverParametersOf } from './queries';
+import { adoptServerViews, dueViews } from './linked';
 import { announce, buildForm, buildGroup, el, groupJson, isUuid, pulseTarget, renderNoValue, type FormJson } from './render';
 import { refreshRecords, wireRecordsCard } from './records';
 import { refreshCommands } from './slash';
 import { refreshLedger, wireLedgerCard } from './ledger';
 import { wireReceiptAttach } from './receipt';
 import { startConnectedApps } from '../shared/canvas-controller';
+import { setSharedInventory } from './shared-group';
 import { relayMiddleClick } from './middle-click';
 
 const recordControllers = new Map<string, ReturnType<typeof recordComponentsFor>>();
@@ -815,16 +817,34 @@ function runGroupNow(work: string, live: boolean, request?: Fetch): void {
     if (card.dataset.kind === 'records') void refreshRecords(card, live, request);
     if (card.dataset.kind === 'ledger') void refreshLedger(card, live, request);
   }
-  for (const card of shown) {
-    if (!card.classList.contains('cv-view')) continue;
-    if (parameters === null) {
-      renderNoValue(card, 'failed', 'failed', 'That time range isn’t valid: the start must come before the end.');
-    } else {
-      void runView(card, parameters, request).then(() => {
-        if (live) pulse(card);
-      });
-    }
+  const views = shown.filter((card) => card.classList.contains('cv-view'));
+  if (parameters === null) {
+    for (const card of views) renderNoValue(card, 'failed', 'failed', 'That time range isn’t valid: the start must come before the end.');
+    return;
   }
+  // APP-025: every linked view of the work at one filter epoch.
+  runLinked(group.app, group.work, views, parameters, request).forEach((run, index) => {
+    void run.then(() => {
+      if (live) pulse(views[index]!);
+    });
+  });
+}
+
+/**
+ * APP-025: sets the work's destination filter (empty clears it) and
+ * refreshes every linked view of the work at the next filter epoch.
+ */
+function selectDestination(group: Group, destination: string): void {
+  const input = windowForm(group)?.elements.namedItem('destination');
+  if (!(input instanceof HTMLInputElement)) {
+    announce(`The views of ${group.title} can’t be filtered by destination here.`);
+    return;
+  }
+  input.value = destination;
+  runGroup(group.work);
+  announce(destination
+    ? `Every view of ${group.title} now shows destination ${destination}.`
+    : `Every view of ${group.title} shows all destinations again.`);
 }
 
 /**
@@ -942,6 +962,9 @@ function adopt(section: HTMLElement, y: number, animate: boolean, include: (card
   groups.set(work, group);
   if (host && cards.some(card => card.querySelector('[data-record-component]'))) recordControllers.set(work, recordComponentsFor(host.ownerDocument.body, { app, work }));
   const window_ = section.querySelector<HTMLFormElement>('form[data-window]');
+  // APP-025: the filter the server rendered these views with is the work's
+  // epoch 0; a view it already answered is stamped with that epoch.
+  adoptServerViews(work, serverParametersOf(window_), cards.filter((card) => card.classList.contains('cv-view')));
   window_?.addEventListener('submit', (event) => {
     event.preventDefault();
     runGroup(work);
@@ -1023,18 +1046,27 @@ function unmountCard(group: Group, item: HTMLElement): void {
   if (card) group.section.append(card);
 }
 
-/** Runs the view cards among `cards` (the group's window), refreshing records and ledgers. */
+/**
+ * Runs the view cards among `cards` (the group's window), refreshing records
+ * and ledgers. APP-025: a card that shows an answer of an earlier filter
+ * epoch runs again; a filter changed since the work's last run refreshes
+ * every linked view, not only these.
+ */
 function runCards(group: Group, cards: HTMLElement[]): void {
   const parameters = parametersOf(windowForm(group));
-  for (const card of cards) {
-    if (!card.classList.contains('cv-view')) continue;
-    if (card.dataset.state === 'ready' || card.dataset.state === 'empty') continue;
-    if (parameters === null) {
-      renderNoValue(card, 'failed', 'failed', 'That time range isn’t valid: the start must come before the end.');
-    } else {
-      void runView(card, parameters);
+  const views = cards.filter((card) => card.classList.contains('cv-view'));
+  if (parameters === null) {
+    for (const card of views) {
+      if (card.dataset.state !== 'ready' && card.dataset.state !== 'empty') renderNoValue(card, 'failed', 'failed', 'That time range isn’t valid: the start must come before the end.');
     }
+    return;
   }
+  const due = dueViews(group.work, parameters, views);
+  if (due === 'all') {
+    runGroupNow(group.work, false);
+    return;
+  }
+  runLinked(group.app, group.work, due, parameters);
 }
 
 /**
@@ -1683,6 +1715,8 @@ export function startBoard(document_: Document): void {
     },
     remove(item) { canvas!.removeItem(item, { selectFallback: false }); utilityItems.delete(item); updateSummary(); },
     status(message) { const status = document_.querySelector('[data-connected-status]'); if (status) status.textContent = message; },
+    // APP-243: the Library's "Shared with me" group lists the same verified inventory.
+    inventory(entries) { if (setSharedInventory(entries)) emitCanvasChanged(document_); },
   });
   // "Try again" on a failed card re-runs that card's app (views, records, ledger).
   document_.addEventListener('click', (event) => {
@@ -1693,6 +1727,18 @@ export function startBoard(document_: Document): void {
     if (card.dataset.kind === 'records') void refreshRecords(card);
     else if (card.dataset.kind === 'ledger') void refreshLedger(card);
     else if (found) runGroupNow(found.group.work, false);
+  });
+  // APP-025: a destination selected in one view filters every view of its
+  // work; "Clear destination" brings back the full scope.
+  document_.addEventListener('click', (event) => {
+    const target = event.target as Element | null;
+    const select = target?.closest<HTMLElement>('[data-select-destination]');
+    const clear = target?.closest<HTMLElement>('[data-clear-destination]');
+    const card = (select ?? clear)?.closest<HTMLElement>('.cv-card');
+    const found = card ? findCard(card.dataset.card ?? '') : null;
+    if (!found) return;
+    event.preventDefault();
+    selectDestination(found.group, select?.dataset.selectDestination ?? '');
   });
   // APP-112: the card header's "×" takes the card off the canvas (back to the library; no data changes).
   document_.addEventListener('click', (event) => {
@@ -1789,8 +1835,9 @@ async function settle(document_: Document): Promise<void> {
   scheduleReflow();
   updateZoomLabel();
   updateSummary();
-  // Prefetch: every view on the board runs now, two in flight, top rows
-  // first, except the ones the server already ran from the run cookie.
+  // Prefetch: every view on the board runs now, two in flight, the ones
+  // nearest the viewport first (APP-243, `nearest.ts`), except the ones the
+  // server already ran from the run cookie.
   for (const [work, group] of groups) {
     const cards = shownCards(group).filter((card) => card.classList.contains('cv-view'));
     const ran = cards.some((card) => card.dataset.state === 'ready' || card.dataset.state === 'empty');

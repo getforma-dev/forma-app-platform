@@ -10,7 +10,9 @@ Standard library only (Python 3.11). Two subcommands:
           guessed-foreign, nonexistent, malformed and undecodable private ids,
           query strings on work routes. Every row of the not_found class must
           answer the same status, the same body bytes and the same headers
-          (Date excluded), with no Set-Cookie and no Location. Cross-site POSTs
+          (Date excluded; APP-219's fresh x-request-id is required on every
+          row, exactly one and well-formed, and compared under a fixed
+          value), with no Set-Cookie and no Location. Cross-site POSTs
           (Sec-Fetch-Site / Origin) form the cross_site class, uniform in the
           same way (ADR-006 refusal order: fetch metadata 403 before anything
           else). Forged callbacks form the callback class (the neutral sign-in
@@ -72,6 +74,11 @@ TOTAL_DESTINATION = "900000"
 NOT_FOUND_BODY = b'{"code":"not_found","status":404}'
 CROSS_SITE_BODY = b'{"code":"cross_site","status":403}'
 VOLATILE_HEADERS = {"date", "connection", "keep-alive"}
+# APP-219: every answer carries a fresh request id (32 lowercase hex), like
+# Date; it never tells the cases apart, so it is checked, then fixed.
+REQUEST_ID_HEADER = "x-request-id"
+REQUEST_ID = re.compile(r"[0-9a-f]{32}")
+FIXED_REQUEST_ID = "<request-id>"
 RECORDED_HEADERS = {
     "content-type", "content-length", "cache-control", "x-content-type-options",
     "referrer-policy", "retry-after", "strict-transport-security", "x-frame-options",
@@ -348,9 +355,23 @@ def header_map(headers):
 
 
 def fingerprint(headers):
-    """The response's headers, Date and Set-Cookie excluded, CSP nonces normalized."""
-    pairs = sorted((n, NONCE_TEXT.sub("nonce-N", v)) for n, v in headers if n not in VOLATILE_HEADERS and n != "set-cookie")
+    """The response's headers, Date and Set-Cookie excluded, CSP nonces normalized,
+    a well-formed request id fixed (a malformed one is kept, so it shows)."""
+    pairs = sorted((n, request_id_fixed(n, NONCE_TEXT.sub("nonce-N", v)))
+                   for n, v in headers if n not in VOLATILE_HEADERS and n != "set-cookie")
     return hashlib.sha256(json.dumps(pairs).encode()).hexdigest()
+
+
+def request_id_fixed(name, value):
+    if name == REQUEST_ID_HEADER and REQUEST_ID.fullmatch(value):
+        return FIXED_REQUEST_ID
+    return value
+
+
+def request_id_ok(headers):
+    """APP-219: exactly one x-request-id, well-formed."""
+    ids = [v for n, v in headers if n == REQUEST_ID_HEADER]
+    return len(ids) == 1 and REQUEST_ID.fullmatch(ids[0]) is not None
 
 
 def cookie_effects(headers):
@@ -397,6 +418,7 @@ def record(row_id, cls, context, method, path, request_headers, status, headers,
         "headers": {n: v if len(v) > 1 else v[0] for n, v in sorted(merged.items()) if n in RECORDED_HEADERS},
         "header_names": sorted(merged),
         "header_fingerprint": fingerprint(headers),
+        "request_id_ok": request_id_ok(headers),
         "set_cookie_names": names, "sets_cookie_value": sets_value,
         "location": location_path(headers),
         "expected": expected,
@@ -575,8 +597,10 @@ def uniformity(rows):
         if entry["class"] not in ("not_found", "cross_site", "callback"):
             continue
         key = "normalized_body_sha256" if entry["class"] == "callback" else "body_sha256"
-        group = classes.setdefault(entry["class"], {"rows": 0, "statuses": set(), "bodies": set(), "headers": set()})
+        group = classes.setdefault(entry["class"], {"rows": 0, "statuses": set(), "bodies": set(), "headers": set(),
+                                                    "bad_request_ids": 0})
         group["rows"] += 1
+        group["bad_request_ids"] += not entry["request_id_ok"]
         group["statuses"].add(entry["status"])
         group["bodies"].add(entry[key])
         group["headers"].add(entry["header_fingerprint"])
@@ -587,7 +611,9 @@ def uniformity(rows):
             "statuses": sorted(group["statuses"]),
             "distinct_bodies": len(group["bodies"]),
             "distinct_header_sets": len(group["headers"]),
-            "uniform": len(group["statuses"]) == 1 and len(group["bodies"]) == 1 and len(group["headers"]) == 1,
+            "rows_without_one_well_formed_request_id": group["bad_request_ids"],
+            "uniform": len(group["statuses"]) == 1 and len(group["bodies"]) == 1 and len(group["headers"]) == 1
+            and group["bad_request_ids"] == 0,
         }
     return summary
 

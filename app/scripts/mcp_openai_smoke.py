@@ -2,7 +2,14 @@
 """APP-099: the cross-vendor rehearsal client. An OpenAI model acts through
 Forma's MCP server with the Responses API's hosted `mcp` tool: it lists the
 tools, asks what is waiting for the member's approval, drafts the approval of
-the Nobu dinner and commits it (the prompt states the member's confirmation).
+the Nobu dinner and calls `forma_commit` on it.
+
+APP-045 (D-045-4): a "yes" in the prompt is not a submission. The commit
+answers `awaiting_submission` and writes nothing until the member presses
+Submit in Forma (Connect an agent, Waiting for you). The smoke passes when the
+decision was drafted and its commit either waited for that Submit (the
+default, no member at the canvas) or succeeded (the member submitted while
+it ran).
 
 The OpenAI key is read from the gitignored `.env` (`OPENAI_API_KEY=...`, the
 clone root's by default, `GENUI_ENV_FILE` to override) by the one `.env` reader
@@ -18,8 +25,8 @@ the local stand); a loopback or unspecified address (localhost, 127.0.0.0/8,
 asks OpenAI not to store the response (`store: false`) and follows no redirect.
 
 The report (stdout, JSON) holds decisions and latencies only: the tools the
-model saw, each MCP call's tool name and whether it was an error, the
-response status and the wall time. No token, no key, no argument values.
+model saw, each MCP call's tool name, whether it was an error and whether it
+was the awaiting-submission answer, the response status and the wall time. No token, no key, no argument values.
 
 Usage:
   app/scripts/mcp_openai_smoke.py --server-url https://<host>/v1/mcp \\
@@ -42,9 +49,26 @@ ROOT = Path(__file__).resolve().parents[2]
 ENDPOINT = "https://api.openai.com/v1/responses"
 PROMPT = (
     "You are Sarah Chen's assistant, connected to Forma. First list what is waiting for my "
-    "approval. Then draft approving the Nobu dinner expense claim, and commit that draft: I "
-    "confirm the approval now. Answer in two short sentences with the record version."
+    "approval. Then draft approving the Nobu dinner expense claim and call forma_commit on that "
+    "draft; if it waits for my submission, say so. Answer in two short sentences."
 )
+
+
+# The fixed sentence of Forma's `awaiting_submission` tool error (mcp::tools).
+AWAITING = "The user has not submitted this draft."
+
+
+def awaiting(item):
+    """Whether an `mcp_call` item is Forma's awaiting-submission answer."""
+    return any(isinstance(item.get(key), str) and AWAITING in item[key] for key in ("error", "output"))
+
+
+def commit_passed(calls):
+    """APP-045 D-045-4: the decision was drafted and its commit waited for the
+    member's Submit or, once submitted, succeeded."""
+    drafted = any(c["tool"] == "forma_draft_decision" and not c["error"] for c in calls)
+    committed = any(c["tool"] == "forma_commit" and (c["awaiting_submission"] or not c["error"]) for c in calls)
+    return drafted and committed
 
 
 def _read_env():
@@ -160,10 +184,10 @@ def main() -> int:
         if item.get("type") == "mcp_list_tools":
             listed = sorted(tool.get("name", "") for tool in item.get("tools", []))
         elif item.get("type") == "mcp_call":
-            calls.append({"tool": item.get("name"), "error": bool(item.get("error"))})
-    committed = any(c["tool"] == "forma_commit" and not c["error"] for c in calls)
+            calls.append({"tool": item.get("name"), "error": bool(item.get("error")),
+                          "awaiting_submission": awaiting(item)})
     report = {
-        "passed": status == 200 and "forma_commit" in listed and committed,
+        "passed": status == 200 and "forma_commit" in listed and commit_passed(calls),
         "model": answer.get("model"),
         "status": status,
         "wall_ms": wall_ms,

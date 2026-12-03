@@ -481,6 +481,146 @@ test('a view run superseded while it waits for a slot never fetches (APP-113 can
   assert.equal(calls.filter((url) => url.endsWith('/queries/c')).length, 1, 'the superseded run of the third card did not fetch');
 });
 
+test('waiting view runs start nearest the viewport first, and follow a pan while the board loads (APP-243)', async () => {
+  const document_ = freshDocument();
+  const viewport = document_.createElement('div');
+  viewport.setAttribute('data-forma-canvas-viewport', '');
+  let viewportReads = 0;
+  (viewport as unknown as { getBoundingClientRect(): unknown }).getBoundingClientRect = () => { viewportReads += 1; return { left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800 }; };
+  document_.body.append(viewport);
+  const { runView, cardGap } = await import('../src/canvas/queries.ts');
+  const places = new Map<string, { left: number; top: number }>();
+  const card = (view: string, left: number, top: number) => {
+    const node = document_.createElement('article');
+    node.dataset.query = `/v1/work/${APP}/${WORK}/queries/${view}`;
+    places.set(view, { left, top });
+    (node as unknown as { getBoundingClientRect(): unknown }).getBoundingClientRect = () => {
+      const at = places.get(view)!;
+      return { left: at.left, top: at.top, right: at.left + 400, bottom: at.top + 250, width: 400, height: 250 };
+    };
+    document_.body.append(node);
+    return node;
+  };
+  // The board asks top rows first: two hold the slots, then a far row, a near row and one on screen.
+  const cards = [card('one', 0, 0), card('two', 500, 0), card('far', 0, 4000), card('near', 0, 1000), card('seen', 500, 300)];
+  assert.equal(cardGap(cards[4] as never), 0);
+  assert.ok(cardGap(cards[3] as never) < cardGap(cards[2] as never));
+  const calls: string[] = [];
+  const held: ReturnType<typeof hold>[] = [];
+  const request = (async (url: string) => { calls.push(url.split('/').pop()!); const next = hold(); held.push(next); return next.promise; }) as never;
+  const runs = cards.map((node) => runView(node as never, {}, request));
+  await settle();
+  assert.deepEqual(calls, ['one', 'two']);
+  const readsBefore = viewportReads;
+  held[0]!.release(refused);
+  await settle();
+  assert.deepEqual(calls, ['one', 'two', 'seen'], 'the card on screen, though it asked last');
+  assert.equal(viewportReads - readsBefore, 1, 'the viewport is measured once for the three cards that waited (APP-243 review)');
+  // The member pans down: the far row is on screen now, the near row is above it.
+  places.set('far', { left: 0, top: 100 });
+  places.set('near', { left: 0, top: -2900 });
+  held[1]!.release(refused);
+  await settle();
+  assert.deepEqual(calls, ['one', 'two', 'seen', 'far'], 'the distance is read when the slot frees');
+  assert.equal(viewportReads - readsBefore, 2, 'and once more for the next free slot');
+  held[2]!.release(refused);
+  await settle();
+  assert.deepEqual(calls, ['one', 'two', 'seen', 'far', 'near']);
+  for (const next of held.slice(3)) next.release(refused);
+  await Promise.all(runs);
+});
+
+test('a card whose view has its own window is sent no window, keeps the destination, and says so (APP-020 review)', async () => {
+  const document_ = freshDocument();
+  const { runView, parametersFor } = await import('../src/canvas/queries.ts');
+  const window_ = { start: '2026-10-22T10:00:00Z', end: '2026-10-22T10:05:00Z' };
+  const card = (view: string, own: boolean) => {
+    const node = document_.createElement('article');
+    node.dataset.query = `/v1/work/${APP}/${WORK}/queries/${view}`;
+    node.dataset.kind = 'summary';
+    if (own) node.dataset.ownWindow = 'true';
+    document_.body.append(node);
+    return node;
+  };
+  const [total, rate] = [card('total', false), card('rate', true)];
+  const receipt = { digest: `sha256:${'b'.repeat(64)}`, result_digest: `sha256:${'c'.repeat(64)}`, partial: false };
+  const sent = new Map<string, unknown>();
+  const request = (async (url: string, init: { body: string }) => {
+    const view = url.slice(url.lastIndexOf('/') + 1);
+    sent.set(view, (JSON.parse(init.body) as { parameters: unknown }).parameters);
+    const body = view === 'rate'
+      ? { view_id: 'rate', columns: ['total_bytes', 'bytes_per_minute'], rows: [['1140000', '114000/1']], truncated_page: false, receipt,
+        column_types: { total_bytes: { type: 'integer' }, bytes_per_minute: { type: 'exact_rational', unit: 'byte_per_minute' } } }
+      : { view_id: 'total', columns: ['total_bytes'], rows: [['600000']], truncated_page: false, receipt, column_types: { total_bytes: { type: 'integer' } } };
+    return { ok: true, status: 200, json: async () => body, headers: { get: () => null } };
+  }) as never;
+  await Promise.all([
+    runView(total as never, { window: window_, destination: '198.51.100.7' }, request),
+    runView(rate as never, { window: window_, destination: '198.51.100.7' }, request),
+  ]);
+  // The server refuses a window for a view that declares its own (it answered the uniform 404,
+  // shown as "no access"): the window stays home, the destination filter still travels.
+  assert.deepEqual(sent.get('total'), { window: window_, destination: '198.51.100.7' });
+  assert.deepEqual(sent.get('rate'), { destination: '198.51.100.7' });
+  assert.deepEqual(parametersFor(rate as never, { window: window_ }), {});
+  assert.deepEqual(parametersFor(rate as never, {}), {});
+  assert.equal(rate.dataset.state, 'ready');
+  assert.match(rate.textContent, /114,000/);
+  assert.doesNotMatch(rate.textContent, /114000\/1/);
+  assert.match(rate.querySelector<FakeNode>('.cv-message')!.textContent, /has its own time range/);
+  assert.equal(total.dataset.state, 'ready');
+  assert.doesNotMatch(total.querySelector<FakeNode>('.cv-message')!.textContent, /own time range/);
+});
+
+test('an empty value under a total and a zero to divide by say what they are, with no number (APP-021)', async () => {
+  const document_ = freshDocument();
+  const { runView } = await import('../src/canvas/queries.ts');
+  const answers: Record<string, [number, string]> = {
+    unknown: [422, 'unknown_value_in_aggregate'], zero: [422, 'ratio_zero_denominator'], shape: [422, 'query_refused'],
+  };
+  const request = (async (url: string) => {
+    const [status, code] = answers[url.slice(url.lastIndexOf('/') + 1)]!;
+    return { ok: false, status, json: async () => ({ code }), headers: { get: () => null } };
+  }) as never;
+  const shown: Record<string, string> = {};
+  for (const view of Object.keys(answers)) {
+    const card = document_.createElement('article');
+    card.dataset.query = `/v1/work/${APP}/${WORK}/queries/${view}`;
+    card.dataset.kind = 'summary';
+    document_.body.append(card);
+    await runView(card as never, {}, request);
+    assert.equal(card.dataset.state, 'failed', view);
+    shown[view] = card.textContent;
+  }
+  assert.match(shown.unknown!, /adds up a value that is empty in the data\. No number is shown\./);
+  assert.match(shown.zero!, /would divide by zero\. No number is shown\./);
+  // Neither is called an unsupported calculation; a query outside the grammar still is.
+  assert.doesNotMatch(shown.unknown!, /supported/);
+  assert.doesNotMatch(shown.zero!, /supported/);
+  assert.match(shown.shape!, /calculation that isn’t supported yet/);
+});
+
+test('a ratio cell shows exactly as the work page shows it, never rounded (APP-020 review)', async () => {
+  freshDocument();
+  const { formatValue } = await import('../src/canvas/render.ts');
+  const { columnTypes, rational } = await import('../src/canvas/display.ts');
+  const [type] = columnTypes(['bytes_per_minute'], { bytes_per_minute: { type: 'exact_rational', unit: 'byte_per_minute' } });
+  assert.deepEqual(type, { type: 'exact_rational' });
+  // `page::format_value`: a denominator of 1 is the grouped integer, any other the grouped fraction.
+  for (const [released, shown] of [
+    ['114000/1', '114,000'], ['1140000/7', '1,140,000/7'], ['-3/2', '-3/2'], ['-1234567/1000', '-1,234,567/1,000'],
+    ['0/1', '0'], [`${'9'.repeat(38)}/1`, `${'99,'}${Array(12).fill('999').join(',')}`],
+  ] as const) {
+    assert.deepEqual(formatValue(released, type), { text: shown, exact: shown, raw: released }, released);
+  }
+  // Text that is not an exact pair is shown as released, never reinterpreted; unknown is never zero.
+  for (const verbatim of ['114000', '1/2/3', '1/-2', '1.5/2', ' 1/2', '/2', '1/']) {
+    assert.equal(rational(verbatim), null, verbatim);
+    assert.equal(formatValue(verbatim, type).text, verbatim, verbatim);
+  }
+  assert.equal(formatValue(null, type).text, 'unknown');
+});
+
 test('a network error shows the failed state, not "Loading…" (APP-113 canvas finding 10)', async () => {
   const document_ = freshDocument();
   const { refreshRecords } = await import('../src/canvas/records.ts');

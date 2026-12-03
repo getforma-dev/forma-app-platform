@@ -15,12 +15,21 @@ import { addressOfWork } from './shape';
 import { registerCommands, registerCompleter, type Completion } from './slash';
 import { releaseCards } from './stacks';
 import { declaredLayout } from './page-layout';
+import { bindScrub, type ScrubHost } from './scrub';
 export type { AppViewMode } from './layout';
 
 type Spot = {x: number; y: number};
 type Frame = {
   work: string; app: string; title: string; cards: string[];
   item: HTMLElement; root: HTMLElement; mode: AppViewMode; top: number;
+  /**
+   * APP-243: the component a hover look shows in Browse view (a card id), or
+   * null. `top` stays the kept component: the only one that is saved, and the
+   * one that shows again when the look ends.
+   */
+  look: string | null; lookRun?: ReturnType<typeof setTimeout>;
+  /** APP-171 spike: how Card mode draws, in this page only (never stored). */
+  face: 'card' | 'icon';
   openSize: {width: number; height: number}; baseSize: {width: number; height: number}; previous: Map<string, Spot>;
 };
 export type AppView = Pick<Frame, 'app'|'work'|'mode'|'top'|'item'> & {cards: string[]};
@@ -36,6 +45,13 @@ let restored = false;
 let restoration: Promise<void> | null = null;
 const WIDE = 1240, NARROW = 760, PHONE = 400;
 const phone = () => matchMedia('(max-width: 760px)').matches;
+/**
+ * APP-171 spike: the desktop icon presentation of Card mode. The server sets
+ * `data-labs="app-icons"` only in the local dev stand (GENUI_DEV_APP_ICONS=1);
+ * members never get the Icon choice, and nothing about it is stored.
+ */
+export const iconLab = (): boolean => (documentRef?.querySelector<HTMLElement>('#cv-canvas')?.dataset.labs ?? '').split(/\s+/).includes('app-icons');
+let lastPointer = '';
 
 /** Preserve form/table scroll positions when their same nodes change hosts. */
 export function keepScroll(root: HTMLElement): () => void {
@@ -89,8 +105,10 @@ export function selectedAppCard(item: HTMLElement): HTMLElement | null {
   const frame = frames.get(item.dataset.unite ?? '');
   if (!frame) return null;
   const cards = visibleCards(frame);
-  return frame.mode === 'stack' ? cards.find(card => card.dataset.card === frame.cards[frame.top]) ?? cards[0] ?? null : cards.find(card => card.dataset.kind === 'app') ?? cards[0] ?? null;
+  return frame.mode === 'stack' ? cards.find(card => card.dataset.card === showingId(frame)) ?? cards[0] ?? null : cards.find(card => card.dataset.kind === 'app') ?? cards[0] ?? null;
 }
+/** The component Browse view shows now: the looked-at one during a hover look (APP-243), otherwise the kept one. */
+function showingId(frame: Frame): string | undefined { return frame.look ?? frame.cards[frame.top]; }
 function save(): void {
   const canvas = board.canvas(); if (!canvas || !restored) return;
   for (const frame of frames.values()) {
@@ -256,13 +274,14 @@ function releaseFocus(frame: Frame): void {
 }
 function cardsOf(frame: Frame): HTMLElement[] { return frame.cards.flatMap(id => board.findCard(id)?.card ?? []); }
 function visibleCards(frame: Frame): HTMLElement[] { return cardsOf(frame).filter(card => appComponentVisible(frame.app, frame.work, card)); }
-function renderMode(frame: Frame, mode: AppViewMode): void {
+function renderMode(frame: Frame, mode: AppViewMode, run = true): void {
   releaseFocus(frame); disposePresentation(frame.root);
   frame.root.dataset.presentation = board.group(frame.work)?.presentation ?? '{}';
   const cards = cardsOf(frame), scrolls = cards.map(keepScroll);
   const parking = frame.root.querySelector<HTMLElement>('[data-app-view-parking]')!;
   parking.append(...cards);
   frame.mode = isStandaloneWork(frame.app, frame.work) ? 'open' : mode;
+  if (frame.mode !== 'stack') endLook(frame);
   const standalone = isStandaloneWork(frame.app, frame.work);
   for (const card of cards) card.dataset.appComponent = String(!standalone);
   frame.root.dataset.placementKind = standalone ? 'card' : 'app';
@@ -277,10 +296,15 @@ function renderMode(frame: Frame, mode: AppViewMode): void {
     const host = frame.root.querySelector<HTMLElement>(`[data-app-view-${name}]`)!;
     host.hidden = name !== frame.mode; host.inert = host.hidden;
   }
-  for (const button of frame.root.querySelectorAll<HTMLElement>('[data-app-view-mode]')) button.setAttribute('aria-pressed', String(button.dataset.appViewMode === frame.mode));
+  const icon = frame.mode === 'face' && frame.face === 'icon' && iconLab();
+  if (icon) frame.root.dataset.appFace = 'icon'; else delete frame.root.dataset.appFace;
+  for (const button of frame.root.querySelector<HTMLElement>('.cv-app-view-picker')!.querySelectorAll<HTMLElement>('[data-app-view-mode]')) button.setAttribute('aria-pressed', String(button.dataset.appViewMode === frame.mode && !icon));
+  frame.root.querySelector('[data-app-face-style]')?.setAttribute('aria-pressed', String(icon));
   const resize = frame.root.querySelector<HTMLElement>('[data-unite-resize]')!;
   resize.hidden = frame.mode !== 'open';
-  if (frame.mode === 'face') {
+  if (icon) {
+    renderIcon(frame);
+  } else if (frame.mode === 'face') {
     const host = frame.root.querySelector<HTMLElement>('[data-app-view-face]')!;
     const document_ = frame.root.ownerDocument;
     const components = visibleCards(frame).filter(card => card.dataset.kind !== 'app');
@@ -295,12 +319,24 @@ function renderMode(frame: Frame, mode: AppViewMode): void {
     applySize(frame, PHONE, 300);
   } else if (frame.mode === 'stack') {
     const visible = visibleCards(frame);
-    const card = visible.find(card => card.dataset.card === frame.cards[frame.top]) ?? visible[0];
-    frame.top = card ? frame.cards.indexOf(card.dataset.card ?? '') : 0;
+    const kept = visible.find(card => card.dataset.card === frame.cards[frame.top]) ?? visible[0];
+    frame.top = kept ? frame.cards.indexOf(kept.dataset.card ?? '') : 0;
+    // APP-243: a hover look shows another component and leaves `top` alone. It ends
+    // when its component is hidden or the strip goes (fewer than two components).
+    const looked = frame.look !== null && visible.length > 1 ? visible.find(card => card.dataset.card === frame.look) : undefined;
+    if (!looked) endLook(frame);
+    const card = looked ?? kept;
     frame.root.querySelector('[data-app-stack-holder]')!.replaceChildren(...(card ? [card] : []));
     const position = frame.root.querySelector('[data-app-stack-position]');
     if (position) position.textContent = card ? `View ${visible.indexOf(card) + 1} of ${visible.length}` : 'No visible components';
     for (const button of frame.root.querySelectorAll<HTMLButtonElement>('[data-app-stack-step]')) button.disabled = visible.length < 2;
+    // APP-243: one scrub segment per visible component; the showing one is marked.
+    const scrub = frame.root.querySelector<HTMLElement>('[data-app-stack-scrub]');
+    if (scrub) {
+      scrub.hidden = visible.length < 2;
+      if (scrub.children.length !== visible.length) scrub.replaceChildren(...visible.map(() => el(frame.root.ownerDocument, 'i', {})));
+      Array.from(scrub.children).forEach((segment, index) => { segment.className = visible[index] === card ? 'is-top' : ''; });
+    }
     applySize(frame, 460, Math.min(620, viewportWorld().height * 0.8));
   } else {
     fill(frame.root, cards, board.group(frame.work)?.partLayout ?? '');
@@ -312,15 +348,127 @@ function renderMode(frame: Frame, mode: AppViewMode): void {
   const componentCount = visibleCards(frame).filter(card => card.dataset.kind !== 'app').length;
   if (count) count.textContent = `${componentCount} ${componentCount === 1 ? 'component' : 'components'}`;
   for (const restore of scrolls) restore();
-  runGroup(frame.work);
+  if (run) runGroup(frame.work);
+}
+/** APP-243: how long the pointer rests on a component that has not loaded before a look reads it. */
+export const LOOK_REST_MS = 200;
+function endLook(frame: Frame): void {
+  clearTimeout(frame.lookRun);
+  frame.lookRun = undefined;
+  frame.look = null;
+}
+/**
+ * Whether showing this component still has something to read: a view,
+ * records or ledger card (what `runGroup` reads) that does not hold the
+ * answer of an earlier read.
+ */
+function unread(card: HTMLElement | undefined): boolean {
+  if (!card || !(card.classList.contains('cv-view') || card.dataset.kind === 'records' || card.dataset.kind === 'ledger')) return false;
+  return card.dataset.state !== 'ready' && card.dataset.state !== 'empty';
+}
+/**
+ * APP-243: the Browse view's hover-scrub (`scrub.ts`).
+ *
+ * `show` is a look while the pointer is on the strip. It leaves the kept
+ * component (`frame.top`) alone, so nothing a look shows is ever saved, by
+ * this or by any other save that happens meanwhile, and `end` has nothing to
+ * restore: it only drops the look. `keep` makes the component the kept one
+ * and saves it, as ‹ › do.
+ *
+ * A look reads nothing while the pointer moves. A component that already
+ * loaded shows what it holds; one that has not is read once the pointer has
+ * rested on it for `LOOK_REST_MS`. Only `keep` (a click) reads at once, as a
+ * step by ‹ › does.
+ */
+function scrubHost(frame: Frame): ScrubHost {
+  const index = () => visibleCards(frame).findIndex(card => card.dataset.card === showingId(frame));
+  const current = () => frames.get(frame.work) === frame && frame.mode === 'stack';
+  return {
+    count: () => (current() ? visibleCards(frame).length : 0),
+    current: () => Math.max(0, index()),
+    show(at) {
+      if (!current()) return;
+      const card = visibleCards(frame)[at];
+      const id = card?.dataset.card;
+      if (!card || !id || id === showingId(frame)) return;
+      endLook(frame);
+      // Looking at the kept component is no look at all.
+      if (id !== frame.cards[frame.top]) frame.look = id;
+      renderMode(frame, 'stack', false);
+      if (frame.look === id && unread(card)) frame.lookRun = setTimeout(() => {
+        frame.lookRun = undefined;
+        if (current() && frame.look === id) runGroup(frame.work);
+      }, LOOK_REST_MS);
+    },
+    end() {
+      if (frame.look === null) return;
+      endLook(frame);
+      if (!current()) return;
+      renderMode(frame, 'stack', false);
+      // The kept component was showing, and read, before the look; it is read again only if it holds nothing.
+      if (unread(visibleCards(frame).find(card => card.dataset.card === frame.cards[frame.top]))) runGroup(frame.work);
+    },
+    keep(at) {
+      if (!current()) return;
+      const card = visibleCards(frame)[at];
+      const top = card ? frame.cards.indexOf(card.dataset.card ?? '') : -1;
+      if (top < 0) return;
+      const changed = top !== frame.top || frame.look !== null;
+      endLook(frame);
+      frame.top = top;
+      if (changed) renderMode(frame, 'stack');
+      save();
+    },
+  };
+}
+/**
+ * APP-171 spike: the same whole-app placement drawn as a desktop icon. The
+ * icon is a native button (its name is the app's title): double-click, Enter,
+ * Space or a touch tap opens the app in place. Focus, settings, share and the
+ * authorized new-tab page reuse the window's own controls and handlers.
+ */
+function renderIcon(frame: Frame): void {
+  const document_ = frame.root.ownerDocument, group = board.group(frame.work);
+  const host = frame.root.querySelector<HTMLElement>('[data-app-view-face]')!;
+  const count = visibleCards(frame).filter(card => card.dataset.kind !== 'app').length;
+  const state = `app-icon-state-${frame.work}`;
+  const tool = (name: Parameters<typeof appWindowIcon>[1], label: string, attributes: Record<string, string>) =>
+    el(document_, 'button', {type: 'button', class: 'cv-window-tool', title: label, 'aria-label': label, ...attributes}, appWindowIcon(document_, name));
+  host.replaceChildren(el(document_, 'div', {class: 'cv-app-icon', 'data-app-icon': ''},
+    el(document_, 'button', {type: 'button', class: 'cv-app-icon-tile', 'data-app-icon-open': '', 'aria-describedby': state},
+      el(document_, 'span', {class: 'cv-app-icon-glyph', 'aria-hidden': 'true'}, appWindowIcon(document_, 'app')),
+      el(document_, 'span', {class: 'cv-app-icon-label', 'data-app-face-title': ''}, frame.title)),
+    el(document_, 'p', {class: 'cv-app-icon-state', id: state},
+      `On canvas · ${count} ${count === 1 ? 'component' : 'components'}`,
+      el(document_, 'span', {class: 'sr-only'}, '. Double-click or press Enter to open.')),
+    el(document_, 'div', {class: 'cv-app-icon-actions', role: 'group', 'aria-label': `${frame.title} actions`},
+      tool('focus', 'Focus app', {'data-unite-focus': ''}),
+      ...(group?.canEditPresentation ? [tool('settings', 'App settings', {'data-edit-presentation': '', 'data-app': frame.app, 'data-work': frame.work})] : []),
+      ...(group?.canShare ? [tool('share', 'Share app', {'data-unite-share': ''})] : []),
+      el(document_, 'a', {class: 'cv-window-tool', href: `/w/${frame.app}/${frame.work}`, target: '_blank', rel: 'noopener', title: 'Open page in a new tab', 'aria-label': 'Open page in a new tab', 'data-app-icon-page': ''}, appWindowIcon(document_, 'external')),
+      tool('summary', 'Show as Card', {'data-app-view-mode': 'face'}))));
+  // The page floor (PAGE_MIN_*) and the canvas item floor still apply.
+  applySize(frame, 0, 0);
+}
+/** APP-171 spike: switch Card mode between its card and icon drawings, on the same placement. */
+function restyle(frame: Frame, face: Frame['face']): void {
+  const changed = frame.face !== face; frame.face = face;
+  void setAppView(frame.app, frame.work, 'face', {focus: false}).then(() => {
+    if (frames.get(frame.work) !== frame) return;
+    if (changed && frame.mode === 'face') renderMode(frame, 'face');
+    revealFrame(frame);
+    if (face === 'icon') frame.root.querySelector<HTMLElement>('[data-app-icon-open]')?.focus({preventScroll: true});
+  });
 }
 export function shuffleAppView(item: HTMLElement, step: number): boolean {
   const frame = frames.get(item.dataset.unite ?? '');
   if (!frame || frame.mode !== 'stack' || !Number.isSafeInteger(step)) return false;
   const visible = visibleCards(frame);
   if (!visible.length) return false;
-  const current = Math.max(0, visible.findIndex(card => card.dataset.card === frame.cards[frame.top]));
+  // APP-243: a step counts from the component that is showing, and ends a hover look: the step is the kept one.
+  const current = Math.max(0, visible.findIndex(card => card.dataset.card === showingId(frame)));
   const next = ((current + step) % visible.length + visible.length) % visible.length;
+  endLook(frame);
   frame.top = frame.cards.indexOf(visible[next]!.dataset.card ?? '');
   renderMode(frame, 'stack'); save(); return true;
 }
@@ -378,10 +526,16 @@ async function setAppViewNow(app: string, work: string, mode: AppViewMode, optio
     const item = createCanvasItem({instanceId: `unite-${work}`, displayName: group.title, preferredWidth: PHONE, minHeight: 300, content: root});
     item.classList.add('cv-item', 'cv-item-unite'); item.dataset.unite = work;
     const viewport = viewportWorld();
-    frame = {app, work, title: group.title, cards: ids, item, root, mode, top: options.restore?.top ?? 0,
+    if (iconLab()) {
+      const picker = root.querySelector('.cv-app-view-picker'), card = picker?.querySelector('[data-app-view-mode="face"]');
+      card?.after(el(documentRef, 'button', {type: 'button', 'data-app-face-style': 'icon', 'aria-pressed': 'false'}, 'Icon'));
+    }
+    frame = {app, work, title: group.title, cards: ids, item, root, mode, face: 'card', top: options.restore?.top ?? 0, look: null,
       previous: new Map(Object.entries(options.restore?.previous ?? {})), baseSize: {width: PHONE, height: 300},
       openSize: {width: options.restore?.width ?? Math.min(WIDE, viewport.width * 0.8), height: options.restore?.height ?? Math.min(680, viewport.height * 0.75)}};
     frames.set(work, frame);
+    const scrub = root.querySelector<HTMLElement>('[data-app-stack-scrub]');
+    if (scrub) bindScrub(scrub, scrubHost(frame));
     canvas.mountItem(item, at, {focus: false});
     renderMode(frame, mode);
     if (findSpot) placeClear(frame);
@@ -542,7 +696,17 @@ export function startUnite(document_: Document): void {
     if (frame && assistant) {openFrameAssistant(frame, undefined, {toggle: true}); return;}
     if (frame && target?.closest('[data-app-view-remove]')) { removeWork(frame.work); return; }
     if (frame && target?.closest('[data-unite-share]')) {openSharing(document_, frame.app, frame.work, frame.title); return;}
+    const style = target?.closest<HTMLElement>('[data-app-face-style]');
+    if (frame && style && iconLab()) {restyle(frame, 'icon'); return;}
+    const iconOpen = target?.closest<HTMLElement>('[data-app-icon-open]');
+    if (frame && iconOpen) {
+      // Keyboard activation (detail 0) and a touch tap open; a mouse click selects, a double-click opens.
+      const pointer = (event as PointerEvent).pointerType || lastPointer;
+      if (event.detail === 0 || pointer === 'touch' || pointer === 'pen') void setAppView(frame.app, frame.work, 'open', {focus: false}).then(() => revealFrame(frame));
+      return;
+    }
     const choice = target?.closest<HTMLElement>('[data-app-view-mode]');
+    if (frame && choice && choice.dataset.appViewMode === 'face' && frame.face === 'icon') {restyle(frame, 'card'); return;}
     if (frame && choice) {void setAppView(frame.app, frame.work, choice.dataset.appViewMode as AppViewMode, {focus: false}).then(() => revealFrame(frame)); return;}
     const step = target?.closest<HTMLElement>('[data-app-stack-step]');
     if (frame && step) {shuffleAppView(frame.item, Number(step.dataset.appStackStep)); return;}
@@ -551,8 +715,12 @@ export function startUnite(document_: Document): void {
     const found = card ? board.findCard(card.dataset.card ?? '') : null;
     if (found) void setAppView(found.group.app, found.group.work, 'open');
   });
+  document_.addEventListener('pointerdown', event => { lastPointer = event.pointerType; }, true);
   document_.addEventListener('dblclick', event => {
     const target = event.target as Element | null;
+    const iconOpen = target?.closest<HTMLElement>('[data-app-icon-open]');
+    const iconFrame = iconOpen && frames.get(iconOpen.closest<HTMLElement>('.cv-unite')?.dataset.unite ?? '');
+    if (iconFrame?.mode === 'face') {void setAppView(iconFrame.app, iconFrame.work, 'open', {focus: false}).then(() => revealFrame(iconFrame)); return;}
     if (target?.closest('button,a,input,select,textarea,summary,[data-app-companion]')) return;
     const frame = frames.get(target?.closest<HTMLElement>('.cv-unite')?.dataset.unite ?? '');
     if (frame?.mode === 'face') void setAppView(frame.app, frame.work, 'open', {focus: false}).then(() => revealFrame(frame));

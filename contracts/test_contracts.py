@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -16,6 +17,8 @@ RETAINED_THREE = ROOT / "fixtures" / "impl-2026-10-29.3"
 RETAINED_SIX = ROOT / "fixtures" / "impl-2026-11-01.2"
 RETAINED_SEVEN = ROOT / "fixtures" / "impl-2026-11-14.1"
 RETAINED_EIGHT = ROOT / "fixtures" / "impl-2026-11-14.2"
+RETAINED_NINE = ROOT / "fixtures" / "impl-2026-12-02.1"
+RETAINED_TEN = ROOT / "fixtures" / "impl-2026-12-03.1"
 LIBRARY = ROOT / "fixtures" / "library"
 # The fixture identities edition impl-2026-11-14.1 locked; edition impl-2026-11-14.2 retains its copies byte-identically
 # under fixtures/impl-2026-11-14.1/ (the same seven files edition impl-2026-11-01.2 retained).
@@ -39,6 +42,74 @@ EDITION_EIGHT_FIXTURES = {
     "spend-review": "186162da87532f368ed3c74faafc46c04780cc7331c095dc92f729bead0f0851",
     "shared-v1/query-receipt": "ccca53f58e24f5ce26e63bf057b58aea9292a8bc8c01d4f77877ead39510bc69",
     "stored/expense-claims-d70710d3": "446e5485a97b1a261b4c5ca6ee6836aee99f43e14140e61f3b41a3dfc97bd059",
+}
+# The fixture identities edition impl-2026-12-02.1 locked; edition impl-2026-12-03.1 retains its copies byte-identically
+# under fixtures/impl-2026-12-02.1/ (edition eight's eight files and the locked-entry specimen).
+EDITION_NINE_FIXTURES = {
+    "canonical-vectors": "eb9a4501813c8c90d8fbb756179a64074dd2df0a31883f39e995601afa9354f9",
+    "command-recovery": "b2539b15b32c7086576bd42aed824d823e5fa4c8ed2f40ed57637cdf79d14ecf",
+    "locked-entry": "19aafb2385f441e964ded0d8a9c1a5e86558b19a31d40c59cd6c5fe1a637820d",
+    "negative-vectors": "dd1d86ae15522d8e9100aca2113c99d87842abb6f9a6361e5e474e2bfc607692",
+    "northstar": "d9acfd8f399d20ea6dbcabc72dca1437c802a1565ca7119c6dd53587b14e1480",
+    "participation": "6bae4550b4ddbbdc5ed092929040fe2420f7352b13de303b88fbe92c968bbe64",
+    "spend-review": "186162da87532f368ed3c74faafc46c04780cc7331c095dc92f729bead0f0851",
+    "shared-v1/query-receipt": "ccca53f58e24f5ce26e63bf057b58aea9292a8bc8c01d4f77877ead39510bc69",
+    "stored/expense-claims-d70710d3": "446e5485a97b1a261b4c5ca6ee6836aee99f43e14140e61f3b41a3dfc97bd059",
+}
+# The fixture identities edition impl-2026-12-03.1 locked; edition impl-2026-12-03.2 retains its copies byte-identically
+# under fixtures/impl-2026-12-03.1/ (edition nine's nine files and the keyed-review specimen).
+EDITION_TEN_FIXTURES = {
+    "canonical-vectors": "eb9a4501813c8c90d8fbb756179a64074dd2df0a31883f39e995601afa9354f9",
+    "command-recovery": "b2539b15b32c7086576bd42aed824d823e5fa4c8ed2f40ed57637cdf79d14ecf",
+    "keyed-review": "2453c817289ea9e0d35627c94464ede2fe2a92c4f3db6189542c0da29e0c0b30",
+    "locked-entry": "19aafb2385f441e964ded0d8a9c1a5e86558b19a31d40c59cd6c5fe1a637820d",
+    "negative-vectors": "3398976d5451cbdac95b90bdf9af7241e51c4b583da9a12e4561dfa2161e4b4d",
+    "northstar": "d9acfd8f399d20ea6dbcabc72dca1437c802a1565ca7119c6dd53587b14e1480",
+    "participation": "6bae4550b4ddbbdc5ed092929040fe2420f7352b13de303b88fbe92c968bbe64",
+    "spend-review": "186162da87532f368ed3c74faafc46c04780cc7331c095dc92f729bead0f0851",
+    "shared-v1/query-receipt": "ccca53f58e24f5ce26e63bf057b58aea9292a8bc8c01d4f77877ead39510bc69",
+    "stored/expense-claims-d70710d3": "446e5485a97b1a261b4c5ca6ee6836aee99f43e14140e61f3b41a3dfc97bd059",
+}
+# Edition impl-2026-12-03.2 (APP-170, ADR-018 amendment of 2026-12-03): the negative vectors it adds, in order, after
+# the retained list of edition impl-2026-12-03.1. None carries `new_content`: the rules judge a new optional member,
+# so both verdicts refuse each one. `admission::tests::VISIBILITY_VECTORS` reproduces every one by name.
+VISIBILITY_VECTORS = (
+    "hidden component naming no view refused",
+    "hidden components out of order refused",
+    "presentation hiding every placed component refused",
+    "hidden component a dialog action opens refused",
+    "hidden component a navigation action targets refused",
+    "record filter whose every target is hidden refused",
+    "empty hidden list refused",
+    "duplicate hidden component refused",
+    "hidden member on a presentation section refused",
+    "hidden member on a view refused",
+)
+# Edition impl-2026-12-03.1 (APP-242, ADR-020 §17.50 to §17.53): the negative vectors it adds, in order, after the
+# retained list of edition impl-2026-12-02.1. Each carries `new_content: true`: it is refused by the authoring verdict
+# and keeps its stored-document verdict. `admission::tests::KEYED_RULES_VECTORS` reproduces every one by name.
+KEYED_RULES_VECTORS = (
+    "matches ranking over a list without one_per_creator refused",
+    "matches summary over a list without one_per_creator refused",
+    "matches ranking fields omitting a key field refused",
+    "matches summary fields omitting a key field refused",
+    "one_per_creator key in a transition create's writable fields refused",
+    "set_now naming a one_per_creator key refused",
+    "initial naming a one_per_creator key refused",
+    "multi_enum field on a source input refused",
+    # APP-242 review, minor 1: edition impl-2026-10-31.4's two authoring rules, which Rust admission's authoring verdict
+    # now judges as well.
+    "duplicate transition in new content refused",
+    "filing create writing a governed enum field without initial refused",
+)
+# APP-242 review, nit 3: a `new_content` vector whose one-path change cannot leave a document the stored-document verdict
+# admits, and the test that shows its stored shape keeps its verdict instead. `admission::tests::STORED_SHAPE_ELSEWHERE`
+# is the same list.
+STORED_SHAPE_ELSEWHERE = {
+    # The key named by set_now must also be written by the filing create, which set_now forbids; `restamp` moves it.
+    "set_now naming a one_per_creator key refused": "KeyedRulesEditionTests.test_no_command_stamps_or_starts_a_key",
+    # The retyped field is a lookup operand, so the stored verdict refuses `lookup type mismatch`; the test appends one.
+    "multi_enum field on a source input refused": "KeyedRulesEditionTests.test_a_source_input_declares_no_multi_enum_field",
 }
 # Edition impl-2026-12-02.1 (APP-236, ADR-020 §17.43): the negative vectors it adds, in order, after the retained list
 # of edition impl-2026-11-14.2; `admission::tests::LOCKED_VECTORS` reproduces every one by name.
@@ -179,14 +250,15 @@ def retained_unchanged_or_leading(case, folder, name):
         case.assertEqual(retained, current, name)
 
 
-def judge(specimen, member):
+def judge(specimen, member, new_content=False):
     """A bundle is judged whole. A specimen that is not a bundle (edition impl-2026-11-14.2's participation.json) is a
     set of independent documents: the vector judges the member its path names, a contract document by `validate` and
-    a problem body (no `kind`) by `validate_problem`."""
+    a problem body (no `kind`) by `validate_problem`. `new_content` selects the authoring verdict (edition
+    impl-2026-12-03.1: a vector that carries `new_content: true`)."""
     if "context" in specimen:
-        return validate_bundle(specimen)
+        return validate_bundle(specimen, new_content=new_content)
     document = specimen[member]
-    return validate(document) if "kind" in document else validate_problem(document)
+    return validate(document, new_content=new_content) if "kind" in document else validate_problem(document)
 
 
 def run_negative_vectors(case, vectors, load):
@@ -208,7 +280,11 @@ def run_negative_vectors(case, vectors, load):
             if vector.get("rehash_receipt"):
                 rehash_receipt(bundle["receipt"])
             with case.assertRaisesRegex(ContractError, vector["expected"]):
-                judge(bundle, path[0])
+                judge(bundle, path[0], vector.get("new_content", False))
+            # An authoring rule narrows nowhere: the stored-document verdict admits the same mutated definition (judged
+            # alone: a bundle's other members are not re-derived from it).
+            if vector.get("new_content") and vector["name"] not in STORED_SHAPE_ELSEWHERE:
+                validate(bundle[path[0]])
 
 
 class ContractTests(unittest.TestCase):
@@ -885,7 +961,16 @@ class ParticipationEditionTests(unittest.TestCase):
     def test_multi_select_receipt_publication_and_problem_bodies(self):
         specimen = self.specimen()
         validate(specimen["multi_select"])
-        validate(specimen["multi_select"], new_content=True)
+        # Edition impl-2026-12-03.1 (APP-242): the specimen's `matched` summary scores by `matches` over the unkeyed
+        # `choices` list, which the authoring verdict now refuses; the specimen is retained unchanged and keeps its
+        # stored-document verdict above. It still meets every other authoring rule: keyed on the compared field, the
+        # same definition validates as new content.
+        with self.assertRaisesRegex(ContractError, "matches measure requires a one_per_creator schema"):
+            validate(specimen["multi_select"], new_content=True)
+        keyed = copy.deepcopy(specimen["multi_select"])
+        keyed["content"]["record_schemas"][0]["one_per_creator"] = ["title"]
+        keyed["digest"] = digest("app-definition", keyed["content"])
+        validate(keyed, new_content=True)
         receipt = specimen["components_receipt"]
         validate(receipt)
         self.assertIn("countdown", [c["kind"] for c in receipt["components"]])
@@ -972,7 +1057,9 @@ class LockedEntryEditionTests(unittest.TestCase):
             validate_problem(body)
 
     def test_locked_vectors_extend_the_retained_list_in_order(self):
-        current = json.loads((ROOT / "fixtures" / "negative-vectors.json").read_text())
+        # This edition's own list is retained in fixtures/impl-2026-12-02.1/ (edition impl-2026-12-03.1 extends the
+        # current list again); the current list keeps it as its leading part (KeyedRulesEditionTests).
+        current = json.loads((RETAINED_NINE / "negative-vectors.json").read_text())
         retained = json.loads((RETAINED_EIGHT / "negative-vectors.json").read_text())
         self.assertEqual(current[:len(retained)], retained)
         added = current[len(retained):]
@@ -985,7 +1072,8 @@ class LockedEntryEditionTests(unittest.TestCase):
 
     def test_locked_is_a_registered_422_carrying_the_code_alone(self):
         self.assertIn("locked", SCHEMA["$defs"]["problem"]["properties"]["code"]["enum"])
-        self.assertEqual(SCHEMA["$id"], "https://getforma.dev/contracts/impl-2026-12-02.1/schema.json")
+        # The schema identity is the current edition's (impl-2026-12-03.2, APP-170, changes it and nothing else here).
+        self.assertEqual(SCHEMA["$id"], "https://getforma.dev/contracts/impl-2026-12-03.2/schema.json")
         self.assertEqual(validate_problem(fixture("locked-entry")["locked"]), {"status": 422, "code": "locked"})
         for status in (400, 404, 409, 412, 413, 429):
             with self.subTest(status=status), self.assertRaisesRegex(ContractError, "locked is 422|only a 429"):
@@ -997,3 +1085,334 @@ class LockedEntryEditionTests(unittest.TestCase):
             validate_problem(body)
         for code in ("requirement_not_met", "unchanged"):
             self.assertEqual(validate_problem(fixture("participation")[code]), {"status": 422, "code": code})
+
+
+class KeyedRulesEditionTests(unittest.TestCase):
+    """Edition impl-2026-12-03.1 (APP-242, ADR-020 §17.50 to §17.53) over the retained edition impl-2026-12-02.1. The
+    authoring verdict (`new_content=True`) gains the participation rules the Release C reviews asked for: a `matches`
+    measure only over a keyed schema whose key fields are all compared; no key field in a transition create's
+    `writable_fields`, in `set_now` or in `initial`; no `multi_enum` field on a source input. The stored-document
+    verdict narrows nowhere and widens in one place: a create with transitions on a keyed schema need not list the
+    key fields."""
+
+    def specimen(self):
+        return fixture("keyed-review")["definition"]
+
+    def edited(self, change, source=None):
+        definition = copy.deepcopy(source or self.specimen())
+        change(definition["content"])
+        definition["digest"] = digest("app-definition", definition["content"])
+        return definition
+
+    def test_edition_retains_edition_nine_byte_identically(self):
+        for name, identity in EDITION_NINE_FIXTURES.items():
+            with self.subTest(fixture=name):
+                self.assertEqual(hashlib.sha256((RETAINED_NINE / (name + ".json")).read_bytes()).hexdigest(), identity)
+                retained_unchanged_or_leading(self, RETAINED_NINE, name)
+        def kept(name):
+            return loads((RETAINED_NINE / (name + ".json")).read_bytes())
+        for name in ("northstar", "spend-review", "stored/expense-claims-d70710d3"):
+            with self.subTest(bundle=name):
+                bundle = kept(name)
+                validate_bundle(bundle)
+                self.assertEqual(bundle["definition"]["digest"], digest("app-definition", bundle["definition"]["content"]))
+        run_negative_vectors(self, json.loads((RETAINED_NINE / "negative-vectors.json").read_text()), kept)
+        specimen = kept("participation")
+        for member in ("definition", "definition_v1", "multi_select", "publication", "components_receipt"):
+            with self.subTest(member=member):
+                validate(specimen[member])
+        for code in ("requirement_not_met", "unchanged"):
+            self.assertEqual(validate_problem(specimen[code]), {"status": 422, "code": code})
+        self.assertEqual(validate_problem(kept("locked-entry")["locked"]), {"status": 422, "code": "locked"})
+        for body in kept("command-recovery")["problems"]:
+            validate_problem(body)
+
+    def test_keyed_rules_vectors_extend_the_retained_list_in_order(self):
+        # This edition's own list is retained in fixtures/impl-2026-12-03.1/ (edition impl-2026-12-03.2 extends the
+        # current list again); the current list keeps it as its leading part (ComponentVisibilityEditionTests).
+        current = json.loads((RETAINED_TEN / "negative-vectors.json").read_text())
+        retained = json.loads((RETAINED_NINE / "negative-vectors.json").read_text())
+        self.assertEqual(current[:len(retained)], retained)
+        added = current[len(retained):]
+        self.assertEqual(tuple(vector["name"] for vector in added), KEYED_RULES_VECTORS)
+        self.assertLessEqual(STORED_SHAPE_ELSEWHERE.keys(), set(KEYED_RULES_VECTORS))
+        # Every vector of this edition judges the authoring verdict; no earlier vector does.
+        self.assertTrue(all(vector.get("new_content") is True for vector in added))
+        self.assertFalse(any("new_content" in vector for vector in retained))
+        run_negative_vectors(self, added, fixture)
+
+    def test_the_specimen_is_regenerated_byte_for_byte(self):
+        self.assertEqual((ROOT / "fixtures" / "keyed-review.json").read_text(),
+                         json.dumps(make_fixtures.keyed_review(), ensure_ascii=False, indent=2) + "\n")
+        # The schema identity is the current edition's (impl-2026-12-03.2, APP-170).
+        self.assertEqual(SCHEMA["$id"], "https://getforma.dev/contracts/impl-2026-12-03.2/schema.json")
+        self.assertEqual(SCHEMA, SOURCE_SCHEMA)
+
+    def test_the_specimen_meets_both_verdicts(self):
+        definition = self.specimen()
+        validate(definition)
+        validate(definition, new_content=True)
+        content = definition["content"]
+        self.assertEqual(content["record_schemas"][1]["one_per_creator"], ["item"])
+        accept = content["commands"][5]
+        self.assertEqual((accept["operation"], accept["writable_fields"], len(accept["transitions"])), ("create", ["status"], 1))
+        # Every earlier worked example still meets the authoring verdict (keyed on `item`, which `matches` compares).
+        for member in ("definition", "definition_v1"):
+            validate(fixture("participation")[member], new_content=True)
+
+    def test_matches_scores_only_a_keyed_list_and_compares_every_key_field(self):
+        """APP-204 review, finding 1: over an unkeyed list a member who files the same right answer five times scores
+        five; with a key field the measure does not compare, one person's entries under two keys could match one
+        expected entry."""
+        def unkey(content):
+            del content["record_schemas"][1]["one_per_creator"]
+        for view, other in ((4, 5), (5, 4)):  # the ranking, then the summary, each as the only `matches` view
+            def alone(content, other=other):
+                del content["views"][other]
+                del content["default_layout"][other]
+            only = self.edited(alone)
+            validate(only, new_content=True)
+            position = min(view, 4)
+            def partial(content, position=position):
+                content["views"][position]["records"]["measure"]["fields"] = ["choice"]
+            for definition, message in ((self.edited(unkey, only), "matches measure requires a one_per_creator schema"),
+                                        (self.edited(partial, only), "matches fields must include every key field")):
+                with self.subTest(view=view, message=message):
+                    with self.assertRaisesRegex(ContractError, message):
+                        validate(definition, new_content=True)
+                    validate(definition)  # a stored definition keeps its verdict
+        # A count over the same unkeyed list is not a score and stays admitted as new content.
+        def counted(content):
+            unkey(content)
+            for view in content["views"][4:]:
+                view["records"]["measure"] = {"op": "count"}
+        validate(self.edited(counted), new_content=True)
+        # A key of two fields: the measure compares both.
+        validate(self.edited(lambda content: content["record_schemas"][1].update(one_per_creator=["item", "choice"])), new_content=True)
+
+    def test_only_a_filing_create_writes_the_key(self):
+        """APP-203 review, finding 3 (and APP-202 review, minor 1): a decision form that offers the key field could
+        give one person two entries for one key."""
+        listed = self.edited(lambda content: content["commands"][5].update(writable_fields=["item", "status"]))
+        with self.assertRaisesRegex(ContractError, "a transition create on a keyed schema cannot write a key field"):
+            validate(listed, new_content=True)
+        # Edition impl-2026-11-14.2 required exactly that shape, so a stored definition that has it keeps loading.
+        validate(listed)
+        # A filing create still writes every key field and an update still none, under both verdicts.
+        for change, message in ((lambda content: content["commands"][3].update(writable_fields=["choice", "status"]),
+                                 "a create on a keyed schema must write every key field"),
+                                (lambda content: content["commands"][5].update(operation="update", transitions=[], writable_fields=["item", "status"]),
+                                 "an update on a keyed schema cannot write a key field")):
+            for new_content in (False, True):
+                with self.subTest(message=message, new_content=new_content), self.assertRaisesRegex(ContractError, message):
+                    validate(self.edited(change), new_content=new_content)
+
+    def test_no_command_stamps_or_starts_a_key(self):
+        """APP-202 review, minor 1 (b) and nit 2 (APP-203 review, nit 7): ADR-020 §5.1 says `initial` and `set_now`
+        never form part of a key."""
+        def restamp(content):
+            content["record_schemas"][1]["one_per_creator"] = ["item", "answered_at"]
+            del content["commands"][3]["set_now"]
+            content["commands"][3]["writable_fields"].append("answered_at")
+            content["commands"].append({"id": "restamp", "record_schema_id": "responses", "operation": "update", "writable_fields": ["choice"],
+                                        "transitions": [], "set_now": ["answered_at"]})
+        with self.assertRaisesRegex(ContractError, "set_now cannot name a key field"):
+            validate(self.edited(restamp), new_content=True)
+        validate(self.edited(restamp))
+        started = self.edited(lambda content: content["record_schemas"][1].update(one_per_creator=["item", "status"]))
+        with self.assertRaisesRegex(ContractError, "initial cannot name a key field"):
+            validate(started, new_content=True)
+        validate(started)
+
+    def test_a_source_input_declares_no_multi_enum_field(self):
+        """APP-202 review, nit 3: admitted, then refused when its query runs."""
+        definition = fixture("northstar")["definition"]
+        definition["content"]["inputs"][1]["fields"].append({"id": "tags", "value_type": {"type": "multi_enum", "values": ["a", "b"]}, "nullable": True})
+        definition["digest"] = digest("app-definition", definition["content"])
+        with self.assertRaisesRegex(ContractError, "source input field cannot be multi_enum"):
+            validate(definition, new_content=True)
+        validate(definition)
+        validate(definition)
+        # A records input may declare one (ADR-020 §17.39): the multi-select specimen keyed on its compared field.
+        keyed = fixture("participation")["multi_select"]
+        keyed["content"]["record_schemas"][0]["one_per_creator"] = ["title"]
+        keyed["digest"] = digest("app-definition", keyed["content"])
+        validate(keyed, new_content=True)
+
+    def test_every_library_bundle_meets_the_authoring_verdict(self):
+        library = ROOT / "fixtures" / "library"
+        for path in sorted(library.glob("*.json")):
+            if path.name != "catalog.json":
+                with self.subTest(bundle=path.name):
+                    validate_bundle(loads(path.read_bytes()), new_content=True)
+
+
+class ComponentVisibilityEditionTests(unittest.TestCase):
+    """Edition impl-2026-12-03.2 (APP-170, ADR-018 amendment of 2026-12-03) over the retained edition impl-2026-12-03.1.
+    A presentation gains the optional `hidden`: the views a saved design shows to nobody. It is appearance only. A
+    hidden view keeps every reference the grammar requires, something stays on the page, every button opens a shown
+    view and every record filter narrows a shown view. Absence keeps every earlier meaning, so every stored or
+    retained document keeps its verdict and digest; both verdicts judge the member alike."""
+
+    def specimen(self):
+        return fixture("component-visibility")["definition"]
+
+    def edited(self, change, source=None):
+        definition = copy.deepcopy(source or self.specimen())
+        change(definition["content"])
+        definition["digest"] = digest("app-definition", definition["content"])
+        return definition
+
+    def refused(self, message, change, source=None):
+        definition = self.edited(change, source)
+        for new_content in (False, True):
+            with self.subTest(message=message, new_content=new_content), self.assertRaisesRegex(ContractError, message):
+                validate(definition, new_content=new_content)
+
+    def test_readme_gives_the_rollback_query_the_composer_campaign_runs(self):
+        """The edition is forward-only for a design with `hidden`. The README gives the operator one read-only
+        statement to run before a rollback; the composer campaign runs the same text against PostgreSQL
+        (`storage::work_presentation_checks` `HIDDEN_IN_USE`). The two must stay character for character alike."""
+        rust = (ROOT.parent / "app/src/storage/work_presentation_checks.rs").read_text()
+        found = re.search(r'const HIDDEN_IN_USE: &str = "(.*?)";\n', rust, re.S)
+        self.assertIsNotNone(found)
+        statement = found.group(1)
+        self.assertTrue(statement.startswith("SELECT ") and statement.endswith(";"))
+        self.assertNotIn("\\", statement)
+        self.assertIsNone(re.search(r"\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|GRANT|CREATE)\b", statement, re.I))
+        readme = (ROOT / "README.md").read_text()
+        section = readme[readme.index("## Edition impl-2026-12-03.2"):readme.index("## Edition impl-2026-12-03.1")]
+        block = "BEGIN TRANSACTION READ ONLY;\nSET LOCAL ROLE genui_owner;\nSELECT set_config('genui.organization_id', '<organization id>', true);\n" + statement + "\n"
+        self.assertEqual(section.count(block), 1)
+        self.assertIn("ROLLBACK;\n```", section[section.index(block):])
+
+    def test_edition_retains_edition_ten_byte_identically(self):
+        for name, identity in EDITION_TEN_FIXTURES.items():
+            with self.subTest(fixture=name):
+                self.assertEqual(hashlib.sha256((RETAINED_TEN / (name + ".json")).read_bytes()).hexdigest(), identity)
+                retained_unchanged_or_leading(self, RETAINED_TEN, name)
+        def kept(name):
+            return loads((RETAINED_TEN / (name + ".json")).read_bytes())
+        for name in ("northstar", "spend-review", "stored/expense-claims-d70710d3"):
+            with self.subTest(bundle=name):
+                bundle = kept(name)
+                validate_bundle(bundle)
+                self.assertEqual(bundle["definition"]["digest"], digest("app-definition", bundle["definition"]["content"]))
+        run_negative_vectors(self, json.loads((RETAINED_TEN / "negative-vectors.json").read_text()), kept)
+        specimen = kept("participation")
+        for member in ("definition", "definition_v1", "multi_select", "publication", "components_receipt"):
+            with self.subTest(member=member):
+                validate(specimen[member])
+        for code in ("requirement_not_met", "unchanged"):
+            self.assertEqual(validate_problem(specimen[code]), {"status": 422, "code": code})
+        self.assertEqual(validate_problem(kept("locked-entry")["locked"]), {"status": 422, "code": "locked"})
+        for body in kept("command-recovery")["problems"]:
+            validate_problem(body)
+        keyed = kept("keyed-review")["definition"]
+        validate(keyed)
+        validate(keyed, new_content=True)
+
+    def test_visibility_vectors_extend_the_retained_list_in_order(self):
+        current = json.loads((ROOT / "fixtures" / "negative-vectors.json").read_text())
+        retained = json.loads((RETAINED_TEN / "negative-vectors.json").read_text())
+        self.assertEqual(current[:len(retained)], retained)
+        added = current[len(retained):]
+        self.assertEqual(tuple(vector["name"] for vector in added), VISIBILITY_VECTORS)
+        # The rules judge a member no earlier document carries, so they are not authoring rules: no vector of this
+        # edition asks for the authoring verdict, and each names this edition's specimen.
+        self.assertFalse(any("new_content" in vector for vector in added))
+        self.assertTrue(all(vector["fixture"] == "component-visibility" for vector in added))
+        run_negative_vectors(self, added, fixture)
+
+    def test_the_specimen_is_regenerated_byte_for_byte(self):
+        self.assertEqual((ROOT / "fixtures" / "component-visibility.json").read_text(),
+                         json.dumps(make_fixtures.component_visibility(), ensure_ascii=False, indent=2) + "\n")
+        self.assertEqual(SCHEMA["$id"], "https://getforma.dev/contracts/impl-2026-12-03.2/schema.json")
+        self.assertEqual(SCHEMA, SOURCE_SCHEMA)
+        hidden = SCHEMA["$defs"]["app_presentation"]["properties"]["hidden"]
+        self.assertEqual((hidden["type"], hidden["minItems"], hidden["maxItems"], hidden["uniqueItems"]), ("array", 1, 23, True))
+        self.assertEqual(hidden["items"], SCHEMA["$defs"]["app_section"]["properties"]["components"]["items"])
+        self.assertNotIn("hidden", SCHEMA["$defs"]["app_presentation"]["required"])
+
+    def test_the_specimen_meets_both_verdicts_and_hiding_is_presentation_only(self):
+        definition = self.specimen()
+        validate(definition)
+        validate(definition, new_content=True)
+        content = definition["content"]
+        self.assertEqual(content["presentation"]["hidden"], ["count"])
+        # The hidden view keeps every reference the grammar requires: its view, its layout position and its section.
+        self.assertIn("count", [view["id"] for view in content["views"]])
+        self.assertIn("count", [position["view_id"] for position in content["default_layout"]])
+        self.assertIn("count", content["presentation"]["sections"][0]["components"])
+        # Showing it again is the same definition without the member: nothing but the presentation differs, so no
+        # input, schema, command, view, filter or layout changes with visibility.
+        shown = self.edited(lambda c: c["presentation"].pop("hidden"))
+        validate(shown)
+        validate(shown, new_content=True)
+        self.assertNotEqual(shown["digest"], definition["digest"])
+        without = lambda c: {key: value for key, value in c.items() if key != "presentation"}
+        self.assertEqual(canonical(without(shown["content"])), canonical(without(content)))
+        rest = lambda p: {key: value for key, value in p.items() if key != "hidden"}
+        self.assertEqual(rest(shown["content"]["presentation"]), rest(content["presentation"]))
+
+    def test_absence_keeps_every_earlier_meaning(self):
+        # No earlier definition carries the member, and each keeps its verdict and digest under this edition.
+        earlier = [fixture(name)["definition"] for name in ("northstar", "spend-review", "keyed-review")]
+        earlier += [fixture("participation")[member] for member in ("definition", "definition_v1", "multi_select")]
+        earlier += [loads(path.read_bytes())["definition"] for path in sorted(LIBRARY.glob("*.json")) if path.name != "catalog.json"]
+        self.assertGreater(len(earlier), 20)
+        for definition in earlier:
+            with self.subTest(app=definition["content"]["title"]):
+                self.assertNotIn("hidden", definition["content"].get("presentation", {}))
+                validate(definition)
+                self.assertEqual(definition["digest"], digest("app-definition", definition["content"]))
+
+    def test_a_hidden_component_keeps_every_required_reference(self):
+        # Hiding is not removal: taking the hidden view out of its section or out of the layout is refused as before.
+        self.refused("presentation must reach every view", lambda c: c["presentation"]["sections"][0].update(components=["total"]))
+        self.refused("layout must name each view exactly once",
+                     lambda c: c.update(default_layout=[p for p in c["default_layout"] if p["view_id"] != "count"]))
+        # The list names views of this definition only, and nothing else carries it.
+        self.refused("unknown hidden component", lambda c: c["presentation"].update(hidden=["missing"]))
+        for value in (["https://example.invalid"], [uid_text()], [{"view_id": "count"}], "count", ["Count"]):
+            self.refused("schema:", lambda c, value=value: c["presentation"].update(hidden=value))
+        self.refused("schema:", lambda c: c["presentation"]["sections"][0].update(hidden=True))
+        self.refused("schema:", lambda c: c["presentation"]["actions"][0].update(hidden=True))
+        self.refused("schema:", lambda c: c["views"][2].update(hidden=True))
+        self.refused("schema:", lambda c: c.update(hidden=["count"]))
+
+    def test_what_stays_on_the_page_still_works(self):
+        # Something is shown.
+        self.refused("presentation must show a component", lambda c: c["presentation"].update(hidden=["count", "ledger", "total"]))
+        # Every button opens a shown view, whatever its behavior.
+        self.refused("hidden component is an action target", lambda c: c["presentation"].update(hidden=["add"]))
+        self.refused("hidden component is an action target", lambda c: c["presentation"].update(hidden=["ledger"]))
+        # Every record filter narrows a shown view; one shown target is enough (the specimen's filter).
+        self.refused("record filter has no visible target", lambda c: c["record_filters"][0].update(targets=["count"]))
+        # One list has one encoding.
+        self.refused("hidden components out of order", lambda c: c["presentation"].update(hidden=["total", "count"]))
+        self.refused("schema:", lambda c: c["presentation"].update(hidden=[]))
+        self.refused("schema:", lambda c: c["presentation"].update(hidden=["count", "count"]))
+        validate(self.edited(lambda c: c["presentation"].update(hidden=["count", "total"])))
+        # A form can be hidden once no button opens it: it is placed like any other view, and its command is unchanged.
+        def hide_form(c):
+            c["presentation"]["actions"] = [c["presentation"]["actions"][1]]
+            c["presentation"]["sections"][1]["components"] = ["ledger", "add"]
+            c["presentation"]["hidden"] = ["add"]
+        hidden_form = self.edited(hide_form)
+        validate(hidden_form)
+        validate(hidden_form, new_content=True)
+        self.assertEqual(hidden_form["content"]["commands"], self.specimen()["content"]["commands"])
+        # Without sections the page is every view: all but one may be hidden once no button targets them.
+        def flat(c, hidden):
+            c["presentation"].pop("sections")
+            c["presentation"]["actions"] = []
+            c["presentation"]["hidden"] = hidden
+        validate(self.edited(lambda c: flat(c, ["add", "count", "total"])))
+        self.refused("presentation must show a component", lambda c: flat(c, ["add", "count", "ledger", "total"]))
+        self.refused("record filter has no visible target", lambda c: flat(c, ["add", "count", "ledger"]))
+
+
+def uid_text():
+    return "00000000-0000-4000-8000-000000000001"
+

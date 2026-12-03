@@ -212,3 +212,42 @@ Victor delegated product and design calls on 2026-11-28. Claude decided these wh
 The ledger's "Cancel authority", R-M1, R-m1 and R-m3 sections and E11 are unchanged. J5 replaces the claim order within an organization.
 
 Revised 2026-12-02, before merge, after an independent review of the design's pull request (#172): the J4, J5, J7, J8, J9, J10, J11 and J12 rows above carry the review's fixes. Three more rules sit in the design and supersede nothing here: a finish that fails on a constraint writes `failed` / `commit_refused` in a new fenced transaction, and a panic `handler_panic` (design §3.3); a key outside staging is minted per claim and a refused finish deletes it (§3.4); revoking an agent token stops the jobs it enqueued, and a composer handler rereads the member's standing before each model call (§3.6).
+
+## 2026-12-02: B25, the import bound the parser's fuel keeps (APP-087)
+
+Victor delegated product and design calls on 2026-11-28. Claude decided this while closing APP-087's parser residuals; the measurement and the reasoning are in the [record](../../evidence/APP-017/parser-packaging/residuals-2026-12-02.md), section 1. It takes effect when APP-087's pull request merges. It is labelled B25 so that the next contract edition copies it into ADR-009's Amendments table as the row after B24, with a "Fixed by B25" line under the review dispositions.
+
+| Id | Was | Now | Supersedes |
+| --- | --- | --- | --- |
+| B25 | B24's promised bounds: CSV ≤ min(100,000, ⌊80,000 / columns⌋) records (16,000 for five columns); XLSX ≤ 50,000 cells | Fuel stays 5 × 10⁹ and the guest is unchanged, so nothing is requalified. The promise is the largest round cell count at which a file whose cells average 128 characters still parses: CSV ≤ min(100,000, ⌊50,000 / columns⌋) records (10,000 for five columns) and XLSX ≤ 40,000 cells. A larger or more text-heavy file still ends `failed` with `fuel_exhausted`, never a partial result. | The bounds in B24's row (ADR-009:33) and in D9.2's B24 sentence (ADR-009:45); the "Parser packaging review M4 (fuel)" disposition (ADR-009:237) keeps its history, and its bounds are B25's from this date. |
+
+**Why.** B24's figures were the largest sizes seen to parse once, with one-character cells. Measured 2026-12-02: about 60,500 fuel per one-character CSV cell plus about 230 per further character, and about 85,000 plus about 260 for XLSX. 16,000 five-column records end `fuel_exhausted` once cells average 16 characters, and 50,000 XLSX cells do at 64. A promise ordinary content breaks is not a promise.
+
+**Test.** `imports::sandbox::tests::csv_record_bound_is_fuel_derived` holds the CSV side against the actual parser; APP-017 Task A5's record bound test is written against B25.
+
+**Why here and not in ADR-009.** As this file's opening says, one byte added to ADR-009 fails `contracts/lock.py check` until a new contract edition opens, and APP-087 opens none.
+
+## 2026-12-03: a plain count of a field counts its known values (D9.7; APP-021, review of PR #212)
+
+Victor delegated product and design calls on 2026-11-28. Claude decided this while applying the independent review of [APP-021](../../Tickets/0-backlog/APP-021.md)'s pull request (#212), which found that the engine and ADR-009 disagreed. It takes effect when that pull request merges.
+
+**Amended:** ADR-009:120, "A sum, count or ratio over a column holding any unknown value is refused with `unknown_value_in_aggregate`, never computed over the rest (m9)."
+
+**The rule from this date.**
+- A `sum` over a column holding any unknown value is refused with `unknown_value_in_aggregate`, with or without a ratio.
+- A `ratio` is refused with the same code when any measure it reads, a `count` or a `sum`, is over a column holding an unknown value.
+- A plain `count` of a field, one that no ratio reads, is the number of rows whose value is known. It is not refused. `min` and `max` of a field are over its known values, as before.
+
+**Why.**
+- A sum that leaves a value out shows a total that treats the missing value as zero. That is a hidden assumption, so it refuses.
+- A count of a field says how many values are known. It assumes nothing about the missing ones.
+- A ratio divides one measure by another. If one of them left rows out, the two would describe different sets of rows, so a ratio refuses.
+- Refusing a plain count would turn working cards into refusals: the pitch library's `incident-timeline` `totals` view counts `minutes_to_resolve`, which is empty for an open incident, and so would any member's card that counts an optional field.
+
+**Cost.**
+- The same `count(field)` runs alone and refuses when a ratio reads it.
+- A card that counts an optional field does not say how many rows had no value. A definition that means "rows" counts a field that is never empty.
+
+**The other choice, not taken:** keep D9.7's sentence, refuse every count over an unknown value, and change `incident-timeline` to count a field that is never empty. It changes a published library definition and every member card that counts an optional field, for no gain in truth: the count shown today is already exact for what it counts.
+
+**Tests** (`app/runtime/test_query_worker.py`): `test_a_sum_over_an_unknown_value_is_refused_with_or_without_a_ratio` (the sum refuses alone, per group and beside a `max`; `count`, `min` and `max` of the same column are `1`, `5`, `5`) and `test_ratio_over_an_unknown_value_is_refused_never_computed_over_the_rest` (a count that a ratio reads refuses). `app/runtime/query_engine.py`, deviation 8, "Unknown values", cites this section.

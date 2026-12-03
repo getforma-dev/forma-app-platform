@@ -270,7 +270,7 @@ def guard_holds(guard, state):
 
 
 
-def _presentation(presentation, views):
+def _presentation(presentation, views, filters=()):
     sections = unique(presentation.get("sections", []), "id", "presentation section")
     actions = unique(presentation.get("actions", []), "id", "presentation action")
     placed = []
@@ -292,6 +292,20 @@ def _presentation(presentation, views):
             require(action["target"] in placed, "navigation target is not placed")
     if sections:
         require(set(placed) | dialogs == views.keys(), "presentation must reach every view")
+    # Edition impl-2026-12-03.2 (APP-170, ADR-018 amendment of 2026-12-03): `hidden` names the views this saved design
+    # shows to nobody. It is appearance only: a hidden view keeps its place in the layout and in its section, so the
+    # rules above judge it as before, and a later design shows it again by leaving it out of the list. Whatever stays
+    # on the page must still work: something is shown, every button opens a shown view and every record filter
+    # narrows a shown view. One list has one encoding (ascending; the schema refuses an empty or repeating list).
+    hidden = presentation.get("hidden", [])
+    if hidden:
+        require(set(hidden) <= views.keys(), "unknown hidden component")
+        require(hidden == sorted(hidden), "hidden components out of order")
+        require(any(view not in hidden for view in (placed if sections else views)), "presentation must show a component")
+        for action in actions.values():
+            require(action["target"] not in hidden, "hidden component is an action target")
+        for item in filters:
+            require(any(target not in hidden for target in item["targets"]), "record filter has no visible target")
 
 
 
@@ -300,7 +314,7 @@ RECORD_KINDS = ("records_list", "record_summary", "record_trend", "record_rankin
 # input among every record the viewer may read, so a record filter never narrows it; filters target the other kinds.
 FILTERED_KINDS = ("records_list", "record_summary", "record_trend", "record_ranking", "record_budget")
 
-def _record_component(view, inputs, records):
+def _record_component(view, inputs, records, new_content=False):
     config = view.get("records")
     require(isinstance(config, dict), "record component requires records configuration")
     require("query" not in view and "command_id" not in view and "text" not in view, "record component cannot carry query, command or literal text")
@@ -343,6 +357,14 @@ def _record_component(view, inputs, records):
             require(name in fields and name in key_fields, "unknown matches field")
             require(fields[name]["value_type"] == key_fields[name]["value_type"], "matches field types differ")
             require(fields[name]["value_type"]["type"] != "multi_enum", "matches field cannot be multi_enum")
+        # Edition impl-2026-12-03.1 (APP-242, ADR-020 §17.50): `matches` counts matching entries, so it scores a person
+        # once per key only over a list that keeps one entry per creator per key, and only when every key field is
+        # among the compared fields (otherwise one person's entries under two keys could match one expected entry).
+        # New content only (see `validate`): a stored definition keeps its verdict.
+        if new_content:
+            keys = schema.get("one_per_creator")
+            require(keys is not None, "matches measure requires a one_per_creator schema")
+            require(set(keys) <= set(measure["fields"]), "matches fields must include every key field")
     if "date_field" in config:
         field = fields.get(config["date_field"])
         require(field is not None and field["value_type"]["type"] == "date", "record trend requires date field")
@@ -393,8 +415,20 @@ def _definition(content, new_content=False):
         for field in collection["fields"]:
             if field["value_type"]["type"] == "reference":
                 require(field["value_type"]["target_input"] in inputs, "unknown reference target")
+    # Edition impl-2026-12-03.1 (APP-242, ADR-020 §17.53): the typed engine reads a multi_enum column of a records
+    # input only (§17.39), so a source input that declares one is refused when its query runs. New content only.
+    if new_content:
+        for item in inputs.values():
+            require(item["kind"] == "records" or all(field["value_type"]["type"] != "multi_enum" for field in item["fields"]),
+                    "source input field cannot be multi_enum")
     # Edition impl-2026-11-14.2 (ADR-020 C2): one entry per creator per key, on an own schema only. The filer always
     # chooses the key and a key never moves, so every create writes every key field and no update writes one.
+    # Edition impl-2026-12-03.1 (APP-242, ADR-020 §17.51): only a filing create (no transitions) chooses the key. A
+    # create with transitions decides an existing entry, as an update does, so it need not list the key fields (both
+    # verdicts) and new content may not list one; a stored definition of edition impl-2026-11-14.2, whose transition
+    # creates had to list them, keeps its verdict, and storage refuses any change of a stored key (§17.48). New
+    # content also never stamps a key (`set_now`) or gives one an `initial` value (§17.52; §5.1 says neither forms
+    # part of a key).
     for name, schema in records.items():
         if "one_per_creator" not in schema:
             continue
@@ -405,8 +439,14 @@ def _definition(content, new_content=False):
         for command in commands.values():
             if command["record_schema_id"] != name:
                 continue
-            if command["operation"] == "create":
+            if new_content:
+                require(not set(keys) & {rule["field_id"] for rule in command.get("initial", [])}, "initial cannot name a key field")
+                require(not set(keys) & set(command.get("set_now", [])), "set_now cannot name a key field")
+            if command["operation"] == "create" and not command["transitions"]:
                 require(set(keys) <= set(command["writable_fields"]), "a create on a keyed schema must write every key field")
+            elif command["operation"] == "create":
+                require(not new_content or not set(keys) & set(command["writable_fields"]),
+                        "a transition create on a keyed schema cannot write a key field")
             else:
                 require(not set(keys) & set(command["writable_fields"]), "an update on a keyed schema cannot write a key field")
     for command in commands.values():
@@ -458,7 +498,7 @@ def _definition(content, new_content=False):
             require(governed & set(command["writable_fields"]) <= declared, "create writing a governed enum field requires initial")
     for view in views.values():
         if view["kind"] in RECORD_KINDS:
-            _record_component(view, inputs, records)
+            _record_component(view, inputs, records, new_content)
             continue
         require("records" not in view, "records configuration only belongs to record components")
         if view["kind"] == "form":
@@ -530,7 +570,7 @@ def _definition(content, new_content=False):
     if "record_filters" in content:
         _record_filters(content["record_filters"], views, inputs)
     if "presentation" in content:
-        _presentation(content["presentation"], views)
+        _presentation(content["presentation"], views, content.get("record_filters", ()))
     for link in content["links"]:
         require(link["from_view"] in views and link["to_view"] in views and link["input_id"] in inputs, "unknown link target")
 
@@ -538,8 +578,12 @@ def _definition(content, new_content=False):
 def validate(entity, *, new_content=False):
     """One contract document. `new_content=True` is the authoring verdict: it adds the edition impl-2026-10-31.4
     definition rules for content being made now (APP-113: no duplicate (field, from, to) transition; a filing create
-    writing an enum field another command governs declares its `initial`). The default is the stored-document
-    verdict, unchanged from edition impl-2026-10-29.3, so a stored or retained document never changes verdict."""
+    writing an enum field another command governs declares its `initial`) and the edition impl-2026-12-03.1 ones
+    (APP-242: a `matches` measure only over a keyed schema whose key fields are all compared; no key field in a
+    transition create's `writable_fields`, in `set_now` or in `initial`; no `multi_enum` field on a source input). The
+    default is the stored-document verdict, so a stored or retained document never changes verdict: no later edition
+    narrows it, and edition impl-2026-12-03.1 widens it in one place (a create with transitions on a keyed schema need
+    not list the key fields)."""
     raw = canonical(entity)
     require(len(raw) <= 1024 * 1024, "document exceeds 1 MiB")
     errors = sorted(VALIDATOR.iter_errors(entity), key=lambda e: str(list(e.path)))

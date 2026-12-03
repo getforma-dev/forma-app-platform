@@ -1,0 +1,489 @@
+{
+  "definition": {
+    "kind": "app_definition",
+    "schema_version": 2,
+    "organization_id": "00000000-0000-4000-8000-000000000154",
+    "app_id": "00000000-0000-4000-8000-000000000155",
+    "revision_id": "00000000-0000-4000-8000-000000000156",
+    "content": {
+      "title": "Keyed review",
+      "description": "Synthetic contract example (ADR-020 §17.50 to §17.52): keyed responses a reviewer accepts; no runtime or result is claimed.",
+      "inputs": [
+        {
+          "id": "items",
+          "contract_id": "items_v1",
+          "contract_version": 1,
+          "kind": "records",
+          "fields": [
+            {
+              "id": "prompt",
+              "value_type": {
+                "type": "text"
+              },
+              "nullable": false
+            },
+            {
+              "id": "state",
+              "value_type": {
+                "type": "enum",
+                "values": [
+                  "open",
+                  "closed"
+                ]
+              },
+              "nullable": false
+            },
+            {
+              "id": "opened_at",
+              "value_type": {
+                "type": "timestamp"
+              },
+              "nullable": false
+            }
+          ],
+          "coverage": "complete"
+        },
+        {
+          "id": "responses",
+          "contract_id": "responses_v1",
+          "contract_version": 1,
+          "kind": "records",
+          "fields": [
+            {
+              "id": "item",
+              "value_type": {
+                "type": "reference",
+                "target_input": "items"
+              },
+              "nullable": false
+            },
+            {
+              "id": "choice",
+              "value_type": {
+                "type": "enum",
+                "values": [
+                  "a",
+                  "b",
+                  "c",
+                  "d"
+                ]
+              },
+              "nullable": false
+            },
+            {
+              "id": "status",
+              "value_type": {
+                "type": "enum",
+                "values": [
+                  "filed",
+                  "accepted"
+                ]
+              },
+              "nullable": false
+            },
+            {
+              "id": "answered_at",
+              "value_type": {
+                "type": "timestamp"
+              },
+              "nullable": false
+            }
+          ],
+          "coverage": "complete"
+        },
+        {
+          "id": "expected",
+          "contract_id": "expected_v1",
+          "contract_version": 1,
+          "kind": "records",
+          "fields": [
+            {
+              "id": "item",
+              "value_type": {
+                "type": "reference",
+                "target_input": "items"
+              },
+              "nullable": false
+            },
+            {
+              "id": "choice",
+              "value_type": {
+                "type": "enum",
+                "values": [
+                  "a",
+                  "b",
+                  "c",
+                  "d"
+                ]
+              },
+              "nullable": false
+            }
+          ],
+          "coverage": "complete"
+        }
+      ],
+      "views": [
+        {
+          "id": "respond",
+          "kind": "form",
+          "renderer_version": 1,
+          "title": "respond",
+          "command_id": "respond"
+        },
+        {
+          "id": "timer",
+          "kind": "countdown",
+          "renderer_version": 1,
+          "title": "Time left",
+          "records": {
+            "version": 1,
+            "input_id": "items",
+            "schema_id": "items",
+            "timestamp_field": "opened_at",
+            "offset_seconds": 30,
+            "closed_when": {
+              "field_id": "state",
+              "comparison": "eq",
+              "value": {
+                "type": "enum",
+                "value": "closed"
+              }
+            }
+          }
+        },
+        {
+          "id": "item_list",
+          "kind": "records_list",
+          "renderer_version": 1,
+          "title": "Items",
+          "records": {
+            "version": 1,
+            "input_id": "items",
+            "schema_id": "items",
+            "columns": [
+              "prompt",
+              "state",
+              "opened_at"
+            ]
+          }
+        },
+        {
+          "id": "response_count",
+          "kind": "record_summary",
+          "renderer_version": 1,
+          "title": "Responses",
+          "records": {
+            "version": 1,
+            "input_id": "responses",
+            "schema_id": "responses",
+            "measure": {
+              "op": "count"
+            }
+          }
+        },
+        {
+          "id": "leaderboard",
+          "kind": "record_ranking",
+          "renderer_version": 1,
+          "title": "Leaderboard",
+          "records": {
+            "version": 1,
+            "input_id": "responses",
+            "schema_id": "responses",
+            "group_by": "creator",
+            "measure": {
+              "op": "matches",
+              "key_input": "expected",
+              "fields": [
+                "item",
+                "choice"
+              ]
+            },
+            "limit": 50
+          }
+        },
+        {
+          "id": "matched",
+          "kind": "record_summary",
+          "renderer_version": 1,
+          "title": "Matched",
+          "records": {
+            "version": 1,
+            "input_id": "responses",
+            "schema_id": "responses",
+            "measure": {
+              "op": "matches",
+              "key_input": "expected",
+              "fields": [
+                "item",
+                "choice"
+              ]
+            }
+          }
+        }
+      ],
+      "record_schemas": [
+        {
+          "id": "items",
+          "version": 1,
+          "fields": [
+            {
+              "id": "prompt",
+              "value_type": {
+                "type": "text"
+              },
+              "nullable": false
+            },
+            {
+              "id": "state",
+              "value_type": {
+                "type": "enum",
+                "values": [
+                  "open",
+                  "closed"
+                ]
+              },
+              "nullable": false
+            },
+            {
+              "id": "opened_at",
+              "value_type": {
+                "type": "timestamp"
+              },
+              "nullable": false
+            }
+          ]
+        },
+        {
+          "id": "responses",
+          "version": 1,
+          "fields": [
+            {
+              "id": "item",
+              "value_type": {
+                "type": "reference",
+                "target_input": "items"
+              },
+              "nullable": false
+            },
+            {
+              "id": "choice",
+              "value_type": {
+                "type": "enum",
+                "values": [
+                  "a",
+                  "b",
+                  "c",
+                  "d"
+                ]
+              },
+              "nullable": false
+            },
+            {
+              "id": "status",
+              "value_type": {
+                "type": "enum",
+                "values": [
+                  "filed",
+                  "accepted"
+                ]
+              },
+              "nullable": false
+            },
+            {
+              "id": "answered_at",
+              "value_type": {
+                "type": "timestamp"
+              },
+              "nullable": false
+            }
+          ],
+          "visibility": "own",
+          "one_per_creator": [
+            "item"
+          ]
+        },
+        {
+          "id": "expected",
+          "version": 1,
+          "fields": [
+            {
+              "id": "item",
+              "value_type": {
+                "type": "reference",
+                "target_input": "items"
+              },
+              "nullable": false
+            },
+            {
+              "id": "choice",
+              "value_type": {
+                "type": "enum",
+                "values": [
+                  "a",
+                  "b",
+                  "c",
+                  "d"
+                ]
+              },
+              "nullable": false
+            }
+          ],
+          "visibility": "own"
+        }
+      ],
+      "commands": [
+        {
+          "id": "post",
+          "record_schema_id": "items",
+          "operation": "create",
+          "writable_fields": [
+            "prompt",
+            "state"
+          ],
+          "transitions": [],
+          "initial": [
+            {
+              "field_id": "state",
+              "value": "open"
+            }
+          ],
+          "reviewer_only": true,
+          "set_now": [
+            "opened_at"
+          ]
+        },
+        {
+          "id": "close",
+          "record_schema_id": "items",
+          "operation": "update",
+          "writable_fields": [
+            "state"
+          ],
+          "transitions": [],
+          "reviewer_only": true
+        },
+        {
+          "id": "reopen",
+          "record_schema_id": "items",
+          "operation": "update",
+          "writable_fields": [
+            "state"
+          ],
+          "transitions": [],
+          "reviewer_only": true,
+          "set_now": [
+            "opened_at"
+          ]
+        },
+        {
+          "id": "respond",
+          "record_schema_id": "responses",
+          "operation": "create",
+          "writable_fields": [
+            "item",
+            "choice",
+            "status"
+          ],
+          "transitions": [],
+          "requires": [
+            {
+              "via": "item",
+              "field_id": "state",
+              "comparison": "eq",
+              "value": {
+                "type": "enum",
+                "value": "open"
+              }
+            },
+            {
+              "via": "item",
+              "field_id": "opened_at",
+              "comparison": "gte",
+              "value": {
+                "type": "now",
+                "offset_seconds": -30
+              }
+            }
+          ],
+          "initial": [
+            {
+              "field_id": "status",
+              "value": "filed"
+            }
+          ],
+          "set_now": [
+            "answered_at"
+          ]
+        },
+        {
+          "id": "add_expected",
+          "record_schema_id": "expected",
+          "operation": "create",
+          "writable_fields": [
+            "item",
+            "choice"
+          ],
+          "transitions": [],
+          "reviewer_only": true
+        },
+        {
+          "id": "accept",
+          "record_schema_id": "responses",
+          "operation": "create",
+          "writable_fields": [
+            "status"
+          ],
+          "transitions": [
+            {
+              "field_id": "status",
+              "from": "filed",
+              "to": "accepted"
+            }
+          ],
+          "reviewer_only": true
+        }
+      ],
+      "links": [],
+      "default_layout": [
+        {
+          "view_id": "respond",
+          "column": 0,
+          "row": 0,
+          "width": 12
+        },
+        {
+          "view_id": "timer",
+          "column": 0,
+          "row": 1,
+          "width": 12
+        },
+        {
+          "view_id": "item_list",
+          "column": 0,
+          "row": 2,
+          "width": 12
+        },
+        {
+          "view_id": "response_count",
+          "column": 0,
+          "row": 3,
+          "width": 12
+        },
+        {
+          "view_id": "leaderboard",
+          "column": 0,
+          "row": 4,
+          "width": 12
+        },
+        {
+          "view_id": "matched",
+          "column": 0,
+          "row": 5,
+          "width": 12
+        }
+      ]
+    },
+    "digest": "sha256:7ce4d7c34e4bd8801809ce4e7b5513e248cc2ee275d32c1a83b3256a6d56726a"
+  }
+}

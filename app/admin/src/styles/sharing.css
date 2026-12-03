@@ -9,7 +9,8 @@
 .share-primary { border: 1px solid #293f34; border-radius: 10px; padding: 11px 16px; color: #fff; background: #293f34; font: inherit; cursor: pointer; }
 .share-primary:hover { background: #3b5849; }
 .share-danger { color: #973e3a; border-color: #ead9d6; }
-.share-dialog button:disabled,.shared-page button:disabled,.connected-app button:disabled { cursor: wait; opacity: .55; }
+/* APP-090 (review round 4): a busy or unavailable control keeps its text at full strength and shows its state with a dashed edge. */
+.share-dialog :is(button, input, select, textarea):disabled,.shared-page button:disabled,.connected-app button:disabled { cursor: wait; opacity: 1; border-style: dashed; -webkit-text-fill-color: currentColor; }
 .share-dialog :focus-visible,.shared-page :focus-visible,.connected-app :focus-visible { outline: 3px solid #658f70; outline-offset: 3px; }
 .share-app-title { font-size: 18px; margin: 17px 0 8px; overflow-wrap: anywhere; }
 .share-policy { text-transform: uppercase; letter-spacing: .12em; font-size: 10px; font-weight: 700; color: #627968; line-height: 1.8; }
@@ -17,10 +18,13 @@
 .share-create { display: grid; grid-template-columns: 1fr 150px; gap: 14px; margin-top: 24px; }
 .share-create label { display: grid; gap: 7px; color: #35443b; font-size: 12px; font-weight: 600; }
 .share-create input[type=email],.share-create select { width: 100%; box-sizing: border-box; border: 1px solid #cfd7ce; border-radius: 9px; padding: 10px; color: #293f34; background: #fff; font: inherit; font-size: 14px; }
+.share-create input::placeholder { color: #5d6a61; opacity: 1; }
 .share-create .share-check { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin-top: 5px; font-size: 13px; }
 .share-check input { accent-color: #365e45; width: 16px; height: 16px; }
 .share-create .share-help,.share-status { grid-column: 1 / -1; margin: 0; }
 .share-status { min-height: 20px; font-size: 13px; color: #475f4c; overflow-wrap: anywhere; }
+/* APP-090: the dialog keeps its own light palette whatever the reader's setting, and so do its links. */
+.share-dialog a { color: #293f34; }
 .share-create .share-primary { justify-self: start; }
 .share-person { padding: 15px 0; border-top: 1px solid #e8ebe5; }
 .share-person strong { font-size: 13px; overflow-wrap: anywhere; }

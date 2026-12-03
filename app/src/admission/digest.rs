@@ -79,6 +79,81 @@ pub fn normalized_rows<'a>(
     Ok(identity(hasher))
 }
 
+/// APP-020: the deterministic normal form of one admitted typed query, the
+/// value the engine receives and a receipt's `predicate_digest` names. Two
+/// spellings of one query have one normal form, so one canonical encoding
+/// (forma-json-v1, which already fixes member order, whitespace and string
+/// escapes) and one [`QUERY`] identity.
+///
+/// The grammar leaves exactly two orders without meaning, and the normal
+/// form fixes both:
+///
+/// 1. `inputs` is a set (the contract's `uniqueItems`); every field reference
+///    names its own input. It is sorted.
+/// 2. Adjacent `filter` operations are one conjunction. Each maximal run of
+///    them is sorted by its canonical bytes, and an exact repeat is dropped.
+///
+/// Every other order is meaning and is kept: the operations of the pipeline,
+/// `project` fields and `aggregate` groups and measures (the result's column
+/// order), and `sort` fields (precedence). Literals have one admitted
+/// spelling each (admission refuses `+7`, `007` and a zone offset), so none is
+/// rewritten. Normalizing a normal form changes nothing.
+///
+/// Because `inputs` is sorted, its order carries nothing: `inputs[0]` of a
+/// normal form is the first id in byte order, not "the primary input".
+/// Single-input views are the only ones that run today, so readers of
+/// `inputs[0]` (`storage::Parameters::apply`, `storage::view_query`) are
+/// safe. When `lookup` runs (APP-020 clause 1), it must name each side by its
+/// field references (`left.input_id`, `right.input_id`), never by position
+/// in `inputs` (APP-020 review).
+///
+/// The value is not judged here: admission did that. A value that is not a
+/// query object with an `inputs` array of strings and an `operations` array
+/// is refused.
+pub fn normal_query(query: &Value) -> Result<Value, AdmissionError> {
+    let refused = |path: &str, rule: &str| AdmissionError::Encoding(format!("{path}: {rule}"));
+    let mut normal = query
+        .as_object()
+        .cloned()
+        .ok_or_else(|| refused("$", "expected a query object"))?;
+    let mut inputs: Vec<&str> = query
+        .get("inputs")
+        .and_then(Value::as_array)
+        .and_then(|inputs| inputs.iter().map(Value::as_str).collect())
+        .ok_or_else(|| refused("$.inputs", "expected input ids"))?;
+    inputs.sort_unstable();
+    normal.insert("inputs".into(), Value::from(inputs));
+    let operations = query
+        .get("operations")
+        .and_then(Value::as_array)
+        .ok_or_else(|| refused("$.operations", "expected operations"))?;
+    let mut ordered: Vec<Value> = Vec::with_capacity(operations.len());
+    let mut run: Vec<(Vec<u8>, &Value)> = Vec::new();
+    let flush = |run: &mut Vec<(Vec<u8>, &Value)>, ordered: &mut Vec<Value>| {
+        run.sort_by(|left, right| left.0.cmp(&right.0));
+        run.dedup_by(|next, kept| next.0 == kept.0);
+        ordered.extend(run.drain(..).map(|(_, operation)| operation.clone()));
+    };
+    for operation in operations {
+        if operation.get("type").and_then(Value::as_str) == Some("filter") {
+            run.push((canonical::encode(operation)?, operation));
+        } else {
+            flush(&mut run, &mut ordered);
+            ordered.push(operation.clone());
+        }
+    }
+    flush(&mut run, &mut ordered);
+    normal.insert("operations".into(), Value::Array(ordered));
+    Ok(Value::Object(normal))
+}
+
+/// The [`QUERY`] identity of a typed query's [`normal_query`] form: equal for
+/// every spelling of one query, and different whenever anything that carries
+/// meaning differs.
+pub fn normal_query_digest(query: &Value) -> Result<String, AdmissionError> {
+    Ok(digest(QUERY, &canonical::encode(&normal_query(query)?)?))
+}
+
 fn domain_hasher(domain: &str) -> Sha256 {
     assert!(DOMAINS.contains(&domain), "unregistered digest domain");
     let mut hasher = Sha256::new();

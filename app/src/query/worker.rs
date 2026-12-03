@@ -40,7 +40,7 @@
 use crate::{
     admission::{self, digest},
     storage::QueryRun,
-    supervise::{run_confined, Confinement, Killed},
+    supervise::{run_confined_until, Confinement, Killed},
 };
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
@@ -189,6 +189,10 @@ pub struct AdmissionStats {
     pub peak_organization_running: usize,
     pub rejected: usize,
     pub launched: usize,
+    /// APP-024: dispatched children killed because their caller went away.
+    pub cancelled: usize,
+    /// APP-024: admitted runs whose authority was refused after the wait.
+    pub reauthorization_refused: usize,
 }
 
 #[derive(Default)]
@@ -247,11 +251,15 @@ impl Drop for Waiting {
 struct Scratch(PathBuf);
 impl Scratch {
     fn new(root: &Path) -> std::io::Result<Self> {
+        Self::named(root, "q-")
+    }
+    /// A private directory `<root>/<prefix><random>`.
+    fn named(root: &Path, prefix: &str) -> std::io::Result<Self> {
         let mut bytes = [0u8; 16];
         ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes)
             .map_err(|_| std::io::Error::other("random"))?;
         let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let path = root.join(format!("q-{name}"));
+        let path = root.join(format!("{prefix}{name}"));
         fs::DirBuilder::new().mode(0o700).create(&path)?;
         Ok(Self(path))
     }
@@ -300,7 +308,9 @@ fn sha256_file(path: &Path) -> std::io::Result<String> {
 /// Removes a killed fetch's `.fetch-*` temporaries in one organization's
 /// cache directory: every one at start-up, only those older than
 /// [`STALE_FETCH`] before a fetch (a concurrent fetch of another revision
-/// keeps its own file; review m6).
+/// keeps its own file; review m6). A fetch stages in a `.fetch-*` directory
+/// (APP-024), which a cancelled fetch removes itself; one left by a process
+/// that died goes the same way.
 fn remove_stale_fetches(directory: &Path, older_than: Option<Duration>) {
     let Ok(entries) = fs::read_dir(directory) else {
         return;
@@ -320,7 +330,11 @@ fn remove_stale_fetches(directory: &Path, older_than: Option<Duration>) {
                 .is_some_and(|elapsed| elapsed >= age),
         };
         if stale {
-            let _ = fs::remove_file(entry.path());
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                let _ = fs::remove_dir_all(entry.path());
+            } else {
+                let _ = fs::remove_file(entry.path());
+            }
         }
     }
 }
@@ -350,6 +364,22 @@ impl Engine {
 
     pub fn stats(&self) -> AdmissionStats {
         self.running.lock().unwrap_or_else(|e| e.into_inner()).stats
+    }
+
+    /// Holds one of `organization`'s slots (and a task slot) until dropped,
+    /// as a running child would: the campaigns' deterministic queue wait.
+    #[cfg(test)]
+    pub(crate) async fn occupy(&self, organization: &str) -> impl Send {
+        self.admit(organization, Instant::now() + INTERACTIVE_DEADLINE)
+            .await
+            .expect("a free slot")
+    }
+
+    /// Children counted as running now, and the task permits free now.
+    #[cfg(test)]
+    pub(crate) fn running_now(&self) -> (usize, usize) {
+        let running = self.running.lock().unwrap_or_else(|e| e.into_inner()).task;
+        (running, self.task.available_permits())
     }
 
     /// The cached path of a run's revision (inside its organization's cache).
@@ -430,7 +460,21 @@ impl Engine {
     /// here before every spawn; a mismatching file is removed, review m4). A
     /// missing one is fetched by the credentialed child within the request's
     /// remaining budget and verified again before any engine reads it.
-    async fn ensure_cached(&self, run: &QueryRun, until: Instant) -> Result<PathBuf, QueryError> {
+    ///
+    /// APP-024: the fetch child stages its download in a private `.fetch-*`
+    /// directory of the organization's cache (the request's `cache_root`) and
+    /// runs in its own task ([`confined_task`]) that owns that directory and
+    /// the run's `slot`. A caller that goes away during the fetch has the
+    /// child killed and reaped, then the staging directory removed with any
+    /// partial download in it, then the slot freed. The slot comes back on
+    /// success; any failure frees it.
+    async fn ensure_cached(
+        &self,
+        run: &QueryRun,
+        until: Instant,
+        slot: Slot,
+        started: Instant,
+    ) -> Result<Slot, QueryError> {
         let path = self.cached_path(run);
         let source = run
             .source()
@@ -446,7 +490,7 @@ impl Engine {
         };
         if present(&path) {
             if verified(&path) {
-                return Ok(path);
+                return Ok(slot);
             }
             // The bytes are not the bound revision: never served, never kept.
             let _ = fs::remove_file(&path);
@@ -457,12 +501,21 @@ impl Engine {
         let directory = path.parent().ok_or(QueryError::SourceUnavailable)?;
         private_directory(directory).map_err(|_| QueryError::SourceUnavailable)?;
         remove_stale_fetches(directory, Some(STALE_FETCH));
+        let staging =
+            Scratch::named(directory, ".fetch-").map_err(|_| QueryError::SourceUnavailable)?;
+        // The child writes `<cache_root>/o/<organization>/<file>`, so this
+        // root puts the download inside the staging directory.
+        let staged = staging
+            .0
+            .join("o")
+            .join(run.organization())
+            .join(path.file_name().ok_or(QueryError::SourceUnavailable)?);
         let request = json!({
             "organization_id": run.organization(),
             "source_id": source.source(),
             "revision_id": source.revision(),
             "normalized_digest": source.normalized_digest(),
-            "cache_root": self.settings.cache_root,
+            "cache_root": staging.0,
         });
         let remaining = until.saturating_duration_since(Instant::now());
         if remaining < Duration::from_millis(1) {
@@ -477,9 +530,41 @@ impl Engine {
             core: 0,
         };
         let bytes = serde_json::to_vec(&request).map_err(|_| QueryError::SourceUnavailable)?;
-        let output = run_confined(command, Cursor::new(bytes), &confinement)
-            .await
-            .map_err(|_| QueryError::SourceUnavailable)?;
+        let running = self.running.clone();
+        let cancelled = Cancelled {
+            event: "query.refused_before_dispatch",
+            organization: run.organization().to_owned(),
+            app: run.app().to_owned(),
+            work: run.work().to_owned(),
+            view: Some(run.view().to_owned()),
+            started,
+        };
+        let (output, (staging, slot)) = confined_task(
+            command,
+            bytes,
+            confinement,
+            (staging, slot),
+            move |(staging, slot)| {
+                drop(staging);
+                drop(slot);
+                running
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .stats
+                    .cancelled += 1;
+                cancelled
+                    .log("caller gone: fetch child killed and reaped, staging removed, slot freed");
+            },
+        )
+        .await
+        .ok_or(QueryError::SourceUnavailable)?;
+        let output = output.map_err(|_| QueryError::SourceUnavailable)?;
+        if output.status.success() {
+            // Atomic within the organization's directory; a child that put
+            // the file in place itself (the test doubles) leaves none here.
+            let _ = fs::rename(&staged, &path);
+        }
+        drop(staging);
         if !output.status.success() || !present(&path) {
             return Err(QueryError::SourceUnavailable);
         }
@@ -488,14 +573,16 @@ impl Engine {
             let _ = fs::remove_file(&path);
             return Err(QueryError::SourceUnavailable);
         }
-        Ok(path)
+        Ok(slot)
     }
 
     /// Executes `run` within `deadline` (capped at [`INTERACTIVE_DEADLINE`]).
     /// Emits one `query.dispatch` log line per child launched, or one
     /// `query.refused_before_dispatch` line when no child runs (APP-076 G6);
     /// a launched child that yields no result adds one
-    /// `query.failed_after_dispatch` line with its code (B1 review m4).
+    /// `query.failed_after_dispatch` line with its code (B1 review m4), and
+    /// a dispatched run whose caller went away adds one
+    /// `query.cancelled_after_dispatch` line instead (APP-024).
     pub async fn execute(
         &self,
         run: &QueryRun,
@@ -503,17 +590,73 @@ impl Engine {
     ) -> Result<WorkerResult, QueryError> {
         let started = Instant::now();
         let until = started + deadline.min(INTERACTIVE_DEADLINE);
-        let refused = |error: QueryError| {
-            log_refused_before_dispatch(run, refusal_code(&error), started.elapsed());
-            error
-        };
         let slot = self
             .admit(run.organization(), until)
             .await
-            .map_err(refused)?;
-        if run.source().is_some() {
-            self.ensure_cached(run, until).await.map_err(refused)?;
+            .map_err(|error| refused_before(run, error, started))?;
+        self.launch(run, slot, started, until).await
+    }
+
+    /// APP-024 (ADR-009 D9.7, design §6.3): [`Engine::execute`] with the
+    /// run's authority checked again **after** its wait for a slot and before
+    /// any cached source reaches a child. A run authorized before a
+    /// revocation (entitlement, membership, epoch, grant or binding) that
+    /// waited in its organization's queue meanwhile never launches: its slot
+    /// is freed at once and the authority's own refusal is returned (the
+    /// outer `Err`, which routes answer as they answer that refusal: the
+    /// uniform 404 for `Denied`). The check is bounded by the same deadline;
+    /// one that outlasts it is [`Failure::QueueExpired`].
+    pub async fn execute_reauthorized(
+        &self,
+        run: &QueryRun,
+        deadline: Duration,
+        authority: Authority<'_>,
+    ) -> Reauthorized {
+        let started = Instant::now();
+        let until = started + deadline.min(INTERACTIVE_DEADLINE);
+        let slot = match self.admit(run.organization(), until).await {
+            Ok(slot) => slot,
+            Err(error) => return Ok(Err(refused_before(run, error, started))),
+        };
+        match timeout_at(until, authority).await {
+            Err(_) => {
+                // Answered as an expired wait, but told apart in the log.
+                drop(slot);
+                log_refused_before_dispatch(run, "reauthorization_timeout", started.elapsed());
+                return Ok(Err(QueryError::Failed(Failure::QueueExpired)));
+            }
+            Ok(Err(error)) => {
+                drop(slot);
+                self.running
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .stats
+                    .reauthorization_refused += 1;
+                log_refused_before_dispatch(run, "reauthorization_refused", started.elapsed());
+                return Err(error);
+            }
+            Ok(Ok(())) => {}
         }
+        Ok(self.launch(run, slot, started, until).await)
+    }
+
+    /// An admitted run: its cached source checked, its scratch made and its
+    /// child dispatched ([`Engine::dispatch`]).
+    async fn launch(
+        &self,
+        run: &QueryRun,
+        slot: Slot,
+        started: Instant,
+        until: Instant,
+    ) -> Result<WorkerResult, QueryError> {
+        let refused = |error: QueryError| refused_before(run, error, started);
+        let slot = if run.source().is_some() {
+            self.ensure_cached(run, until, slot, started)
+                .await
+                .map_err(refused)?
+        } else {
+            slot
+        };
         let remaining = until.saturating_duration_since(Instant::now());
         if remaining < Duration::from_millis(1) {
             return Err(refused(QueryError::Failed(Failure::QueueExpired)));
@@ -577,16 +720,24 @@ impl Engine {
             duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             "engine child dispatched"
         );
+        let cancelled = Cancelled {
+            event: "query.cancelled_after_dispatch",
+            organization: run.organization().to_owned(),
+            app: run.app().to_owned(),
+            work: run.work().to_owned(),
+            view: Some(run.view().to_owned()),
+            started,
+        };
         let finished = async {
-            let outcome = self.run_child(&scratch.0, bytes).await;
-            drop(scratch);
-            drop(slot);
-            let output = outcome.map_err(|killed| {
-                QueryError::Failed(match killed {
-                    Killed::Deadline => Failure::Deadline,
-                    _ => Failure::Killed,
-                })
-            })?;
+            let output = self
+                .dispatch(slot, scratch, bytes, cancelled)
+                .await
+                .map_err(|killed| {
+                    QueryError::Failed(match killed {
+                        Killed::Deadline => Failure::Deadline,
+                        _ => Failure::Killed,
+                    })
+                })?;
             // The parent enforces the interactive deadline too: an answer that
             // arrives late is withheld, whatever the child reported (review m1).
             if Instant::now() > until + LATE_GRACE {
@@ -597,6 +748,7 @@ impl Engine {
             }
             let mut result = parse_result(&output.stdout)?;
             result.column_types = typed_column_types(run.query(), run.fields());
+            reduce_ratios(&mut result)?;
             result.integer_columns = integer_backed(&result.column_types);
             result.wall = started.elapsed();
             result.peak_rss_bytes = output.peak_rss_bytes;
@@ -643,16 +795,24 @@ impl Engine {
             work_id = run.work(),
             "record projection child dispatched"
         );
-        let outcome = self.run_child(&scratch.0, bytes).await;
-        drop(scratch);
-        drop(slot);
-        let output = outcome.map_err(|e| {
-            QueryError::Failed(if matches!(e, Killed::Deadline) {
-                Failure::Deadline
-            } else {
-                Failure::Killed
-            })
-        })?;
+        let cancelled = Cancelled {
+            event: "record_components.cancelled_after_dispatch",
+            organization: run.organization().to_owned(),
+            app: run.app().to_owned(),
+            work: run.work().to_owned(),
+            view: None,
+            started,
+        };
+        let output = self
+            .dispatch(slot, scratch, bytes, cancelled)
+            .await
+            .map_err(|e| {
+                QueryError::Failed(if matches!(e, Killed::Deadline) {
+                    Failure::Deadline
+                } else {
+                    Failure::Killed
+                })
+            })?;
         if Instant::now() > until + LATE_GRACE {
             return Err(QueryError::Failed(Failure::Deadline));
         }
@@ -662,7 +822,65 @@ impl Engine {
         super::record_components::parse_result(run, parameters, &output.stdout)
     }
 
+    /// APP-024 cancellation (ADR-009 D9.14: client disconnect). The child
+    /// runs in its own task, which owns the run's slot and scratch. While the
+    /// caller waits, nothing changes. When the caller's future is dropped
+    /// (the browser aborted the request or closed the connection, the
+    /// handler deadline passed, or a page render was abandoned), the task
+    /// kills **and reaps** the child, then removes its scratch with any
+    /// temporary spill in it, then frees the slot, in that order, so the
+    /// next admitted run never shares memory or temporary space with a
+    /// cancelled one. It then counts the cancellation and writes the run's
+    /// one terminal line.
+    async fn dispatch(
+        &self,
+        slot: Slot,
+        scratch: Scratch,
+        request: Vec<u8>,
+        cancelled: Cancelled,
+    ) -> Result<crate::supervise::ConfinedOutput, Killed> {
+        let mut command = Command::new(&self.settings.program);
+        command.args(&self.settings.args).current_dir(&scratch.0);
+        let running = self.running.clone();
+        let finished = confined_task(
+            command,
+            request,
+            self.confinement(),
+            (scratch, slot),
+            move |(scratch, slot)| {
+                drop(scratch);
+                drop(slot);
+                running
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .stats
+                    .cancelled += 1;
+                cancelled.log("caller gone: child killed and reaped, scratch removed, slot freed");
+            },
+        )
+        .await;
+        match finished {
+            // The scratch and then the slot go as the run ends.
+            Some((outcome, held)) => {
+                drop(held);
+                outcome
+            }
+            // The caller is still here, so this is a panicked task only.
+            None => Err(Killed::Crashed),
+        }
+    }
+
+    fn confinement(&self) -> Confinement {
+        Confinement {
+            rss_limit_bytes: self.settings.rss_limit_bytes,
+            deadline: self.settings.backstop,
+            nofile: 64,
+            core: 0,
+        }
+    }
+
     /// The confined engine child with one request; its raw output.
+    #[cfg(test)]
     pub(crate) async fn run_child(
         &self,
         scratch: &Path,
@@ -670,13 +888,94 @@ impl Engine {
     ) -> Result<crate::supervise::ConfinedOutput, Killed> {
         let mut command = Command::new(&self.settings.program);
         command.args(&self.settings.args).current_dir(scratch);
-        let confinement = Confinement {
-            rss_limit_bytes: self.settings.rss_limit_bytes,
-            deadline: self.settings.backstop,
-            nofile: 64,
-            core: 0,
+        crate::supervise::run_confined(command, Cursor::new(request), &self.confinement()).await
+    }
+}
+
+/// The identities of a dispatched run, for its cancellation line.
+struct Cancelled {
+    event: &'static str,
+    organization: String,
+    app: String,
+    work: String,
+    view: Option<String>,
+    started: Instant,
+}
+impl Cancelled {
+    fn log(&self, message: &str) {
+        tracing::info!(
+            event = self.event,
+            code = "cancelled",
+            organization_id = self.organization.as_str(),
+            app_id = self.app.as_str(),
+            work_id = self.work.as_str(),
+            view_id = self.view.as_deref().unwrap_or(""),
+            duration_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "{message}"
+        );
+    }
+}
+
+/// APP-024: one confined child in its own task, which owns `held` (the
+/// run's scratch or staging directory, then its slot) while the child may
+/// exist. While the caller waits, nothing changes and `held` comes back with
+/// the outcome. When the caller's future is dropped, the task kills **and
+/// reaps** the child and only then hands `held` to `on_cancel`, which
+/// releases it in order and records the cancellation; the caller is gone, so
+/// nothing is returned to it. `None` here is a panicked task.
+fn confined_task<T: Send + 'static>(
+    command: Command,
+    request: Vec<u8>,
+    confinement: Confinement,
+    held: T,
+    on_cancel: impl FnOnce(T) + Send + 'static,
+) -> impl std::future::Future<Output = Option<(Result<crate::supervise::ConfinedOutput, Killed>, T)>>
+{
+    // Dropping `caller` (with the caller's future) completes `gone`.
+    let (caller, gone) = tokio::sync::oneshot::channel::<()>();
+    let task = tokio::spawn(async move {
+        let cancel = async {
+            let _ = gone.await;
         };
-        run_confined(command, Cursor::new(request), &confinement).await
+        match run_confined_until(command, Cursor::new(request), &confinement, cancel).await {
+            Some(outcome) => Some((outcome, held)),
+            None => {
+                on_cancel(held);
+                None
+            }
+        }
+    });
+    async move {
+        let _caller = caller;
+        task.await.ok().flatten()
+    }
+}
+
+/// Logs a refusal before any child ran and hands the error back.
+fn refused_before(run: &QueryRun, error: QueryError, started: Instant) -> QueryError {
+    log_refused_before_dispatch(run, refusal_code(&error), started.elapsed());
+    error
+}
+
+/// APP-024: the run's authority, checked again after admission
+/// ([`Engine::execute_reauthorized`]); `Err` is the storage refusal.
+pub type Authority<'a> = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<(), crate::storage::Error>> + Send + 'a>,
+>;
+/// The outer `Err` is the authority's refusal after the wait (nothing ran);
+/// the inner result is the execution's.
+pub type Reauthorized = Result<Result<WorkerResult, QueryError>, crate::storage::Error>;
+
+/// The problem code of an engine refusal the caller sees (APP-021). The two
+/// conditions of the data keep their own code: the contract registers
+/// `unknown_value_in_aggregate` (ADR-009 D9.6), and `ratio_zero_denominator`
+/// is this layer's own, like `query_refused`. Every other engine code is a
+/// query outside the qualified subset and stays the uniform `query_refused`.
+pub fn refused_problem(code: &str) -> &'static str {
+    match code {
+        "unknown_value_in_aggregate" => "unknown_value_in_aggregate",
+        "ratio_zero_denominator" => "ratio_zero_denominator",
+        _ => "query_refused",
     }
 }
 
@@ -853,6 +1152,77 @@ fn parse_result(stdout: &[u8]) -> Result<WorkerResult, QueryError> {
     })
 }
 
+/// One ratio cell as the engine child writes it (ADR-009 D9.7, APP-020): the
+/// exact text `<numerator>/<denominator>`, a canonical signed integer over a
+/// canonical positive one, each of at most 38 digits. The answer is the same
+/// pair in lowest terms, the contract `exact_rational`'s two members joined by
+/// `/` (`1140000/10` is `114000/1`). The engine never divides; this reduction
+/// is the only arithmetic on a ratio, and it is exact.
+fn reduced_ratio(text: &str) -> Option<String> {
+    let (numerator, denominator) = text.split_once('/')?;
+    let canonical = |digits: &str| {
+        !digits.is_empty()
+            && digits.len() <= admission::validate::MAX_RATIONAL_DIGITS
+            && digits.bytes().all(|b| b.is_ascii_digit())
+            && (digits == "0" || !digits.starts_with('0'))
+    };
+    let magnitude = numerator.strip_prefix('-').unwrap_or(numerator);
+    if !canonical(magnitude) || numerator == "-0" || !canonical(denominator) || denominator == "0" {
+        return None;
+    }
+    let reduced = admission::exact_rational(numerator, denominator).ok()?;
+    Some(format!(
+        "{}/{}",
+        reduced["numerator"].as_str()?,
+        reduced["denominator"].as_str()?
+    ))
+}
+
+/// Reduces every ratio column of `result` (its [`ColumnType::Rational`]
+/// columns, which the effective query declares) to lowest terms and takes the
+/// result digest over the reduced rows. A ratio column the engine did not
+/// return, or a cell that is neither unknown (null) nor an exact pair, is an
+/// engine failure: no number is shown.
+fn reduce_ratios(result: &mut WorkerResult) -> Result<(), QueryError> {
+    let failed = QueryError::Failed(Failure::Engine);
+    let declared = result
+        .column_types
+        .values()
+        .filter(|kind| matches!(kind, ColumnType::Rational { .. }))
+        .count();
+    let ratios: Vec<usize> = result
+        .columns
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| {
+            matches!(
+                result.column_types.get(*name),
+                Some(ColumnType::Rational { .. })
+            )
+        })
+        .map(|(index, _)| index)
+        .collect();
+    if ratios.len() != declared {
+        return Err(failed);
+    }
+    if ratios.is_empty() {
+        return Ok(());
+    }
+    for row in &mut result.rows {
+        for &index in &ratios {
+            match &row[index] {
+                Value::Null => {}
+                Value::String(text) => {
+                    row[index] = Value::String(reduced_ratio(text).ok_or(failed.clone())?);
+                }
+                _ => return Err(failed),
+            }
+        }
+    }
+    result.result_digest = result_digest(&result.rows).ok_or(failed)?;
+    Ok(())
+}
+
 /// A result column's value type (APP-093 review M4): the contract value
 /// type of the input field it comes from, followed through the operators, or
 /// the type an aggregate produces. The engine's values stay exact strings;
@@ -874,6 +1244,12 @@ pub enum ColumnType {
     Date,
     Timestamp,
     Boolean,
+    /// A `ratio` output (APP-020; ADR-009 D9.6, D9.7): the exact text
+    /// `<numerator>/<denominator>` in lowest terms with a positive
+    /// denominator, in the ratio's declared `output_unit`. Never rounded.
+    Rational {
+        unit: String,
+    },
 }
 
 /// The largest exponent or scale a column type may carry (the engine's
@@ -938,6 +1314,7 @@ impl ColumnType {
             Self::Date => json!({"type": "date"}),
             Self::Timestamp => json!({"type": "timestamp"}),
             Self::Boolean => json!({"type": "boolean"}),
+            Self::Rational { unit } => json!({"type": "exact_rational", "unit": unit}),
         }
     }
 }
@@ -985,9 +1362,10 @@ pub fn typed_integer_columns(query: &Value, fields: &[Value]) -> BTreeSet<String
 /// fields), `aggregate` (group fields keep their type; `count` is an
 /// integer, `sum` keeps its numeric field's type, so a sum of money is money
 /// in the same currency and exponent, `min`/`max` keep their field's type),
-/// `time_bucket` (its output is a timestamp) and `filter`/`sort`/`limit`
-/// (nothing changes). A column whose type cannot be derived is absent, and
-/// is shown verbatim.
+/// `time_bucket` (its output is a timestamp), `ratio` (its output is an
+/// exact rational in its declared unit; every earlier column stays) and
+/// `filter`/`sort`/`limit` (nothing changes). A column whose type cannot be
+/// derived is absent, and is shown verbatim.
 pub fn typed_column_types(query: &Value, fields: &[Value]) -> BTreeMap<String, ColumnType> {
     let mut types: BTreeMap<String, ColumnType> = BTreeMap::new();
     let mut present: BTreeSet<String> = BTreeSet::new();
@@ -1082,6 +1460,20 @@ pub fn typed_column_types(query: &Value, fields: &[Value]) -> BTreeMap<String, C
                     types.remove(&source);
                     present.insert(output.to_owned());
                     types.insert(output.to_owned(), ColumnType::Timestamp);
+                }
+            }
+            Some("ratio") => {
+                if let Some(output) = operation.get("output_field").and_then(Value::as_str) {
+                    present.insert(output.to_owned());
+                    match operation.get("output_unit").and_then(Value::as_str) {
+                        Some(unit) => {
+                            let unit = unit.to_owned();
+                            types.insert(output.to_owned(), ColumnType::Rational { unit });
+                        }
+                        None => {
+                            types.remove(output);
+                        }
+                    }
                 }
             }
             _ => {}

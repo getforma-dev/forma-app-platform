@@ -64,16 +64,20 @@ Output: exactly one JSON object and nothing else, no prose, no code fences:\n\
 Rules: choose an app with confidence \"high\" only when its existing views and fields serve the request as they are. Use \"medium\" when the app is the right starting point but its title or framing should change. Use \"none\" with \"low\" when no library app fits or the request needs data fields no library app reads. Never invent an id.";
 
 /// The contract edition the generation prompt states (ADR-020 §11): the
-/// definition grammar it names. Edition impl-2026-12-02.1 (APP-236) adds only
-/// the `locked` problem code, so the grammar and this prompt are unchanged.
-pub const EDITION: &str = "impl-2026-11-14.2";
+/// definition grammar it names. Edition impl-2026-12-02.1 (APP-236) added only
+/// the `locked` problem code; edition impl-2026-12-03.1 (APP-242) keeps the
+/// grammar and adds authoring rules the prompt states (who lists a key field,
+/// a `matches` measure only over a keyed list); edition impl-2026-12-03.2
+/// (APP-170) adds the presentation's optional `hidden`, which a member sets in
+/// the design editor and the prompt never asks a model for.
+pub const EDITION: &str = "impl-2026-12-03.2";
 
 /// APP-207 (ADR-020 §§4, 7, 10): the records views a participation app uses.
 const RECORDS_VIEWS: &str = "RECORDS VIEWS (records_list, record_summary, record_ranking, countdown) show the committed entries of one `records` input; each viewer sees only the entries they may see. A records view has `records` and no query, command_id or text: records = {version: 1, input_id: <a records input>, schema_id: <the record_schema with its fields>, plus by kind}. records_list: columns: [1..16 field ids], limit?: 1..200. record_summary: measure. record_ranking: measure and exactly one of group_field (a text or enum field) or group_by: \"creator\" (one row per person, labeled with their name), limit?: 1..50. countdown: timestamp_field (a timestamp field), offset_seconds? (-604800..604800, never 0: omit it for no offset), closed_when? {field_id, comparison, value: a typed literal of that field}; it counts down to timestamp_field + offset_seconds of the list's most recently changed entry and reads Closed once closed_when holds. measure = {op: count} | {op: sum, field: <an integer or money field>} | {op: matches, key_input: <another records input>, fields: [1..4 field ids in both inputs with identical value_type]}; matches counts the entries whose values on fields equal those of some entry of key_input and belongs only to record_summary and record_ranking.";
 
 /// APP-207 (ADR-020 §§5, 6): the participation members, stated once.
 const PARTICIPATION_MEMBERS: &str = "PARTICIPATION MEMBERS (edition impl-2026-11-14.2), each optional; omit any you do not need:\n\
- record_schema one_per_creator: [1..4 field ids], only beside visibility: \"own\": each person keeps at most one entry per key, and filing again with the same key replaces their entry (the latest counts). Every create on that schema lists every key field in writable_fields; no update lists one.\n\
+ record_schema one_per_creator: [1..4 field ids], only beside visibility: \"own\": each person keeps at most one entry per key, and filing again with the same key replaces their entry (the latest counts). Every create without transitions on that schema lists every key field in writable_fields; no update and no create with transitions lists one, and no initial rule or set_now names one.\n\
  command requires: [1..4 {field_id, comparison: eq|ne|lt|lte|gt|gte, value, via?}], on a create or update: the command is accepted only while every guard holds. Without via the guard reads the record being written. With via (a reference field of this record whose target_input is a records input of this content) it reads the referenced entry, and field_id names a field of that input. value is a typed literal of that field, or {type: \"now\", offset_seconds?}: the server's time plus the offset, only against a timestamp field (omit offset_seconds for zero).\n\
  command set_now: [1..4 timestamp field ids], on a create or update: the server stamps them with its time when the command commits; never list them in writable_fields.";
 
@@ -342,14 +346,18 @@ macro_rules! rule {
     };
 }
 
-/// The edition's definition refusal messages and their fixes. (Its 422
+/// Edition impl-2026-11-14.2's definition refusal messages and their fixes,
+/// then the participation messages of edition impl-2026-12-03.1's authoring
+/// verdict (its `source input field cannot be multi_enum` is not here: the
+/// planner pins every source input to the member's own contract before
+/// admission, so generated content cannot reach it). (The earlier edition's 422
 /// problem-body message, `requirement_not_met and unchanged are 422`, judges
 /// no definition and is not here.)
-pub(crate) const PARTICIPATION_RULES: [ParticipationRule; 28] = [
+pub(crate) const PARTICIPATION_RULES: [ParticipationRule; 33] = [
     rule!("one_per_creator requires visibility own", "Put one_per_creator only on a record_schema with visibility: \"own\"; a shared list never carries it."),
     rule!("unknown one_per_creator field", "Every one_per_creator id must be a field of that record_schema, usually the reference field naming the item."),
     rule!("one_per_creator key cannot be multi_enum", "A one_per_creator key cannot be a multi_enum field; key on the reference field naming the item."),
-    rule!("a create on a keyed schema must write every key field", "Every create on a record_schema with one_per_creator must list every key field in writable_fields."),
+    rule!("a create on a keyed schema must write every key field", "Every create without transitions on a record_schema with one_per_creator must list every key field in writable_fields."),
     rule!("an update on a keyed schema cannot write a key field", "No update on a record_schema with one_per_creator may list a key field in writable_fields; the member files again instead."),
     rule!("via requires a reference field", "A requires guard's via must name a reference field of the command's own record_schema."),
     rule!("via target must be a records input", "The via field's target_input must be a records input of this content, never a source input."),
@@ -374,6 +382,13 @@ pub(crate) const PARTICIPATION_RULES: [ParticipationRule; 28] = [
     rule!("record filter target scope mismatch", "A record filter targets only records views over its own input, never a countdown."),
     rule!("record filter field type mismatch", "A record filter's field must match its kind: text_contains a text field, enum an enum field, date_range a date field."),
     rule!("transition requires enum field", "Transitions move enum fields only, never a multi_enum field."),
+    // Edition impl-2026-12-03.1 (APP-242, ADR-020 §17.50 to §17.52): the
+    // authoring verdict's participation rules.
+    rule!("a transition create on a keyed schema cannot write a key field", "A create with transitions on a record_schema with one_per_creator decides an existing entry: remove every key field from its writable_fields."),
+    rule!("set_now cannot name a key field", "No command's set_now may name a one_per_creator key field; stamp another timestamp field."),
+    rule!("initial cannot name a key field", "No initial rule may name a one_per_creator key field; key on the reference field naming the item."),
+    rule!("matches measure requires a one_per_creator schema", "A matches measure scores only a list with visibility: \"own\" and one_per_creator: [<reference field>]; add them to the view's record_schema."),
+    rule!("matches fields must include every key field", "A matches measure's fields must include every one_per_creator field of the view's record_schema."),
 ];
 
 /// The edition rule admission's refusal names: `detail` is the admission
@@ -454,10 +469,13 @@ pub(crate) fn records_example(mut content: Value) -> Value {
     runnable_example(content)
 }
 
-/// Whether a view is one the engine runs (or a form or note, which run
-/// nothing): `storage::queries::outline`'s rule. A query reads exactly one
-/// source or committed-record input declared by `content`, using only the
-/// qualified operators. Admission separately verifies its typed references.
+/// Whether a view is one authoring offers (or a form or note, which run
+/// nothing): `storage::queries::outline`'s rule over the six qualified
+/// operators. A query reads exactly one source or committed-record input
+/// declared by `content`, using only those. The engine also runs a stored
+/// view's `ratio` (APP-020, `storage::ENGINE_OPERATORS`); authoring does not
+/// offer it until the prompt carries its shape. Admission separately
+/// verifies its typed references.
 pub fn runnable_view(content: &Value, view: &Value) -> bool {
     let Some(query) = view.get("query") else {
         return true;

@@ -170,9 +170,10 @@ app/src/query/**
 !app/src/query/page.rs
 !app/src/query/receipt.rs
 !app/src/query/routes.rs
+!app/src/query/scope.rs
 !app/src/query/worker.rs
 # query/tests.rs, query/route_tests.rs, query/canvas_tests.rs, storage/query_qualification.rs,
-# storage/race_qualification.rs (APP-014), storage/canvas_campaign.rs, storage/composer_qualification.rs,
+# storage/race_qualification.rs (APP-014), storage/race_coordinator.rs (APP-080), storage/canvas_campaign.rs, storage/composer_qualification.rs,
 # storage/sharing_qualification.rs, storage/pitch_qualification.rs, storage/mcp_campaign.rs and
 # mcp/tests.rs (APP-099) are cfg(test) only; the
 # qualification context lists them.
@@ -273,6 +274,7 @@ app/admin/src/canvas/**
 !app/admin/src/canvas/live.ts
 !app/admin/src/canvas/ids.ts
 !app/admin/src/canvas/queries.ts
+!app/admin/src/canvas/linked.ts
 !app/admin/src/canvas/render.ts
 !app/admin/src/canvas/actions.ts
 !app/admin/src/canvas/ledger.ts
@@ -610,6 +612,10 @@ app/admin/src/record-components/**
 !app/admin/src/canvas/app-sources.ts
 !app/admin/src/canvas/app-window.ts
 !app/admin/src/canvas/file-card.ts
+# APP-243: viewport-nearest loading, the Browse view's hover-scrub and the Library's "Shared with me" group.
+!app/admin/src/canvas/nearest.ts
+!app/admin/src/canvas/scrub.ts
+!app/admin/src/canvas/shared-group.ts
 !app/admin/src/styles/app-window.css
 !app/admin/src/styles/file-card.css
 !app/migrations/0020_work_data_copies.sql

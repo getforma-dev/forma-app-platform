@@ -2,7 +2,7 @@
 
 Written 2026-11-15 from Victor's four decisions of the same day. It replaces the "End of the test" purge promised in the ADR-008 amendment and planned in [POST-CLASS-FOLLOW-UPS.md](POST-CLASS-FOLLOW-UPS.md) P1 and [runbook §10](../operations/TRIAL-RUNBOOK.md). It is a plan and a set of findings read in the code at `main` `4203bb0f`; nothing in it is built. Every line reference is to that commit.
 
-The tickets are [APP-227](../../Tickets/0-backlog/APP-227.md) (notice v2 and the charter amendment), [APP-228](../../Tickets/0-backlog/APP-228.md) (the renewal to Jan 15 and the January budget), [APP-229](../../Tickets/0-backlog/APP-229.md) (`extend-entitlement`), [APP-230](../../Tickets/0-backlog/APP-230.md) (per-member deletion), [APP-231](../../Tickets/0-backlog/APP-231.md) (the free-plan AI switch) and [APP-232](../../Tickets/0-backlog/APP-232.md) (the production-move decision by Jan 1).
+The tickets are [APP-227](../../Tickets/4-done/APP-227.md) (notice v2 and the charter amendment), [APP-228](../../Tickets/0-backlog/APP-228.md) (the renewal to Jan 15 and the January budget), [APP-229](../../Tickets/0-backlog/APP-229.md) (`extend-entitlement`), [APP-230](../../Tickets/0-backlog/APP-230.md) (per-member deletion), [APP-231](../../Tickets/0-backlog/APP-231.md) (the free-plan AI switch) and [APP-232](../../Tickets/0-backlog/APP-232.md) (the production-move decision by Jan 1).
 
 ## 1. Decisions (Victor, 2026-11-15, final)
 

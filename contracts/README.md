@@ -1,6 +1,10 @@
-# Implementation contract edition impl-2026-12-02.1
+# Implementation contract edition impl-2026-12-03.2
 
-The current edition `impl-2026-12-02.1` is opened by APP-236 (section "Edition impl-2026-12-02.1" below). It is additive only: the record command route's 422 problem code `locked`, the refusal of a replacing create whose matched entry a reviewer has already changed (ADR-020 §17.43, clarification 45). No document kind, `schema_version`, digest domain, definition member or earlier problem code changes. Edition `impl-2026-11-14.2` is retained whole in `fixtures/impl-2026-11-14.2/`.
+The current edition `impl-2026-12-03.2` is opened by APP-170 (section "Edition impl-2026-12-03.2" below). It widens one existing shape compatibly: a definition's optional `presentation` gains the optional member `hidden`, the views a saved design shows to nobody ([ADR-018](../docs/architecture/ADR-018-WHOLE-APP-VIEWS.md), amendment of 2026-12-03). Hiding is appearance and never a grant. A hidden view keeps every reference the grammar requires, something stays on the page, every button opens a shown view and every record filter narrows a shown view. Both verdicts judge the member alike. No document kind, `schema_version`, digest domain, problem code or earlier rule changes, and absence keeps every earlier meaning, so every stored or retained document keeps its verdict and digest. Edition `impl-2026-12-03.1` is retained whole in `fixtures/impl-2026-12-03.1/`.
+
+The previous edition `impl-2026-12-03.1` is opened by APP-242 (section "Edition impl-2026-12-03.1" below). It changes definition rules only, for participation apps ([ADR-020](../docs/architecture/ADR-020-PARTICIPATION-PRIMITIVES.md) clarifications 50 to 53; the reasons are 50 to 56). The authoring verdict (`new_content=True`) gains six rules: a `matches` measure only over a keyed schema whose key fields are all compared, no key field in a transition create's `writable_fields`, in `set_now` or in `initial`, and no `multi_enum` field on a source input. The stored-document verdict narrows nowhere and widens in one place: a create with transitions on a keyed schema need not list the key fields. No document kind, `schema_version`, digest domain, definition member or problem code changes, so every stored or retained document keeps its verdict and digest. Edition `impl-2026-12-02.1` is retained whole in `fixtures/impl-2026-12-02.1/`.
+
+The previous edition `impl-2026-12-02.1` is opened by APP-236 (section "Edition impl-2026-12-02.1" below). It is additive only: the record command route's 422 problem code `locked`, the refusal of a replacing create whose matched entry a reviewer has already changed (ADR-020 §17.43, clarification 45). No document kind, `schema_version`, digest domain, definition member or earlier problem code changes. Edition `impl-2026-11-14.2` is retained whole in `fixtures/impl-2026-11-14.2/`.
 
 The previous edition `impl-2026-11-14.2` is opened by APP-202 for Release C's participation primitives ([ADR-020](../docs/architecture/ADR-020-PARTICIPATION-PRIMITIVES.md); section "Edition impl-2026-11-14.2" below). It widens existing shapes compatibly, at definition schema versions 1 and 2 with no version bump: a record schema's `one_per_creator`, a command's `requires` (guards that may look through a reference with `via` and compare with the server-time literal `now`) and `set_now`, the `countdown` records renderer, a ranking `group_by: "creator"` and the `matches` measure, and (stretch) the `multi_enum` value type and value. Two problem codes are added (`requirement_not_met`, `unchanged`, both 422) and the record-components receipt may name a `countdown`. No document kind, `schema_version` or digest domain changes. Edition `impl-2026-11-14.1` is retained whole in `fixtures/impl-2026-11-14.1/`.
 
@@ -62,6 +66,88 @@ This is a restricted encoding named **forma-json-v1**, not RFC 8785/JCS. It acce
 SHA-256 receives the ASCII domain string, one NUL byte, then canonical bytes. Registered domains are `forma:app-definition:v1`, `forma:input-contract:v1`, `forma:record-schema:v1`, `forma:query:v1`, `forma:query-receipt:v1`, `forma:command-payload:v1`, `forma:source-binding:v1` and `forma:result:v1`, and from edition `impl-2026-10-29.2` `forma:normalized-rows:v1` and `forma:job-payload:v1`. The definition digest covers its immutable `content`; a receipt digest covers the complete receipt except its own `digest`. A command payload digest covers the complete request except `idempotency_key`; its identity scope is organization/principal/work/command/key as enforced later by storage. Every other domain hashes its complete named value. Hashes are content identity, not signatures or authorization.
 
 The synthetic retry horizon is 24 hours from committed time. The outcome shape only represents a committed result; `accepted` is a job acknowledgment, and `unknown-to-client` is a transport/observation state reconciled by key rather than a new command. Same-key replay, ordering before expected-version checks, epoch fencing, audit atomicity and current outcome visibility still require real database/concurrency tests. The 32-hex key shape does not prove a client used a secure random generator. Local copies, schema validation and digest equality do not establish those guarantees.
+
+## Edition impl-2026-12-03.2
+
+Opened by APP-170: published component visibility. The note is in [ADR-002](../docs/architecture/ADR-002-CONTRACT-EDITION.md#edition-note-2026-12-03-impl-2026-12-032-app-170) and the design in [ADR-018](../docs/architecture/ADR-018-WHOLE-APP-VIEWS.md#amendment-2026-12-03-published-component-visibility-app-170).
+
+| Change | Classification | Rules (both validators, both verdicts) |
+| --- | --- | --- |
+| `app_presentation` gains optional `hidden`: 1 to 23 distinct view IDs in ascending order | Widens an existing shape compatibly, at definition schema versions 1 and 2, with no version bump, no new kind and no new digest domain. Absent means no view is hidden; an empty list, a repeated ID and a second ordering are refused so that one set has one encoding. | Schema: `minItems` 1, `maxItems` 23, `uniqueItems`, each an ID. `unknown hidden component` (every ID is a view of this definition); `hidden components out of order`. |
+| A hidden view keeps every reference the grammar requires | Unchanged rules, stated for the new member | The view stays in `views`, in `default_layout` and, when the design has sections, in its section: `layout must name each view exactly once` and `presentation must reach every view` judge it as before. Hiding is not removal, and no other shape carries `hidden` (a view, a section, an action or the content: refused at the schema step). |
+| Something stays on the page | New rule on the new member | `presentation must show a component`: with sections, at least one placed view is not hidden; without sections, at least one view is not hidden. |
+| Every button opens a shown view | New rule on the new member | `hidden component is an action target`, for a `dialog` and a `navigate` action alike. To hide a form a button opens, the design removes the button and places the form in a section. |
+| Every record filter narrows a shown view | New rule on the new member | `record filter has no visible target`: each `record_filters` entry keeps at least one target that is not hidden. |
+| `schema.json` `$id` → `…/impl-2026-12-03.2/schema.json` | Identity only | |
+
+**What `hidden` means.** The saved design leaves those views out of every presentation of the app: the member page, the canvas views, the shared page and a connected app. It is appearance. The definition's inputs, record schemas, commands, views, filters and layout are identical with and without the member (the definition differs in `presentation` only), so no input contract digest, record schema digest, command or grant changes. Authorization and the shared-data projection are decided before the presentation is applied and never read it. A later design shows a view again by leaving it out of the list; the component returns with its records.
+
+**One verdict.** The rules judge a member no earlier document carries, so they are structural rules, not authoring rules: `validate(entity)` and `validate(entity, new_content=True)` agree, and so do Rust `admission::admit_definition` and `admission::admit_new_definition`. No vector of this edition carries `new_content`.
+
+**Order of refusal** (validate.py `_presentation`, reproduced by Rust `admission::validate`): after every earlier presentation rule, `unknown hidden component`, `hidden components out of order`, `presentation must show a component`, `hidden component is an action target`, `record filter has no visible target`.
+
+**Rollback.** Past this edition the release is forward-only for definitions whose presentation carries `hidden`. Storage re-admits a stored definition each time it is read (`storage::definitions` `readmit`, `Denied` on refusal), and a release before `impl-2026-12-03.2` refuses the member as an unknown field, so an app on such a design would no longer load. Two reads reach a stored revision: the publication a saved work is bound to (its page, canvas views, queries, commands, copy and design), and the newest publication of each app (the composer). Saving a design never deletes the earlier revision: it publishes a new one and moves the work to it (`storage::work_presentation` `adopt_presentation`). So the precondition is that no revision with `hidden` is still in use, not that none is stored.
+
+Before any rollback past this edition (any deployment of an image built before it), an operator runs this read-only statement once for each organization of the deployment, as the role the operator commands use (`genui_migration`, acting as `genui_owner`; the tables are under forced row security, so the organization scope is set first):
+
+```sql
+BEGIN TRANSACTION READ ONLY;
+SET LOCAL ROLE genui_owner;
+SELECT set_config('genui.organization_id', '<organization id>', true);
+SELECT p.app_id::text, w.work_id::text, p.publication_id::text
+  FROM genui.publications p
+  JOIN genui.definition_revisions r
+    ON r.organization_id = p.organization_id AND r.app_id = p.app_id
+   AND r.revision_id = p.definition_revision_id
+  LEFT JOIN genui.saved_work w
+    ON w.organization_id = p.organization_id AND w.app_id = p.app_id
+   AND w.publication_id = p.publication_id
+ WHERE p.organization_id = '<organization id>'
+   AND (convert_from(r.canonical_content, 'UTF8')::jsonb -> 'presentation') ? 'hidden'
+   AND (w.work_id IS NOT NULL
+        OR p.publication_sequence = (SELECT max(l.publication_sequence)
+                                       FROM genui.publications l
+                                      WHERE l.organization_id = p.organization_id
+                                        AND l.app_id = p.app_id))
+ ORDER BY 1, 2, 3;
+-- Expect no row. Each row is an app (and the saved work, when one is bound) still on a design that hides a component.
+ROLLBACK;
+```
+
+A row blocks the rollback until the owner of that work opens Design app, unticks every "Hide for everyone" and saves (the work then moves to a new publication with no `hidden`, and the query no longer lists it), or until a later release that admits the member is used instead. The composer campaign runs this same statement (`storage::work_presentation_checks` `HIDDEN_IN_USE`): it lists the work exactly while its design hides a component and nothing after the owner shows it again, with the hiding revision still stored. `test_contracts.py` `test_readme_gives_the_rollback_query_the_composer_campaign_runs` keeps the two texts identical. The release that first carries this edition records the result in its release record ([APP-251](../Tickets/0-backlog/APP-251.md)).
+
+**Specimen.** `fixtures/component-visibility.json` (`make_fixtures.component_visibility()`): one schema-version-2 definition with a form, two summaries and a list. Its design places three views in two sections, opens the form from a dialog button, navigates to the list, filters two views and hides one summary (`hidden: ["count"]`). It meets both verdicts. Not a bundle.
+
+**Negative vectors.** Ten authored vectors follow edition `impl-2026-12-03.1`'s retained list; `test_contracts.py` `VISIBILITY_VECTORS` and `admission::tests::VISIBILITY_VECTORS` name them in order: an unknown ID, a second ordering, an empty page, a hidden dialog target, a hidden navigation target, a filter with no shown target, an empty list, a repeated ID, and `hidden` on a section and on a view.
+
+**Unchanged.** Every document kind and `schema_version`, forma-json-v1, every registered digest domain, every other definition member, every problem code and pairing, every earlier refusal message, both verdicts' earlier rules, and every fixture of edition `impl-2026-12-03.1` (retained byte for byte, the keyed-review specimen included; the negative vectors are extended only). The composer prompt now names edition `impl-2026-12-03.2` and asks no model for `hidden`.
+
+## Edition impl-2026-12-03.1
+
+Opened by APP-242 from the independent Tier A reviews of Release C (APP-202, APP-203 and APP-204, 2026-12-02); the note is in [ADR-002](../docs/architecture/ADR-002-CONTRACT-EDITION.md#edition-note-2026-12-03-impl-2026-12-031-app-242) the rules in [ADR-020](../docs/architecture/ADR-020-PARTICIPATION-PRIMITIVES.md) clarifications 50 to 53 and the reasons in clarifications 50 to 56.
+
+| Change | Classification | Rules (both validators) |
+| --- | --- | --- |
+| A `matches` measure requires `one_per_creator` on the component's record schema, with every key field among the measure's `fields` | **Authoring rule (new content only)**, as in edition `impl-2026-10-31.4` | `matches measure requires a one_per_creator schema`; `matches fields must include every key field`. On a `record_summary` and a `record_ranking` alike (the only kinds that carry the measure). |
+| A create with transitions on a keyed schema lists no key field | **Authoring rule (new content only)** | `a transition create on a keyed schema cannot write a key field`. |
+| The same create need not list the key fields | **Widens the stored-document verdict** | `a create on a keyed schema must write every key field` now judges a filing create only (a create with no transitions). Edition `impl-2026-11-14.2` required every create to list them, so a stored definition whose transition create lists them keeps its verdict, and a definition made now, whose transition create lists none, is admitted when it is stored. |
+| No `set_now` and no `initial` rule names a key field | **Authoring rule (new content only)** | `set_now cannot name a key field`; `initial cannot name a key field`. |
+| A source input declares no `multi_enum` field | **Authoring rule (new content only)** | `source input field cannot be multi_enum`. A records input still may. |
+| `schema.json` `$id` → `…/impl-2026-12-03.1/schema.json` | Identity only | |
+
+**How a caller selects the authoring verdict.** As in edition `impl-2026-10-31.4`: `validate(entity, new_content=True)` and `validate_bundle(bundle, new_content=True)`; `make_library.py` passes it for every library bundle. Rust admission now has the same two verdicts: `admission::admit_definition` is the stored-document verdict (storage re-admits every definition with it, stored or new) and `admission::admit_new_definition` is the authoring verdict, exactly validate.py's `validate(.., new_content=True)`: every authoring rule, edition `impl-2026-10-31.4`'s two (no duplicate transition; a filing create writing a governed enum field declares its `initial`) and this edition's six, judged in validate.py's order and with its messages. The composer's generation path and its templates call the authoring verdict (`composer::plan::admit_new`); a refusal under edition `impl-2026-10-31.4`'s two rules keeps the composer's code `authoring_rule` (they were in `composer::plan::require_authored`, which ran after admission, until the APP-242 review). The adapted and transform paths, which re-word or extend a definition that already exists, keep the stored-document verdict. Two more vectors, each marked `new_content`, cover edition `impl-2026-10-31.4`'s rules, so both harnesses judge them. In both harnesses every `new_content` vector's mutated definition must also be admitted by the stored-document verdict, except the two whose one-path change cannot leave such a document (`STORED_SHAPE_ELSEWHERE`, each with a test of its stored shape).
+
+**The trade-off.** A stored definition with a refused shape keeps loading and running: a `matches` ranking over an unkeyed list still counts every matching entry, and storage (not admission) keeps a stored key from moving (ADR-020 §17.48). The rules stop new content from having those shapes. No stored definition was counted on beta for this edition, and none needs to be for safety, because no stored document changes verdict; the count would only say which existing apps to re-compose.
+
+**Rollback.** Past this edition the release is forward-only for definitions whose transition create on a keyed schema lists no key field. Storage re-admits every stored definition on read (`storage::definitions` `readmit`, `Denied` on refusal), and a release before `impl-2026-12-03.1` refuses such a definition, so an app composed under this edition would no longer load. Before any rollback past this edition, an operator counts stored revisions with that shape (read-only); a nonzero count blocks the rollback until those apps are re-composed or a later release that admits them is used instead.
+
+**Specimen.** `fixtures/keyed-review.json` (`make_fixtures.keyed_review()`): one schema-version-2 definition, ADR-020 §10's worked example with a decision on the keyed list. Each response carries a `status` the filing create starts at `filed` and the server-stamped `answered_at`; the reviewer-only `accept` is a create with a transition that lists `status` and no key field; the ranking and a summary score by `matches`, comparing the key field. It meets both verdicts. Not a bundle.
+
+**Negative vectors.** Eight authored vectors follow edition `impl-2026-12-02.1`'s retained list; `test_contracts.py` `KEYED_RULES_VECTORS` and `admission::tests::KEYED_RULES_VECTORS` name them in order. Each carries the new optional vector member `new_content: true`, which asks both test harnesses for the authoring verdict; no earlier vector carries it. One of them judges edition `impl-2026-11-14.2`'s multi-select specimen as content made now: its `matched` summary scores an unkeyed list, so the authoring verdict refuses it while the specimen itself is retained unchanged and keeps its stored-document verdict.
+
+**Refusal messages** (validate.py's; Rust reports the same text): `matches measure requires a one_per_creator schema`, `matches fields must include every key field`, `a transition create on a keyed schema cannot write a key field`, `set_now cannot name a key field`, `initial cannot name a key field`, `source input field cannot be multi_enum`. The composer keys a static hint on each of the first five (`prompt::PARTICIPATION_RULES`); it pins every source input to the member's own contract before admission, so its output cannot reach the sixth.
+
+**Unchanged.** Every document kind and `schema_version`, forma-json-v1, every registered digest domain, every definition member, every problem code and pairing, every earlier refusal message, and every fixture of edition `impl-2026-12-02.1` (retained byte for byte, the locked-entry specimen included; the negative vectors are extended only). The composer prompt now names edition `impl-2026-12-03.1`.
 
 ## Edition impl-2026-12-02.1
 

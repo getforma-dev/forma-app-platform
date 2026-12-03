@@ -530,15 +530,12 @@ mod tests {
         // APP-219: the request id is fresh per answer, like `Date`; it is
         // checked well-formed and kept in place under a fixed value, so the
         // header order is still compared.
-        let mut headers = HeaderMap::new();
-        for (name, value) in response.headers() {
-            if name == http::REQUEST_ID {
-                assert!(http::is_request_id(value.to_str().unwrap()), "{value:?}");
-                headers.append(name.clone(), HeaderValue::from_static("<request-id>"));
-            } else if name != header::DATE {
-                headers.append(name.clone(), value.clone());
-            }
-        }
+        let headers = http::fixed_request_id(
+            response
+                .headers()
+                .iter()
+                .filter(|(name, _)| *name != header::DATE),
+        );
         let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
         (status, headers, body)
     }

@@ -26,6 +26,14 @@
 //! records inputs would bind ambiguously is refused; a refusal under one of
 //! edition impl-2026-11-14.2's reference rules carries that rule's static
 //! code (`participation_rule: <the edition's message>`).
+//!
+//! APP-242 (ADR-020 §17.50 to §17.52): generated content and installed
+//! templates are judged by admission's authoring verdict
+//! (`admission::admit_new_definition`, contract edition impl-2026-12-03.1),
+//! which since the APP-242 review also holds edition impl-2026-10-31.4's two
+//! rules (`authoring_rule`, formerly `require_authored` here). The adapted and
+//! transform paths re-word or extend a definition that already exists and
+//! keep the stored-document verdict ([`admit`]).
 use super::Origin;
 use crate::{
     admission::{self, digest, AdmissionError, AdmittedDefinition},
@@ -118,7 +126,8 @@ pub struct Planned {
 /// `authoring_rule`, `reference_field`, `unusable_field`,
 /// `ambiguous_records_input`, `shared_matches_key`, `no_create_form`), or,
 /// for one of edition
-/// impl-2026-11-14.2's reference rules, `participation_rule: <message>`
+/// impl-2026-11-14.2's reference rules or edition impl-2026-12-03.1's
+/// authoring rules, `participation_rule: <message>`
 /// (static: [`super::prompt::PARTICIPATION_RULES`]).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Refusal {
@@ -129,6 +138,15 @@ impl From<AdmissionError> for Refusal {
         if let AdmissionError::Encoding(detail) = &error {
             if let Some(rule) = super::prompt::participation_rule(detail) {
                 return Self { code: rule.code };
+            }
+            if AUTHORING_RULES.iter().any(|rule| {
+                detail
+                    .strip_suffix(rule)
+                    .is_some_and(|head| head.ends_with(": "))
+            }) {
+                return Self {
+                    code: "authoring_rule",
+                };
             }
         }
         Self { code: error.code() }
@@ -180,9 +198,8 @@ pub fn plan_generated(
     }
     // Admission first, so a malformed document reports admission's code;
     // then the engine's subset over what admission accepted.
-    let admitted = admit(&content, organization, app)?;
+    let admitted = admit_new(&content, organization, app)?;
     require_runnable(&content)?;
-    require_authored(&content)?;
     require_usable_fields(&content, MULTI_ENUM_GENERATED)?;
     require_bindable(&content)?;
     require_private_keys(&content)?;
@@ -413,64 +430,18 @@ pub(crate) fn require_runnable(content: &Value) -> Result<(), Refusal> {
     }
 }
 
-/// The authoring verdict's two definition rules for new content (contract
-/// edition impl-2026-10-31.4, `contracts/validate.py` `_definition` with
-/// `new_content`), over content admission already accepted: every
-/// `(field, from, to)` transition of a command is declared once, and a create
-/// with no transitions that may write an enum field another command of the
-/// same record schema moves by transitions declares that field's `initial`
-/// (storage would otherwise refuse every filing at command time).
-pub(crate) fn require_authored(content: &Value) -> Result<(), Refusal> {
-    let refused = Err(Refusal {
-        code: "authoring_rule",
-    });
-    let commands = list(content, "commands");
-    let moves = |command: &Value| -> Vec<(String, String, String)> {
-        list(command, "transitions")
-            .iter()
-            .map(|transition| {
-                let part = |key: &str| {
-                    transition
-                        .get(key)
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned()
-                };
-                (part("field_id"), part("from"), part("to"))
-            })
-            .collect()
-    };
-    for (slot, command) in commands.iter().enumerate() {
-        let declared = moves(command);
-        let unique: std::collections::BTreeSet<_> = declared.iter().collect();
-        if unique.len() != declared.len() {
-            return refused;
-        }
-        let create = command.get("operation").and_then(Value::as_str) == Some("create");
-        if !create || !declared.is_empty() {
-            continue;
-        }
-        let schema = command.get("record_schema_id");
-        let governed: std::collections::BTreeSet<String> = commands
-            .iter()
-            .enumerate()
-            .filter(|(other, item)| *other != slot && item.get("record_schema_id") == schema)
-            .flat_map(|(_, item)| moves(item).into_iter().map(|(field, _, _)| field))
-            .collect();
-        let initial: Vec<&str> = list(command, "initial")
-            .iter()
-            .filter_map(|rule| rule.get("field_id").and_then(Value::as_str))
-            .collect();
-        if list(command, "writable_fields")
-            .iter()
-            .filter_map(Value::as_str)
-            .any(|field| governed.contains(field) && !initial.contains(&field))
-        {
-            return refused;
-        }
-    }
-    Ok(())
-}
+/// Edition impl-2026-10-31.4's two authoring rules (APP-113 review), which
+/// admission's authoring verdict judges (`admission::admit_new_definition`,
+/// validate.py `_definition` with `new_content`): every `(field, from, to)`
+/// transition of a command is declared once, and a filing create that may
+/// write an enum field another command of the same record schema moves by
+/// transitions declares that field's `initial` (storage would otherwise refuse
+/// every filing at command time). A refusal under either keeps the composer's
+/// code `authoring_rule`.
+const AUTHORING_RULES: [&str; 2] = [
+    "duplicate transition",
+    "create writing a governed enum field requires initial",
+];
 
 /// An app with no data view offers a form for a create command: otherwise
 /// nothing on it can be read or entered.
@@ -508,12 +479,35 @@ fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
 }
 
 /// The envelope under the trusted scope (organization and authoring app from
-/// the request, never from the model), the content's digest, admission.
+/// the request, never from the model), the content's digest, admission by the
+/// stored-document verdict.
 pub(crate) fn admit(
     content: &Value,
     organization: &str,
     app: &str,
 ) -> Result<AdmittedDefinition, Refusal> {
+    Ok(admission::admit_definition(&envelope(
+        content,
+        organization,
+        app,
+    )?)?)
+}
+
+/// [`admit`] by the authoring verdict (APP-242, contract edition
+/// impl-2026-12-03.1): for content being made now.
+pub(crate) fn admit_new(
+    content: &Value,
+    organization: &str,
+    app: &str,
+) -> Result<AdmittedDefinition, Refusal> {
+    Ok(admission::admit_new_definition(&envelope(
+        content,
+        organization,
+        app,
+    )?)?)
+}
+
+fn envelope(content: &Value, organization: &str, app: &str) -> Result<Vec<u8>, Refusal> {
     let canonical = admission::encode(content)?;
     let identity = digest::digest(digest::APP_DEFINITION, &canonical);
     let mut envelope = Map::new();
@@ -524,8 +518,7 @@ pub(crate) fn admit(
     envelope.insert("revision_id".into(), json!(app));
     envelope.insert("content".into(), content.clone());
     envelope.insert("digest".into(), json!(identity));
-    let bytes = admission::encode(&Value::Object(envelope))?;
-    Ok(admission::admit_definition(&bytes)?)
+    Ok(admission::encode(&Value::Object(envelope))?)
 }
 
 fn title(content: &Value) -> String {

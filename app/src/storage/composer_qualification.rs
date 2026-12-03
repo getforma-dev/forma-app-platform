@@ -2190,6 +2190,102 @@ async fn participation_phase(
         "APP-207 acceptance 3: the composed quiz runs end to end: a contributor cannot post; the owner's post stamps opened_at; a contributor's answer is filed, a changed answer replaces it (the same entry at version 2, the second form's id never created), the same answer again is unchanged; the owner's page ranks the contributor by creator with one match against the expected entry and the contributor's page withholds the leaderboard (APP-211: the expected key is unreadable to them) while still counting their response; after the owner's close the countdown reads closed and the next answer is refused requirement_not_met",
     );
 
+    // APP-242 (APP-204 Tier A review, finding 1; ADR-020 §17.49 and §17.50):
+    // the review's probe, on the composed quiz. On an unkeyed list a member
+    // who files the same right answer five times scored five, and one who
+    // files every choice scored as if they had answered right once. The
+    // composed list is keyed per item and the measure compares the key, so
+    // the same answer again is `unchanged`, every other answer replaces the
+    // one entry, and a person scores at most once per item. Two fresh items
+    // (the first is closed), each inside its own 30 s window.
+    let posted = |prompt: &str| {
+        command_on(
+            quiz,
+            &listing,
+            "post",
+            "items",
+            None,
+            json!([text_of("prompt", prompt), enum_of("state", "open")]),
+        )
+    };
+    let on = |who: &RecordsListing, command: &str, schema: &str, item: &str, choice: &str| {
+        command_on(
+            quiz,
+            who,
+            command,
+            schema,
+            None,
+            json!([
+                reference_to("item", "items", item),
+                enum_of("choice", choice)
+            ]),
+        )
+    };
+    let second = committed(stores, owner, &posted("second item")).await;
+    let expect_second = on(&listing, "add_expected", "expected", &second.record_id, "c");
+    committed(stores, owner, &expect_second).await;
+    let right = on(&theirs, "respond", "responses", &second.record_id, "c");
+    let held = committed(stores, &contributor, &right).await;
+    assert_eq!(held.record_version, 1);
+    for _ in 0..5 {
+        let again = on(&theirs, "respond", "responses", &second.record_id, "c");
+        assert_eq!(
+            stores.data.commit_record(&contributor, &again).await,
+            Ok(CommandResult::Refused(Refusal::Unchanged)),
+            "the same right answer again adds nothing"
+        );
+    }
+    let page = components(stores, &engine, owner, quiz).await;
+    assert_eq!(
+        scores(&page, "leaderboard"),
+        [("2".to_owned(), 2)],
+        "six filings of one right answer score once: two items, two entries, two matches"
+    );
+    // Every choice for the second item, the right one last: one entry.
+    for (turn, choice) in ["a", "b", "d", "c"].into_iter().enumerate() {
+        let next = on(&theirs, "respond", "responses", &second.record_id, choice);
+        let outcome = committed(stores, &contributor, &next).await;
+        assert_eq!(
+            (outcome.record_id.as_str(), outcome.record_version),
+            (held.record_id.as_str(), turn as i64 + 2),
+            "choice {choice} replaces the one entry"
+        );
+    }
+    // Every choice for a third item, the right one first and a wrong one last.
+    let third = committed(stores, owner, &posted("third item")).await;
+    let expect_third = on(&listing, "add_expected", "expected", &third.record_id, "a");
+    committed(stores, owner, &expect_third).await;
+    let mut entry = None;
+    for (turn, choice) in ["a", "b", "c", "d"].into_iter().enumerate() {
+        let next = on(&theirs, "respond", "responses", &third.record_id, choice);
+        let outcome = committed(stores, &contributor, &next).await;
+        let id = entry.get_or_insert_with(|| outcome.record_id.clone());
+        assert_eq!(
+            (outcome.record_id.as_str(), outcome.record_version),
+            (id.as_str(), turn as i64 + 1),
+            "choice {choice} is the one entry for the third item"
+        );
+        if turn == 0 {
+            let page = components(stores, &engine, owner, quiz).await;
+            assert_eq!(
+                scores(&page, "leaderboard"),
+                [("3".to_owned(), 3)],
+                "three items answered right once each: the most a person can score"
+            );
+        }
+    }
+    let page = components(stores, &engine, owner, quiz).await;
+    assert_eq!(
+        scores(&page, "leaderboard"),
+        [("2".to_owned(), 3)],
+        "all four choices filed for two items: three entries, and only the entries held now score"
+    );
+    assert_eq!(component(&page, "response_count")["value"], "3");
+    check(
+        checks,
+        "APP-242 (APP-204 review finding 1; ADR-020 §17.49, §17.50): on the composed quiz, whose scored list is keyed per item, a contributor who files the same right answer six times scores once (the five repeats are unchanged), and one who files all four choices for two items holds one entry per item and scores only with the entry held now (two of three items right: score 2 over 3 entries; three right once each is the most: score 3)",
+    );
+
     // --- Attendance: one check-in per session while it is open ---
     let sessions = &works[1];
     stores

@@ -7,7 +7,7 @@ use super::{
     receipt,
     worker::{
         integer_columns, result_digest, typed_integer_columns, Engine, EngineSettings, Failure,
-        QueryError, QUEUE, RSS_LIMIT_BYTES,
+        QueryError, ORGANIZATION_RUNNING, QUEUE, RSS_LIMIT_BYTES, TASK_RUNNING,
     },
 };
 use crate::storage::QueryRun;
@@ -530,6 +530,169 @@ fn column_types_follow_the_typed_query() {
     );
 }
 
+/// APP-020 (ADR-009 D9.7): the engine returns a ratio as its exact integer
+/// pair and the parent reduces it. The reduced text is what the receipt's
+/// result digest covers and what the page shows; a ratio cell that is not an
+/// exact pair, or a ratio column the engine left out, shows no number.
+#[tokio::test]
+async fn a_ratio_is_reduced_exactly_and_bound_by_the_result_digest() {
+    let ratio = |unit: &str| {
+        json!({"type": "ratio", "numerator": "total_bytes",
+            "denominator": {"type": "constant", "value": "10", "unit": "minute"},
+            "output_field": "rate", "output_unit": unit,
+            "zero_denominator": "error", "rounding": "exact_rational"})
+    };
+    let mut query = seeded_query("total");
+    query["operations"]
+        .as_array_mut()
+        .unwrap()
+        .push(ratio("byte_per_minute"));
+    let run = QueryRun::for_tests(
+        ORG,
+        PRINCIPAL,
+        APP,
+        WORK,
+        PUBLICATION,
+        DEFINITION,
+        "rate",
+        query.clone(),
+        &window(),
+        (SOURCE, REVISION, &cached_digest()),
+    );
+    use super::worker::{typed_column_types, ColumnType};
+    let rational = ColumnType::Rational {
+        unit: "byte_per_minute".into(),
+    };
+    assert_eq!(
+        typed_column_types(run.query(), run.fields()),
+        [
+            ("total_bytes".to_owned(), ColumnType::Integer),
+            ("rate".to_owned(), rational.clone())
+        ]
+        .into_iter()
+        .collect()
+    );
+    assert_eq!(
+        rational.to_json(),
+        json!({"type": "exact_rational", "unit": "byte_per_minute"})
+    );
+    let line = |cells: &str| {
+        format!(
+            r#"{{"columns":["total_bytes","rate"],"elapsed_ms":7,"outcome":"rows","partial":false,"rows":[{cells}],"total_scope":"full_authorized_filtered_input","truncated_page":false}}"#
+        )
+    };
+    let root = Directory::new("ratio");
+    for (cells, reduced, shown) in [
+        (r#"["1140000","1140000/10"]"#, json!("114000/1"), "114,000"),
+        (
+            r#"["1140000","1140000/7"]"#,
+            json!("1140000/7"),
+            "1,140,000/7",
+        ),
+        (r#"["-9","-9/6"]"#, json!("-3/2"), "-3/2"),
+        (r#"["0","0/10"]"#, json!("0/1"), "0"),
+        (r#"[null,null]"#, Value::Null, ""),
+    ] {
+        let engine = fake(&root.0, &answering("0", &line(cells)), &[ORG]);
+        let result = engine
+            .execute(&run, Duration::from_millis(1800))
+            .await
+            .unwrap();
+        assert_eq!(result.rows[0][1], reduced, "{cells}");
+        assert_eq!(result.result_digest, result_digest(&result.rows).unwrap());
+        assert_eq!(
+            result.integer_columns,
+            BTreeSet::from(["total_bytes".to_owned()])
+        );
+        if let Some(text) = reduced.as_str() {
+            assert_eq!(crate::query::page::format_value(text, &rational), shown);
+        }
+        let receipt = receipt::build(&run, &result).unwrap();
+        assert_eq!(
+            receipt.document["result_digest"],
+            json!(result.result_digest)
+        );
+        assert_eq!(receipt::conforms(&receipt.document), Ok(()));
+    }
+    // The digest is of the reduced rows: 1140000/10 and 114000/1 are one result.
+    let unreduced = result_digest(&[vec![json!("1140000"), json!("1140000/10")]]).unwrap();
+    let engine = fake(
+        &root.0,
+        &answering("0", &line(r#"["1140000","1140000/10"]"#)),
+        &[ORG],
+    );
+    let result = engine
+        .execute(&run, Duration::from_millis(1800))
+        .await
+        .unwrap();
+    assert_ne!(result.result_digest, unreduced);
+    assert_eq!(
+        result.result_digest,
+        result_digest(&[vec![json!("1140000"), json!("114000/1")]]).unwrap()
+    );
+    // Anything but an exact pair in a ratio column is an engine failure.
+    for cells in [
+        r#"["1140000","114000"]"#,
+        r#"["1140000","114000.0"]"#,
+        r#"["1140000","1140000/0"]"#,
+        r#"["1140000","1140000/-10"]"#,
+        r#"["1140000","+1140000/10"]"#,
+        r#"["1140000","01140000/10"]"#,
+        r#"["1140000","-0/10"]"#,
+        r#"["1140000","1140000/010"]"#,
+        r#"["1140000","1140000/10/1"]"#,
+        r#"["1140000","1140000 / 10"]"#,
+        r#"["1140000","100000000000000000000000000000000000000/1"]"#,
+        r#"["1140000","1/100000000000000000000000000000000000000"]"#,
+        r#"["1140000",true]"#,
+        r#"["1140000",""]"#,
+    ] {
+        let engine = fake(&root.0, &answering("0", &line(cells)), &[ORG]);
+        assert_eq!(
+            engine.execute(&run, Duration::from_millis(1800)).await,
+            Err(QueryError::Failed(Failure::Engine)),
+            "{cells}"
+        );
+    }
+    // The engine left the declared ratio column out.
+    let engine = fake(&root.0, &answering("0", ROWS_LINE), &[ORG]);
+    assert_eq!(
+        engine.execute(&run, Duration::from_millis(1800)).await,
+        Err(QueryError::Failed(Failure::Engine))
+    );
+    // A query without a ratio is untouched: a text cell holding a slash stays text.
+    let plain = fake_run(ORG);
+    let slash = ROWS_LINE.replace(r#"[["1140000"]]"#, r#"[["10/4"]]"#);
+    let engine = fake(&root.0, &answering("0", &slash), &[ORG]);
+    let result = engine
+        .execute(&plain, Duration::from_millis(1800))
+        .await
+        .unwrap();
+    assert_eq!(result.rows, vec![vec![json!("10/4")]]);
+    // The engine's fixed ratio refusals are the uniform refusal, never a number.
+    for reason in [
+        "ratio_zero_denominator",
+        "unknown_value_in_aggregate",
+        "ratio_refused",
+        "ratio_out_of_range",
+        "operator_not_qualified",
+    ] {
+        let refusal = format!(r#"{{"elapsed_ms":2,"outcome":"refused","reason":"{reason}"}}"#);
+        let engine = fake(&root.0, &answering("0", &refusal), &[ORG]);
+        let error = engine
+            .execute(&run, Duration::from_millis(1800))
+            .await
+            .unwrap_err();
+        assert_eq!(error, QueryError::Refused(reason.into()));
+        assert_eq!(super::worker::refusal_code(&error), "query_refused");
+        let response = crate::query::routes::engine_refusal(&error);
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+}
+
 #[tokio::test]
 async fn admission_bounds_two_per_organization_four_per_task_then_429() {
     let root = Directory::new("admission");
@@ -643,6 +806,185 @@ async fn one_organizations_full_queue_never_refuses_another_organization() {
     assert_eq!(stats.peak_organization_running, 2);
     assert!(stats.peak_task_running <= 4);
     assert!(scratch_is_empty(&root.0));
+}
+
+/// A fetch child that reports how many fetch children are alive beside it.
+/// It reads its request, leaves a marker named by its own process id, writes
+/// one `organization pid count` line when it starts and one `half` seconds
+/// later, half-way through its work (a marker whose process is gone is a
+/// killed fetch and is not counted), then writes `right` as the revision.
+fn counting_fetch(root: &Path, half: &str) -> (PathBuf, Vec<String>) {
+    let live = root.join("fetching");
+    fs::create_dir(&live).unwrap();
+    let script = format!(
+        r#"request=$(cat)
+field() {{ printf '%s' "$request" | sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p'; }}
+organization=$(field organization_id)
+revision=$(field revision_id)
+mkdir '{live}'/$$
+count() {{
+  n=0
+  for marker in '{live}'/*; do
+    kill -0 "${{marker##*/}}" 2>/dev/null && n=$((n+1))
+  done
+  echo "$organization $$ $n" >> '{log}'
+}}
+count
+sleep {half}
+count
+sleep {half}
+target='{cache}'/o/$organization/{SOURCE}.$revision.parquet
+printf 'right' > "$target"
+chmod 0400 "$target"
+rmdir '{live}'/$$"#,
+        live = live.display(),
+        log = root.join("fetch.log").display(),
+        cache = root.join("cache").display(),
+    );
+    ("/bin/sh".into(), vec!["-c".into(), script])
+}
+/// What `counting_fetch` children wrote: `(organization, pid, alive)`.
+fn fetch_log(root: &Path) -> Vec<(String, String, usize)> {
+    fs::read_to_string(root.join("fetch.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(|line| {
+            let mut words = line.split(' ');
+            (
+                words.next().unwrap().to_owned(),
+                words.next().unwrap().to_owned(),
+                words.next().unwrap().parse().unwrap(),
+            )
+        })
+        .collect()
+}
+/// A run over revision `n` of the source, which no cache holds yet.
+fn uncached_run(organization: &str, n: usize) -> QueryRun {
+    QueryRun::for_tests(
+        organization,
+        PRINCIPAL,
+        APP,
+        WORK,
+        PUBLICATION,
+        DEFINITION,
+        "total",
+        seeded_query("total"),
+        &window(),
+        (
+            SOURCE,
+            &format!("00000000-0000-4000-8000-0000000001{n:02x}"),
+            &digest_of(b"right"),
+        ),
+    )
+}
+
+/// APP-161 review, 2026-12-03 (APP-249's baseline): a revision's first fetch
+/// runs inside its request, after `admit`, so running fetch children are
+/// bounded exactly as running engines are. One organization asking for more
+/// distinct uncached revisions than its two slots and twenty queue places
+/// starts at most two fetch children at a time, the excess is 429 at once
+/// with no fetch child, and another organization's cached query is answered
+/// meanwhile. Across organizations the task never runs more than four.
+/// Break and restore (run 2026-12-03): with `ensure_cached` moved before
+/// `admit` in `Engine::execute`, the first peak below is 28, every request,
+/// the six refused ones included.
+#[tokio::test]
+async fn fetch_children_are_bounded_two_per_organization_four_per_task_then_429() {
+    const EXCESS: usize = 6;
+    let root = Directory::new("fetch-bound");
+    let mut fetching = settings(&root.0, "/bin/sh", &["-c", &answering("0", ROWS_LINE)]);
+    fetching.fetch = Some(counting_fetch(&root.0, "0.15"));
+    let engine = Arc::new(Engine::new(fetching).unwrap());
+    cache_bytes(&root.0, OTHER_ORG, CACHED_BYTES);
+    let mut fill = tokio::task::JoinSet::new();
+    for n in 0..(ORGANIZATION_RUNNING + QUEUE + EXCESS) {
+        let engine = engine.clone();
+        let run = uncached_run(ORG, n);
+        fill.spawn(async move {
+            engine
+                .execute(&run, Duration::from_millis(1800))
+                .await
+                .map(|result| result.rows)
+        });
+    }
+    // Let every request take its place: 2 fetching, 20 waiting, 6 refused.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let started = Instant::now();
+    let other = engine
+        .execute(&fake_run(OTHER_ORG), Duration::from_millis(1800))
+        .await;
+    assert_eq!(
+        other.map(|r| r.rows),
+        Ok(vec![vec![json!("1140000")]]),
+        "another organization's cached query runs while this one fetches"
+    );
+    assert!(started.elapsed() < Duration::from_millis(1800));
+    let (mut ok, mut busy, mut unanswered) = (0, 0, 0);
+    while let Some(outcome) = fill.join_next().await {
+        match outcome.unwrap() {
+            Ok(rows) => {
+                assert_eq!(rows, vec![vec![json!("1140000")]]);
+                ok += 1;
+            }
+            Err(QueryError::Busy) => busy += 1,
+            // Out of time in the queue, or a fetch or engine child cut off
+            // by what was left of the request: none of these is a number.
+            Err(
+                QueryError::Failed(Failure::QueueExpired | Failure::Deadline)
+                | QueryError::SourceUnavailable,
+            ) => unanswered += 1,
+            Err(other) => panic!("unexpected {other:?}"),
+        }
+    }
+    let stats = engine.stats();
+    let log = fetch_log(&root.0);
+    let children: BTreeSet<&str> = log.iter().map(|(_, pid, _)| pid.as_str()).collect();
+    let peak = log.iter().map(|(_, _, alive)| *alive).max().unwrap();
+    assert_eq!(busy, EXCESS, "{stats:?}");
+    assert_eq!(stats.rejected, EXCESS);
+    assert_eq!(ok + unanswered, ORGANIZATION_RUNNING + QUEUE);
+    assert!(ok >= 4, "{ok} fetched and answered");
+    assert_eq!(
+        peak, ORGANIZATION_RUNNING,
+        "fetch children alive at once for one organization: {log:?}"
+    );
+    // A refused request started no fetch child, and neither did the cached
+    // query of the other organization.
+    assert!(children.len() >= ok && children.len() <= ORGANIZATION_RUNNING + QUEUE);
+    assert!(log.iter().all(|(organization, _, _)| organization == ORG));
+    assert_eq!(stats.peak_organization_running, ORGANIZATION_RUNNING);
+    assert!(scratch_is_empty(&root.0));
+
+    // Three organizations, three uncached revisions each: four fetch
+    // children for the task, never the six their own bounds would allow.
+    let root = Directory::new("fetch-bound-task");
+    let organizations = [ORG, OTHER_ORG, "00000000-0000-4000-8000-000000000003"];
+    let mut fetching = settings(&root.0, "/bin/sh", &["-c", &answering("0", ROWS_LINE)]);
+    fetching.fetch = Some(counting_fetch(&root.0, "0.15"));
+    let engine = Arc::new(Engine::new(fetching).unwrap());
+    let mut tasks = tokio::task::JoinSet::new();
+    for organization in organizations {
+        for n in 0..3 {
+            let engine = engine.clone();
+            let run = uncached_run(organization, n);
+            tasks.spawn(async move { engine.execute(&run, Duration::from_millis(1800)).await });
+        }
+    }
+    while let Some(outcome) = tasks.join_next().await {
+        outcome.unwrap().unwrap();
+    }
+    let log = fetch_log(&root.0);
+    let children: BTreeSet<&str> = log.iter().map(|(_, pid, _)| pid.as_str()).collect();
+    assert_eq!(children.len(), 9, "one fetch child for each revision");
+    assert_eq!(
+        log.iter().map(|(_, _, alive)| *alive).max(),
+        Some(TASK_RUNNING),
+        "fetch children alive at once on the task: {log:?}"
+    );
+    let stats = engine.stats();
+    assert_eq!(stats.peak_task_running, TASK_RUNNING, "{stats:?}");
+    assert_eq!(stats.peak_organization_running, ORGANIZATION_RUNNING);
+    assert_eq!(stats.rejected, 0);
 }
 
 #[tokio::test]
@@ -1082,6 +1424,155 @@ async fn child_campaign() {
         })
         .collect();
     assert_eq!(minutes, oracle);
+
+    // APP-020 (ADR-009 D9.7): the current edition's `rate` view through the
+    // real child and the Rust parent. 1,140,000 bytes over the view's own
+    // ten-minute window is exactly 114,000 bytes a minute (S02).
+    let custom = |view: &str, query: Value, parameters: Value| {
+        QueryRun::for_tests(
+            ORG,
+            PRINCIPAL,
+            APP,
+            WORK,
+            PUBLICATION,
+            DEFINITION,
+            view,
+            query,
+            &parameters,
+            (SOURCE, REVISION, NORMALIZED),
+        )
+    };
+    let current = read_json("contracts/fixtures/northstar.json");
+    let rate_query = current["definition"]["content"]["views"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|view| view["id"] == "rate")
+        .unwrap()["query"]
+        .clone();
+    let rate_run = custom("rate", rate_query, json!({}));
+    let rate = engine.execute(&rate_run, deadline).await.unwrap();
+    assert_eq!(rate.columns, ["total_bytes", "bytes_per_minute"]);
+    assert_eq!(rate.rows, vec![vec![json!("1140000"), json!("114000/1")]]);
+    assert_eq!(
+        rate.column_types["bytes_per_minute"],
+        super::worker::ColumnType::Rational {
+            unit: "byte_per_minute".into()
+        }
+    );
+    assert_eq!(
+        crate::query::page::format_value("114000/1", &rate.column_types["bytes_per_minute"]),
+        "114,000"
+    );
+    let rate_receipt = receipt::build(&rate_run, &rate).unwrap();
+    assert_eq!(receipt::conforms(&rate_receipt.document), Ok(()));
+    assert_eq!(
+        rate_receipt.document["result_digest"],
+        json!(result_digest(&[vec![json!("1140000"), json!("114000/1")]]).unwrap())
+    );
+    // A measure denominator: 1,140,000 bytes in five events is 228,000 each;
+    // with no event the count is zero and the whole result is refused.
+    let events = |field: &str| json!({"input_id": "events", "field_id": field});
+    let mean = json!({"operator_version": 1, "inputs": ["events"], "null_policy": "unknown", "operations": [
+        {"type": "aggregate", "group_by": [], "measures": [
+            {"id": "total_bytes", "operation": "sum", "field": events("bytes")},
+            {"id": "events", "operation": "count", "field": events("bytes")}]},
+        {"type": "ratio", "numerator": "total_bytes", "denominator": {"type": "measure", "id": "events"},
+            "output_field": "mean_bytes", "output_unit": "byte_per_event",
+            "zero_denominator": "error", "rounding": "exact_rational"}]});
+    let per_event = engine
+        .execute(&custom("mean", mean.clone(), window()), deadline)
+        .await
+        .unwrap();
+    assert_eq!(
+        per_event.rows,
+        vec![vec![json!("1140000"), json!("5"), json!("228000/1")]]
+    );
+    let mut nowhere = window();
+    nowhere["destination"] = json!("192.0.2.255");
+    assert_eq!(
+        engine
+            .execute(&custom("mean", mean, nowhere), deadline)
+            .await,
+        Err(QueryError::Refused("ratio_zero_denominator".into()))
+    );
+    // One query, two spellings (its filters in either order): one effective
+    // query, one `predicate_digest`, one result.
+    let filter = |comparison: &str, bytes: &str| {
+        json!({"type": "filter", "field": events("bytes"), "comparison": comparison,
+            "value": {"type": "integer", "unit": "byte", "value": bytes}})
+    };
+    let spelled = |first: Value, second: Value| {
+        let mut query = seeded_query("total");
+        let operations = query["operations"].as_array_mut().unwrap();
+        operations.insert(0, second);
+        operations.insert(0, first);
+        custom("total", query, window())
+    };
+    let (one, other) = (
+        spelled(filter("gte", "100000"), filter("lt", "900000")),
+        spelled(filter("lt", "900000"), filter("gte", "100000")),
+    );
+    assert_ne!(one.view_query(), other.view_query());
+    assert_eq!(one.query(), other.query());
+    let (first, second) = (
+        crate::storage::query_digests(&one).unwrap(),
+        crate::storage::query_digests(&other).unwrap(),
+    );
+    assert_ne!(first.0, second.0, "each stored spelling keeps its identity");
+    assert_eq!(first.1, second.1, "one effective query");
+    let (left, right) = (
+        engine.execute(&one, deadline).await.unwrap(),
+        engine.execute(&other, deadline).await.unwrap(),
+    );
+    assert_eq!(left.rows, right.rows);
+    assert_eq!(left.result_digest, right.result_digest);
+    assert!(left.rows[0][0].is_string(), "some event is in range");
+
+    // APP-021 clause 1 (S02), through the real child and the Rust parent,
+    // recomputed from the six-event revision: five events and 1,140,000 bytes
+    // in [10:00, 10:10) are exactly 114,000 bytes a minute. E6 sits on the
+    // window's end and is left out; one more minute takes it in. The
+    // unmatched destination is 900,000 bytes, 90,000 a minute.
+    let counted = json!({"operator_version": 1, "inputs": ["events"], "null_policy": "unknown", "operations": [
+        {"type": "aggregate", "group_by": [], "measures": [
+            {"id": "events", "operation": "count", "field": events("time")},
+            {"id": "total_bytes", "operation": "sum", "field": events("bytes")}]},
+        {"type": "ratio", "numerator": "total_bytes", "denominator": {"type": "window_minutes"},
+            "output_field": "bytes_per_minute", "output_unit": "byte_per_minute",
+            "zero_denominator": "error", "rounding": "exact_rational"}]});
+    let over = |parameters: Value| {
+        let run = custom("rate", counted.clone(), parameters);
+        let engine = &engine;
+        async move { engine.execute(&run, deadline).await }
+    };
+    assert_eq!(
+        over(window()).await.unwrap().rows,
+        vec![vec![json!("5"), json!("1140000"), json!("114000/1")]]
+    );
+    let mut later = window();
+    later["window"]["end"] = json!("2026-10-22T10:11:00Z");
+    assert_eq!(
+        over(later).await.unwrap().rows,
+        vec![vec![json!("6"), json!("2040000"), json!("2040000/11")]]
+    );
+    let mut unmatched = window();
+    unmatched["destination"] = json!("198.51.100.7");
+    assert_eq!(
+        over(unmatched).await.unwrap().rows,
+        vec![vec![json!("2"), json!("900000"), json!("90000/1")]]
+    );
+    // APP-021 clause 2: a unit that is not derived from the operands is
+    // refused by the engine with its own code (bytes are never relabelled).
+    let mut relabelled = counted.clone();
+    relabelled["operations"][1]["output_unit"] = json!("bit_per_minute");
+    assert_eq!(
+        engine
+            .execute(&custom("rate", relabelled, window()), deadline)
+            .await,
+        Err(QueryError::Refused("unit_refused".into()))
+    );
+
     // The lookup view stays refused; a deadline the engine cannot meet fails
     // (expired before launch, or interrupted by the child) and never shows rows.
     assert!(matches!(
@@ -1162,4 +1653,395 @@ pub(crate) async fn measure_latency(engine: &Engine, run: &QueryRun, samples: us
             "max": ms(*waves.last().unwrap())},
         "peak_rss_bytes": rss,
     })
+}
+
+/// Waits (bounded) until `done` holds; the test fails past `limit`.
+async fn eventually(limit: Duration, what: &str, mut done: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(started.elapsed() < limit, "timed out waiting for {what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+/// The child process ids a [`spilling`] engine recorded.
+fn recorded_pids(root: &Path) -> Vec<libc::pid_t> {
+    fs::read_to_string(root.join("pids"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .collect()
+}
+/// Whether `pid` still names a process (a reaped child does not).
+fn alive(pid: libc::pid_t) -> bool {
+    // SAFETY: signal 0 only checks that the process exists.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+/// A child that writes a temporary spill into its scratch, records its pid
+/// outside it and then runs until killed.
+fn spilling(root: &Path) -> Engine {
+    let script = format!(
+        "cat >/dev/null; : > spill.tmp; echo $$ >> {}/pids; exec sleep 30",
+        root.display()
+    );
+    fake(root, &script, &[ORG])
+}
+fn scratch_entries(root: &Path) -> usize {
+    fs::read_dir(root.join("scratch")).unwrap().count()
+}
+
+/// APP-024 (ADR-009 D9.14, client disconnect): dropping a running query's
+/// future, as the server does when the member's request goes away, kills
+/// and reaps its child, removes its scratch with the spill in it and frees
+/// both of its slots; the run logs one `query.cancelled_after_dispatch`
+/// line and nothing else after its dispatch.
+#[tokio::test]
+async fn a_cancelled_query_kills_its_child_and_frees_scratch_and_slots() {
+    let (guard, log) = capture_log();
+    let root = Directory::new("cancel");
+    let engine = Arc::new(spilling(&root.0));
+    let mut running = Vec::new();
+    for _ in 0..super::worker::ORGANIZATION_RUNNING {
+        let engine = engine.clone();
+        running.push(tokio::spawn(async move {
+            engine
+                .execute(&fake_run(ORG), Duration::from_millis(1800))
+                .await
+        }));
+    }
+    eventually(Duration::from_secs(3), "both children", || {
+        recorded_pids(&root.0).len() == 2
+    })
+    .await;
+    let pids = recorded_pids(&root.0);
+    assert!(pids.iter().all(|pid| alive(*pid)));
+    assert_eq!(
+        scratch_entries(&root.0),
+        2,
+        "each child spills in its scratch"
+    );
+    assert_eq!(engine.running_now().0, 2);
+    for task in &running {
+        task.abort();
+    }
+    eventually(Duration::from_secs(2), "both cancellations", || {
+        engine.stats().cancelled == 2
+    })
+    .await;
+    // Killed and reaped before the scratch went and the slot came back.
+    assert!(pids.iter().all(|pid| !alive(*pid)), "{pids:?}");
+    assert!(scratch_is_empty(&root.0));
+    assert_eq!(
+        engine.running_now(),
+        (0, super::worker::TASK_RUNNING),
+        "every slot is free again"
+    );
+    let stats = engine.stats();
+    assert_eq!((stats.launched, stats.cancelled), (2, 2), "{stats:?}");
+    assert_eq!(log_lines(&log, "query.dispatch").len(), 2);
+    let cancelled = log_lines(&log, "query.cancelled_after_dispatch");
+    assert_eq!(cancelled.len(), 2, "{cancelled:?}");
+    assert!(cancelled
+        .iter()
+        .all(|line| line.contains("code=\"cancelled\"") && line.contains("view_id=\"total\"")));
+    assert!(log_lines(&log, "query.failed_after_dispatch").is_empty());
+    drop(guard);
+
+    // The freed slots admit the organization's next run at once.
+    let quick = fake(&root.0, &answering("0", ROWS_LINE), &[ORG]);
+    let started = Instant::now();
+    assert_eq!(
+        quick
+            .execute(&fake_run(ORG), Duration::from_millis(1800))
+            .await
+            .map(|r| r.rows),
+        Ok(vec![vec![json!("1140000")]])
+    );
+    assert!(started.elapsed() < Duration::from_millis(1800));
+}
+
+/// Every `.fetch-*` entry anywhere under one organization's cache directory.
+fn fetch_leftovers(root: &Path, organization: &str) -> Vec<PathBuf> {
+    fn walk(directory: &Path, found: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with(".fetch-") {
+                found.push(entry.path());
+            }
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                walk(&entry.path(), found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(&root.join("cache/o").join(organization), &mut found);
+    found
+}
+
+/// APP-024 review (MAJOR 2): a query cancelled while its uncached revision is
+/// being fetched has the fetch child killed and reaped and its partial
+/// download removed before its slot is freed, as an engine child's would be;
+/// the run logs one `query.refused_before_dispatch` line with code
+/// `cancelled` and no engine child ever launches.
+#[tokio::test]
+async fn a_query_cancelled_during_its_fetch_kills_the_fetch_and_removes_its_temporary() {
+    let (guard, log) = capture_log();
+    let root = Directory::new("cancel-fetch");
+    let directory = root.0.join("cache/o").join(ORG);
+    fs::create_dir_all(&directory).unwrap();
+    for path in [
+        root.0.join("cache"),
+        root.0.join("cache/o"),
+        directory.clone(),
+    ] {
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mut fetching = settings(&root.0, "/bin/sh", &["-c", &answering("0", ROWS_LINE)]);
+    // Like `runtime.py cache`: a partial `.fetch-*` download in the request's
+    // `<cache_root>/o/<organization>/`, held open while the transfer runs.
+    fetching.fetch = Some((
+        "/bin/sh".into(),
+        vec![
+            "-c".into(),
+            format!(
+                "request=$(cat); cache_root=$(printf '%s' \"$request\" | sed -n 's/.*\"cache_root\":\"\\([^\"]*\\)\".*/\\1/p'); \
+                 mkdir -p \"$cache_root/o/{ORG}\"; printf partial > \"$cache_root/o/{ORG}/.fetch-partial\"; \
+                 echo $$ >> {}/pids; exec sleep 30",
+                root.0.display()
+            ),
+        ],
+    ));
+    let engine = Arc::new(Engine::new(fetching).unwrap());
+    let run = run_for(ORG, "total", &window(), &digest_of(b"right"));
+    let task = {
+        let engine = engine.clone();
+        tokio::spawn(async move { engine.execute(&run, Duration::from_millis(1800)).await })
+    };
+    eventually(Duration::from_secs(3), "the fetch child", || {
+        recorded_pids(&root.0).len() == 1 && !fetch_leftovers(&root.0, ORG).is_empty()
+    })
+    .await;
+    let pid = recorded_pids(&root.0)[0];
+    assert!(alive(pid));
+    assert_eq!(engine.running_now().0, 1, "the fetch holds the run's slot");
+    task.abort();
+    eventually(Duration::from_secs(2), "the slot", || {
+        engine.running_now().0 == 0
+    })
+    .await;
+    // Killed and reaped, and its download gone, before the slot came back.
+    assert!(!alive(pid), "the fetch child {pid} is reaped");
+    assert_eq!(fetch_leftovers(&root.0, ORG), Vec::<PathBuf>::new());
+    let stats = engine.stats();
+    assert_eq!((stats.launched, stats.cancelled), (0, 1), "{stats:?}");
+    let refused = log_lines(&log, "query.refused_before_dispatch");
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("code=\"cancelled\""), "{refused:?}");
+    assert!(log_lines(&log, "query.dispatch").is_empty());
+    drop(guard);
+}
+
+/// APP-024, the user's cancellation end to end: a member's request whose
+/// connection closes while its query runs (the browser aborted the fetch or
+/// left the page) ends the query on the server: hyper drops the handler, and
+/// the child is killed and reaped, its scratch removed and its slot freed.
+#[tokio::test]
+async fn a_closed_connection_cancels_its_running_query() {
+    use tokio::io::AsyncWriteExt;
+    let root = Directory::new("disconnect");
+    let engine = Arc::new(spilling(&root.0));
+    let state = engine.clone();
+    let router = axum::Router::new().route(
+        "/q",
+        axum::routing::post(move || {
+            let engine = state.clone();
+            async move {
+                let outcome = engine
+                    .execute(&fake_run(ORG), Duration::from_millis(1800))
+                    .await;
+                format!("{outcome:?}")
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await });
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    stream
+        .write_all(b"POST /q HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-length: 0\r\n\r\n")
+        .await
+        .unwrap();
+    eventually(Duration::from_secs(3), "the child", || {
+        recorded_pids(&root.0).len() == 1
+    })
+    .await;
+    let pid = recorded_pids(&root.0)[0];
+    assert!(alive(pid) && scratch_entries(&root.0) == 1);
+    drop(stream);
+    eventually(Duration::from_secs(2), "the cancellation", || {
+        engine.stats().cancelled == 1
+    })
+    .await;
+    assert!(!alive(pid));
+    assert!(scratch_is_empty(&root.0));
+    assert_eq!(engine.running_now(), (0, super::worker::TASK_RUNNING));
+    server.abort();
+}
+
+/// APP-024 (ADR-009 D9.7, ADR-003): a run authorized before a revocation
+/// that then waits for a slot is checked again after the wait and before any
+/// child launches. Refused there, it launches nothing, frees its slot at once
+/// and returns the authority's own refusal; the next authorized run of the
+/// organization still runs.
+#[tokio::test]
+async fn a_run_revoked_while_waiting_never_launches() {
+    let (guard, log) = capture_log();
+    let root = Directory::new("reauthorize");
+    let engine = Arc::new(fake(&root.0, &answering("0.5", ROWS_LINE), &[ORG]));
+    let mut fillers = Vec::new();
+    for _ in 0..super::worker::ORGANIZATION_RUNNING {
+        let engine = engine.clone();
+        fillers.push(tokio::spawn(async move {
+            engine
+                .execute(&fake_run(ORG), Duration::from_millis(1800))
+                .await
+        }));
+    }
+    eventually(Duration::from_secs(2), "both fillers running", || {
+        engine.running_now().0 == 2
+    })
+    .await;
+    let checked: Arc<std::sync::Mutex<Option<Instant>>> = Arc::default();
+    let at = checked.clone();
+    let started = Instant::now();
+    let run = fake_run(ORG);
+    let outcome = engine
+        .execute_reauthorized(
+            &run,
+            Duration::from_millis(1800),
+            Box::pin(async move {
+                *at.lock().unwrap() = Some(Instant::now());
+                Err(crate::storage::Error::Denied)
+            }),
+        )
+        .await;
+    assert!(
+        matches!(outcome, Err(crate::storage::Error::Denied)),
+        "{outcome:?}"
+    );
+    let waited = checked.lock().unwrap().unwrap() - started;
+    assert!(
+        waited >= Duration::from_millis(250),
+        "checked only after the wait for a slot ({waited:?})"
+    );
+    for filler in fillers {
+        filler.await.unwrap().unwrap();
+    }
+    let stats = engine.stats();
+    assert_eq!(
+        (stats.launched, stats.reauthorization_refused),
+        (2, 1),
+        "{stats:?}"
+    );
+    assert_eq!(engine.running_now(), (0, super::worker::TASK_RUNNING));
+    let refused = log_lines(&log, "query.refused_before_dispatch");
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("code=\"reauthorization_refused\""));
+    assert_eq!(log_lines(&log, "query.dispatch").len(), 2);
+    // A current authority runs as before.
+    let outcome = engine
+        .execute_reauthorized(
+            &run,
+            Duration::from_millis(1800),
+            Box::pin(async { Ok(()) }),
+        )
+        .await;
+    assert_eq!(
+        outcome.unwrap().map(|r| r.rows),
+        Ok(vec![vec![json!("1140000")]])
+    );
+    // A run refused at admission never reaches its authority check.
+    let full = Arc::new(fake(&root.0, &answering("1", ROWS_LINE), &[ORG]));
+    let mut queue = tokio::task::JoinSet::new();
+    for _ in 0..(super::worker::ORGANIZATION_RUNNING + QUEUE) {
+        let engine = full.clone();
+        queue.spawn(async move {
+            engine
+                .execute(&fake_run(ORG), Duration::from_millis(1800))
+                .await
+                .map(|_| ())
+        });
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let reached = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = reached.clone();
+    let busy = full
+        .execute_reauthorized(
+            &run,
+            Duration::from_millis(1800),
+            Box::pin(async move {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }),
+        )
+        .await;
+    assert_eq!(busy.unwrap(), Err(QueryError::Busy));
+    assert!(!reached.load(std::sync::atomic::Ordering::SeqCst));
+    queue.shutdown().await;
+    drop(guard);
+}
+
+/// APP-024: cross-tenant fairness under load. Three organizations each send
+/// [`QUEUE`] short queries at once (a request holding its organization's
+/// slot but still waiting for a task slot counts as waiting, so 20 is what
+/// each queue admits whatever the others do): no organization is refused,
+/// every one makes progress within the interactive deadline, and none takes
+/// more than twice another's share of the four task slots.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn three_saturating_organizations_share_the_task_fairly() {
+    let root = Directory::new("fairness");
+    let organizations = [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+    ];
+    let engine = Arc::new(fake(&root.0, &answering("0.1", ROWS_LINE), &organizations));
+    let mut tasks = tokio::task::JoinSet::new();
+    for organization in organizations {
+        for _ in 0..QUEUE {
+            let engine = engine.clone();
+            tasks.spawn(async move {
+                let outcome = engine
+                    .execute(&fake_run(organization), Duration::from_millis(1800))
+                    .await;
+                (organization, outcome)
+            });
+        }
+    }
+    let mut completed = std::collections::BTreeMap::<&str, usize>::new();
+    while let Some(joined) = tasks.join_next().await {
+        let (organization, outcome) = joined.unwrap();
+        match outcome {
+            Ok(result) => {
+                assert_eq!(result.rows, vec![vec![json!("1140000")]]);
+                *completed.entry(organization).or_default() += 1;
+            }
+            // Never a number: expired in the queue or past the deadline.
+            Err(QueryError::Failed(Failure::QueueExpired | Failure::Deadline)) => {}
+            Err(other) => panic!("{organization}: {other:?}"),
+        }
+    }
+    let stats = engine.stats();
+    assert_eq!(stats.rejected, 0, "{stats:?}");
+    assert_eq!(stats.peak_task_running, 4);
+    assert_eq!(stats.peak_organization_running, 2);
+    let shares: Vec<usize> = organizations
+        .iter()
+        .map(|organization| completed.get(organization).copied().unwrap_or(0))
+        .collect();
+    let (least, most) = (*shares.iter().min().unwrap(), *shares.iter().max().unwrap());
+    assert!(least >= 5, "every organization progresses: {shares:?}");
+    assert!(
+        most <= 2 * least,
+        "no organization starves another: {shares:?}"
+    );
+    assert!(scratch_is_empty(&root.0));
 }

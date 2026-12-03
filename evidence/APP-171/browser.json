@@ -1,0 +1,76 @@
+{
+  "scope": "Owned loopback dev stand (dev-stand build, GENUI_DEV_APP_ICONS=1), synthetic seeded works, scripted Playwright. No cloud/provider action.",
+  "checks": [
+    "Desktop App Card: keyboard focus on Open app and Enter opens the same frame.",
+    "Choosing Icon keeps one canvas item, the same retained frame node and the same canvas position.",
+    "Desktop icon keyboard: the icon takes focus, Tab reaches the icon's actions, first Focus app; Enter opens the same frame in place.",
+    "Desktop icon mouse: one click selects only; a double-click opens the same frame.",
+    "Icon Focus opens the whole-app sequence and returns to the same icon.",
+    "Icon Open page opens the authorized member app page /w/{app}/{work} in a new tab (target=_blank rel=noopener).",
+    "Show as Card returns the same frame to the App Card.",
+    "Phone icon touch: actions are visible without hover and one tap opens the same frame.",
+    "Phone icon Open page opens the authorized member app page in a new tab.",
+    "Phone App Card touch: Open app opens the same frame."
+  ],
+  "measures": {
+    "cardDesktop": {
+      "screen": {
+        "width": 400,
+        "height": 300
+      },
+      "world": {
+        "x": "64",
+        "y": "64",
+        "width": "400",
+        "height": "300"
+      }
+    },
+    "iconDesktop": {
+      "screen": {
+        "width": 310,
+        "height": 272
+      },
+      "tile": {
+        "width": 128,
+        "height": 100
+      },
+      "world": {
+        "x": "64",
+        "y": "64",
+        "width": "320",
+        "height": "280"
+      }
+    },
+    "newTabUrl": "/w/00000000-0000-4000-8000-000000001681/00000000-0000-4000-8000-000000001684",
+    "cardPhone": {
+      "screen": {
+        "width": 390,
+        "height": 300
+      },
+      "world": {
+        "x": "64",
+        "y": "64",
+        "width": "390",
+        "height": "300"
+      }
+    },
+    "iconPhone": {
+      "screen": {
+        "width": 320,
+        "height": 280
+      },
+      "tile": {
+        "width": 132,
+        "height": 103
+      },
+      "world": {
+        "x": "64",
+        "y": "64",
+        "width": "320",
+        "height": "280"
+      }
+    },
+    "iconToCardWorldArea": 0.75
+  },
+  "errors": []
+}

@@ -13,11 +13,14 @@ pub mod receipt;
 pub mod record_components;
 pub(crate) mod record_routes;
 pub mod routes;
+pub mod scope;
 pub mod worker;
 
 pub use receipt::QueryReceipt;
 pub use routes::{Executor, Work};
-pub use worker::{AdmissionStats, Engine, EngineSettings, Failure, QueryError, WorkerResult};
+pub use worker::{
+    AdmissionStats, Authority, Engine, EngineSettings, Failure, QueryError, WorkerResult,
+};
 
 #[cfg(test)]
 pub(crate) mod tests;

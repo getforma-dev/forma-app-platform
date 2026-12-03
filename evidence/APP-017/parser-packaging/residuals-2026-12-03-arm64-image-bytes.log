@@ -1,0 +1,49 @@
+# APP-087 review fix 2026-12-03: B25 figures on the bytes beta runs
+# Bytes: app-017-parser-evidence of push run 47047785911 (head 6e3db280, linux/arm64 image)
+d8328ee7a9b233e1eb2c5fedc24204813d4327093b291326b96ae677060151aa  parser_guest.wasm
+f5c9cd3645648189b655d599d57cbbd1f72125dc5a795e3422a89465dd8030fe  parser-host
+# Ran in rust:1.93.1-bookworm, --platform linux/arm64 (native, Apple silicon Docker)
+# 1. python3 residuals-2026-12-02-fuel-measure.py <image bytes> <scratch>
+| Input | Cells | Size | Outcome | Fuel of 5e9 |
+| --- | --- | --- | --- | --- |
+| CSV 10,000 x 5 Northstar-shaped | 50,000 | 0.7 MB | parsed | 3.16e9, 63176 per cell, 63% |
+| CSV 16,000 x 5 Northstar-shaped | 80,000 | 1.1 MB | fuel_exhausted | all |
+| CSV 15,000 x 5 Northstar-shaped | 75,000 | 1.0 MB | parsed | 4.74e9, 63208 per cell, 94% |
+| CSV 32,000 x 5 Northstar-shaped | 160,000 | 2.1 MB | fuel_exhausted | all |
+| CSV 10000 x 5, 1-character cells | 50,000 | 0.1 MB | parsed | 3.03e9, 60510 per cell, 60% |
+| CSV 10000 x 5, 8-character cells | 50,000 | 0.5 MB | parsed | 3.11e9, 62131 per cell, 62% |
+| CSV 10000 x 5, 16-character cells | 50,000 | 0.9 MB | parsed | 3.20e9, 64014 per cell, 64% |
+| CSV 10000 x 5, 32-character cells | 50,000 | 1.7 MB | parsed | 3.40e9, 67994 per cell, 67% |
+| CSV 10000 x 5, 64-character cells | 50,000 | 3.3 MB | parsed | 3.77e9, 75342 per cell, 75% |
+| CSV 10000 x 5, 128-character cells | 50,000 | 6.5 MB | parsed | 4.51e9, 90107 per cell, 90% |
+| CSV 10000 x 5, 256-character cells | 50,000 | 12.9 MB | input_limit | - |
+| CSV 16000 x 5, 1-character cells | 80,000 | 0.2 MB | parsed | 4.84e9, 60547 per cell, 96% |
+| CSV 16000 x 5, 8-character cells | 80,000 | 0.7 MB | parsed | 4.97e9, 62167 per cell, 99% |
+| CSV 16000 x 5, 16-character cells | 80,000 | 1.4 MB | fuel_exhausted | all |
+| CSV 16000 x 5, 32-character cells | 80,000 | 2.6 MB | fuel_exhausted | all |
+| CSV 16000 x 5, 64-character cells | 80,000 | 5.2 MB | fuel_exhausted | all |
+| CSV 16000 x 5, 128-character cells | 80,000 | 10.3 MB | fuel_exhausted | all |
+| CSV 16000 x 5, 256-character cells | 80,000 | 20.6 MB | input_limit | - |
+| CSV 1562 x 32, 1-character cells | 49,984 | 0.1 MB | parsed | 3.03e9, 60605 per cell, 60% |
+| CSV 1562 x 32, 8-character cells | 49,984 | 0.4 MB | parsed | 3.11e9, 62226 per cell, 62% |
+| CSV 1562 x 32, 16-character cells | 49,984 | 0.8 MB | parsed | 3.20e9, 64110 per cell, 64% |
+| CSV 1562 x 32, 32-character cells | 49,984 | 1.6 MB | parsed | 3.40e9, 68094 per cell, 68% |
+| CSV 1562 x 32, 64-character cells | 49,984 | 3.2 MB | parsed | 3.77e9, 75429 per cell, 75% |
+| CSV 1562 x 32, 128-character cells | 49,984 | 6.4 MB | parsed | 4.51e9, 90173 per cell, 90% |
+| CSV 1562 x 32, 256-character cells | 49,984 | 12.8 MB | input_limit | - |
+| XLSX 10000 x 5, 8-character cells | 50,000 | 0.2 MB | parsed | 4.35e9, 87014 per cell, 87% |
+| XLSX 10000 x 5, 32-character cells | 50,000 | 0.2 MB | parsed | 4.66e9, 93263 per cell, 93% |
+| XLSX 10000 x 5, 48-character cells | 50,000 | 0.2 MB | parsed | 4.87e9, 97438 per cell, 97% |
+| XLSX 10000 x 5, 64-character cells | 50,000 | 0.2 MB | fuel_exhausted | all |
+| XLSX 8000 x 5, 64-character cells | 40,000 | 0.2 MB | parsed | 4.08e9, 101920 per cell, 81% |
+| XLSX 8000 x 5, 128-character cells | 40,000 | 0.2 MB | parsed | 4.74e9, 118402 per cell, 94% |
+| XLSX 1562 x 32, 8-character cells | 49,984 | 0.2 MB | parsed | 4.26e9, 85228 per cell, 85% |
+| XLSX 10000 x 32, 8-character cells | 320,000 | 1.2 MB | fuel_exhausted | all |
+| XLSX 8000 x 5, shared strings, 32-character text | 40,000 | 0.3 MB | parsed | 3.93e9, 98248 per cell, 78% |
+| XLSX 8000 x 5, shared strings, 128-character text | 40,000 | 0.3 MB | parsed | 4.93e9, 123361 per cell, 98% |
+| XLSX 8000 x 5, shared strings, number and date columns, 32-character text | 40,000 | 0.3 MB | parsed | 3.89e9, 97295 per cell, 77% |
+| XLSX 8000 x 5, shared strings, number and date columns, 128-character text | 40,000 | 0.3 MB | parsed | 4.50e9, 112447 per cell, 89% |
+| XLSX 10000 x 5, shared strings, number and date columns, 128-character text | 50,000 | 0.4 MB | fuel_exhausted | all |
+# 2. GENUI_TEST_PARSER_MANIFEST=<image manifest, paths remapped to the mount> cargo test --locked -p forma-app-platform --lib imports::sandbox::tests::csv_record_bound_is_fuel_derived -- --ignored --exact --nocapture (the parser-bound campaign's command)
+CSV_RECORD_BOUND wasm_sha256=d8328ee7a9b233e1eb2c5fedc24204813d4327093b291326b96ae677060151aa cells=50000 fuel_consumed=3158821693 fuel_consumed_128_character_cells=4505356216 fuel_budget=5000000000
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 602 filtered out; finished in 7.92s

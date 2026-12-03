@@ -10,7 +10,8 @@
 .presentation-editor input, .presentation-editor textarea, .presentation-editor select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid #aeb8a3; border-radius: 8px; background: #fff; color: #1b201a; font: inherit; }
 .presentation-editor textarea { resize: vertical; }
 .presentation-editor button { min-height: 44px; padding: 9px 13px; border: 1px solid #aeb8a3; border-radius: 8px; background: #fff; color: #1b201a; font: inherit; cursor: pointer; }
-.presentation-editor button:disabled { cursor: default; opacity: .55; }
+/* APP-090 (review round 4): a disabled control keeps its text at full strength and shows its state with a dashed edge. */
+.presentation-editor :is(button, input, select, textarea):disabled { cursor: default; opacity: 1; border-style: dashed; -webkit-text-fill-color: currentColor; }
 .presentation-editor :focus-visible { outline: 3px solid #527d1c; outline-offset: 3px; }
 .presentation-editor-theme, .presentation-editor-action { padding: 16px; border: 1px solid #d1d7c9; border-radius: 12px; margin: 20px 0 12px; display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .presentation-editor-section { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; margin-bottom: 10px; }

@@ -139,7 +139,7 @@ const SEED_INPUTS: [(&str, &str, &str); 6] = [
     (
         "seed_validator_sha256",
         "contracts/validate.py",
-        "851c060c7cf0600a7e7e107ef286df401fe7d18b002b819192fe0ea8c612b6d0",
+        "f5805efb7c3562be973457300969f5a8336926ccdab5c0f59ffa545f4597f9ec",
     ),
     // ADR-011 library (APP-094): the catalog pins every library fixture the
     // `seed-library` command places (each entry's `fixture_sha256`).
@@ -180,7 +180,7 @@ const RESULT_LIMIT: usize = 8192;
 /// tests embed). Only the embedded catalog/migration resources are pinned
 /// separately below. This is a binding of compiled inputs, not a whole-image
 /// or Git-revision attestation.
-const SOURCES: [(&str, &[u8]); 248] = [
+const SOURCES: [(&str, &[u8]); 271] = [
     ("Cargo.lock", include_bytes!("../../../Cargo.lock")),
     ("Cargo.toml", include_bytes!("../../../Cargo.toml")),
     ("app/Cargo.toml", include_bytes!("../../Cargo.toml")),
@@ -558,6 +558,10 @@ const SOURCES: [(&str, &[u8]); 248] = [
         include_bytes!("../query/routes.rs"),
     ),
     (
+        "app/src/query/scope.rs",
+        include_bytes!("../query/scope.rs"),
+    ),
+    (
         "app/src/query/tests.rs",
         include_bytes!("../query/tests.rs"),
     ),
@@ -715,6 +719,10 @@ const SOURCES: [(&str, &[u8]); 248] = [
         include_bytes!("query_qualification.rs"),
     ),
     (
+        "app/src/storage/race_coordinator.rs",
+        include_bytes!("race_coordinator.rs"),
+    ),
+    (
         "app/src/storage/race_qualification.rs",
         include_bytes!("race_qualification.rs"),
     ),
@@ -815,6 +823,10 @@ const SOURCES: [(&str, &[u8]); 248] = [
     (
         "contracts/fixtures/command-recovery.json",
         include_bytes!("../../../contracts/fixtures/command-recovery.json"),
+    ),
+    (
+        "contracts/fixtures/component-visibility.json",
+        include_bytes!("../../../contracts/fixtures/component-visibility.json"),
     ),
     (
         "contracts/fixtures/impl-2026-10-28.1/canonical-vectors.json",
@@ -967,6 +979,94 @@ const SOURCES: [(&str, &[u8]); 248] = [
         include_bytes!(
             "../../../contracts/fixtures/impl-2026-11-14.2/stored/expense-claims-d70710d3.json"
         ),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/canonical-vectors.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-02.1/canonical-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/command-recovery.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-02.1/command-recovery.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/locked-entry.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-02.1/locked-entry.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/negative-vectors.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-02.1/negative-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/northstar.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-02.1/northstar.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/participation.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-02.1/participation.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/shared-v1/query-receipt.json",
+        include_bytes!(
+            "../../../contracts/fixtures/impl-2026-12-02.1/shared-v1/query-receipt.json"
+        ),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/spend-review.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-02.1/spend-review.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/stored/expense-claims-d70710d3.json",
+        include_bytes!(
+            "../../../contracts/fixtures/impl-2026-12-02.1/stored/expense-claims-d70710d3.json"
+        ),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/canonical-vectors.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-03.1/canonical-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/command-recovery.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-03.1/command-recovery.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/keyed-review.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-03.1/keyed-review.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/locked-entry.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-03.1/locked-entry.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/negative-vectors.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-03.1/negative-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/northstar.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-03.1/northstar.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/participation.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-03.1/participation.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/shared-v1/query-receipt.json",
+        include_bytes!(
+            "../../../contracts/fixtures/impl-2026-12-03.1/shared-v1/query-receipt.json"
+        ),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/spend-review.json",
+        include_bytes!("../../../contracts/fixtures/impl-2026-12-03.1/spend-review.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/stored/expense-claims-d70710d3.json",
+        include_bytes!(
+            "../../../contracts/fixtures/impl-2026-12-03.1/stored/expense-claims-d70710d3.json"
+        ),
+    ),
+    (
+        "contracts/fixtures/keyed-review.json",
+        include_bytes!("../../../contracts/fixtures/keyed-review.json"),
     ),
     (
         "contracts/fixtures/library/catalog.json",

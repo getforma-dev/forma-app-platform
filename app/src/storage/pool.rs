@@ -186,6 +186,8 @@ impl TestHooks {
 /// answer 503 (APP-193 finding, G6). The connections (two per role, eight in
 /// all) and the 5/3/2 s deadlines are ADR-007's and do not change.
 pub(super) const ADMITTED: usize = 32;
+/// The connections of one process: two per role, eight in all (ADR-007).
+pub(super) const TRANSPORTS: usize = 8;
 
 struct Capacity {
     all: Arc<Semaphore>,
@@ -195,7 +197,7 @@ struct Capacity {
 fn capacity() -> &'static Capacity {
     static VALUE: OnceLock<Capacity> = OnceLock::new();
     VALUE.get_or_init(|| Capacity {
-        all: Arc::new(Semaphore::new(8)),
+        all: Arc::new(Semaphore::new(TRANSPORTS)),
         roles: std::array::from_fn(|_| Arc::new(Semaphore::new(2))),
         admitted: std::array::from_fn(|_| Arc::new(Semaphore::new(ADMITTED))),
     })
@@ -1003,7 +1005,7 @@ impl Stores {
             pool.pool.close();
         }
         timeout_at(Instant::now() + CLEANUP, async {
-            while capacity().all.available_permits() != 8 {
+            while capacity().all.available_permits() != TRANSPORTS {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         })
@@ -1328,7 +1330,7 @@ impl Stores {
 #[cfg(test)]
 pub(super) fn slots() -> (usize, [usize; 4]) {
     (
-        8 - capacity().all.available_permits(),
+        TRANSPORTS - capacity().all.available_permits(),
         std::array::from_fn(|i| 2 - capacity().roles[i].available_permits()),
     )
 }

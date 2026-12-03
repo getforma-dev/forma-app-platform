@@ -295,6 +295,41 @@ pub fn is_request_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+/// The value `fixed_request_id` puts in place of an answer's request id.
+pub const FIXED_REQUEST_ID: &str = "<request-id>";
+/// Test support for the uniform-refusal checks (APP-219): an answer's headers,
+/// in their own order, with its request id checked and replaced by
+/// `FIXED_REQUEST_ID`, so whole header sets compare across answers. The id is
+/// fresh on every answer, like `Date`, and says nothing about the case that
+/// was answered; any other difference of name, value, count or order still
+/// shows, and so does an answer that lost its id.
+///
+/// Panics unless the headers carry exactly one `x-request-id` and it is
+/// well-formed (`is_request_id`). Takes any header iterator (`&HeaderMap`, or
+/// one filtered of `Date`); the map is rebuilt, never edited in place, because
+/// `HeaderMap::remove` moves the last header and the order is on the wire.
+#[track_caller]
+pub fn fixed_request_id<'a>(
+    headers: impl IntoIterator<Item = (&'a header::HeaderName, &'a HeaderValue)>,
+) -> HeaderMap {
+    let mut fixed = HeaderMap::new();
+    let mut ids = 0;
+    for (name, value) in headers {
+        if name == REQUEST_ID {
+            assert!(
+                value.to_str().is_ok_and(is_request_id),
+                "a malformed request id: {value:?}"
+            );
+            ids += 1;
+            fixed.append(name.clone(), HeaderValue::from_static(FIXED_REQUEST_ID));
+        } else {
+            fixed.append(name.clone(), value.clone());
+        }
+    }
+    assert_eq!(ids, 1, "exactly one request id on every answer: {fixed:?}");
+    fixed
+}
+
 /// A path extractor whose every rejection is the uniform 404 (APP-076 G7):
 /// a segment that does not percent-decode to UTF-8, or does not deserialize
 /// into `T`, names no resource, so a protected route answers it exactly as an
@@ -547,6 +582,55 @@ mod tests {
         assert!(readiness(true).extensions().get::<NotReady>().is_none());
     }
 
+    /// The shared rule of the uniform-refusal checks: two answers that differ
+    /// only in their request ids compare equal, in order; a different header
+    /// value, an extra header, a missing, malformed or doubled id does not
+    /// pass.
+    #[test]
+    fn fixed_request_id_hides_only_a_single_well_formed_id() {
+        let answer = |id: &[&'static str], cache: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+            for id in id {
+                headers.append(REQUEST_ID, HeaderValue::from_static(id));
+            }
+            headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static("0"));
+            headers
+        };
+        const A: &str = "0123456789abcdef0123456789abcdef";
+        const B: &str = "fedcba9876543210fedcba9876543210";
+        let fixed = fixed_request_id(&answer(&[A], "no-store"));
+        assert_eq!(fixed, fixed_request_id(&answer(&[B], "no-store")));
+        assert_eq!(
+            fixed.iter().collect::<Vec<_>>(),
+            [
+                (
+                    &header::CACHE_CONTROL,
+                    &HeaderValue::from_static("no-store")
+                ),
+                (&REQUEST_ID, &HeaderValue::from_static(FIXED_REQUEST_ID)),
+                (&header::CONTENT_LENGTH, &HeaderValue::from_static("0")),
+            ],
+            "every header kept, in order, the id under its own name"
+        );
+        assert_ne!(fixed, fixed_request_id(&answer(&[B], "private")));
+        let mut extra = answer(&[B], "no-store");
+        extra.insert(header::ALLOW, HeaderValue::from_static("GET"));
+        assert_ne!(fixed, fixed_request_id(&extra));
+        for refused in [
+            answer(&[], "no-store"),
+            answer(&[A, B], "no-store"),
+            answer(&["0123456789ABCDEF0123456789ABCDEF"], "no-store"),
+            answer(&["0123456789abcdef"], "no-store"),
+            answer(&[FIXED_REQUEST_ID], "no-store"),
+        ] {
+            assert!(
+                std::panic::catch_unwind(|| fixed_request_id(&refused)).is_err(),
+                "{refused:?}"
+            );
+        }
+    }
+
     /// APP-219 item 4: every answer (success, refusal, the uniform 404, a
     /// handler 5xx, the long router's 503) carries a fresh, well-formed
     /// `x-request-id`; the lines a request logs carry the same id, its
@@ -703,11 +787,13 @@ mod tests {
             async move {
                 let response = app.oneshot(request).await.unwrap();
                 let status = response.status();
-                let mut headers = response.headers().clone();
-                headers.remove(header::DATE);
                 // APP-219: fresh per answer, like `Date`; checked, then fixed.
-                let id = headers.insert(REQUEST_ID, HeaderValue::from_static("<request-id>"));
-                assert!(id.is_some_and(|id| is_request_id(id.to_str().unwrap())));
+                let headers = fixed_request_id(
+                    response
+                        .headers()
+                        .iter()
+                        .filter(|(name, _)| *name != header::DATE),
+                );
                 let body = to_bytes(response.into_body(), 1024).await.unwrap();
                 (status, headers, body)
             }

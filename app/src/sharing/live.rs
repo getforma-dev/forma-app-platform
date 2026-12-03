@@ -91,6 +91,24 @@ fn shared_parts(
     })
     .collect()
 }
+/// The app design as a guest's shared page receives it. The response releases
+/// the share's own views and never a form (a shared app is view only);
+/// `project` then applies the design, `hidden` included, to that set alone,
+/// so a component outside the share is not named even as hidden.
+pub(crate) fn shared_presentation(
+    outline: &storage::WorkOutline,
+    shared: &[String],
+) -> crate::composer::presentation::PresentationProps {
+    crate::composer::presentation::project(
+        outline.presentation.as_ref(),
+        &outline
+            .parts
+            .iter()
+            .filter(|part| part.kind != "form" && shared.contains(&part.id))
+            .map(|part| part.id.clone())
+            .collect(),
+    )
+}
 #[derive(PageProps, Serialize, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SharedPageProps {
     pub title: String,
@@ -731,15 +749,7 @@ async fn guest_document(
         .collect::<Result<Vec<_>, _>>()?;
     let parts = shared_parts(&outline, &views, record_components);
     Ok(SharedPageProps {
-        presentation: crate::composer::presentation::project(
-            outline.presentation.as_ref(),
-            &outline
-                .parts
-                .iter()
-                .filter(|part| part.kind != "form" && access.view_ids().contains(&part.id))
-                .map(|part| part.id.clone())
-                .collect(),
-        ),
+        presentation: shared_presentation(&outline, access.view_ids()),
         title: outline.title,
         share_id: access.key(),
         status: "active".into(),
@@ -771,10 +781,22 @@ async fn guest_view(
     let Some(executor) = work.executor() else {
         return Ok(page::card(view, Outcome::Failed(Reason::Store)));
     };
-    let card = match executor
-        .execute(run.engine_plan(), INTERACTIVE_DEADLINE)
+    // APP-024 (ADR-009 D9.7): the share is checked again after the run's
+    // wait for a slot and before its cached source reaches a child; a share
+    // revoked or narrowed meanwhile launches nothing and is refused as the
+    // release refuses it. A record view whose list moved is `Stale` there,
+    // which is not a refusal before execution (the release after it decides).
+    let authority: crate::query::worker::Authority<'_> = Box::pin(async {
+        match stores.data.release_guest_result(access, &run).await {
+            Ok(()) | Err(storage::Error::Stale) => Ok(()),
+            Err(error) => Err(error),
+        }
+    });
+    let outcome = executor
+        .execute_reauthorized(run.engine_plan(), INTERACTIVE_DEADLINE, authority)
         .await
-    {
+        .map_err(refusal)?;
+    let card = match outcome {
         Ok(result) => {
             let receipt = receipt::build_shared(&run, &result).ok_or_else(http::unavailable)?;
             stores
@@ -791,7 +813,7 @@ async fn guest_view(
             view,
             Outcome::Failed(match error {
                 QueryError::NarrowTheQuery => Reason::NarrowTheQuery,
-                QueryError::Refused(_) => Reason::NotQualified,
+                QueryError::Refused(code) => Reason::refused(code.as_str()),
                 QueryError::SourceUnavailable => Reason::SourceUnavailable,
                 QueryError::Failed(Failure::Deadline | Failure::Killed) => Reason::Deadline,
                 _ => Reason::Engine,

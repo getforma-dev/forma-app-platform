@@ -122,6 +122,24 @@ mod tests {
                 "you can ask at any time, at privacy@getforma.dev, to delete your account and your data. We confirm within 7 days and complete the deletion within 30 days; backup copies expire about a week later. Deletion removes your sign-in account, your name, your apps, your uploads and what you entered in your own apps. Entries you made in apps that other people own stay with those apps, without your name. A minimal security log of account events (identifiers and times, no content) is kept. Your sign-in account (email and password) is held by our identity provider and is deleted with the rest."
             )
         );
+        // Paragraphs 1, 2 and 4, word for word like the others, so every
+        // version 2 paragraph is pinned (APP-227, acceptance 1; the text is
+        // the ADR-008 amendment of 2026-11-15).
+        assert_eq!(
+            NOTICE_PARAGRAPHS[0],
+            "Forma (getforma.dev) is in early beta. It may change, break or go offline without notice, and there is no service guarantee or support commitment. You must be 18 or older to take part."
+        );
+        assert_eq!(
+            NOTICE_PARAGRAPHS[1],
+            "You are joining an organization's workspace. Its owner and admins can see who has joined, your agreement to this notice, your role, when you were last active, and how much you have created. Apps shared with you may collect what you enter. The app's owner and its reviewers can see what you enter; unless the app keeps entries private, so can the other people it is shared with. Anything you build is private unless you share it. Forma's operators can access stored data to run and support the service."
+        );
+        assert_eq!(
+            lead_in(NOTICE_PARAGRAPHS[3]),
+            (
+                Some("AI:"),
+                "Forma includes a small daily allowance of AI use per member, to build apps and answer questions; when it is used up, building and Ask pause until the next day (UTC). Your prompts, and the files and entries you ask the AI to work with, are sent to Anthropic, our AI provider. If you connect your own AI agent through MCP, it runs on your own AI account and at your own cost, and Forma receives only what the agent sends it. Please don't upload sensitive personal, health or payment information."
+            )
+        );
         assert_eq!(lead_in(NOTICE_PARAGRAPHS[0]).0, None);
         assert_eq!(
             lead_in(NOTICE_PARAGRAPHS[NOTICE_PARAGRAPHS.len() - 1]),
