@@ -420,8 +420,8 @@ def parser():
     # ADR-011 library (APP-094): every library app seeded into a fixture organization.
     sub.add_parser("seed-library").add_argument("--organization", required=True)
     # ADR-011 pitch (APP-093 debt 1, APP-096): a demo member's library access and owned authoring app.
-    # APP-098 DS-41: this one command stands in for persona provisioning (members with display names and
-    # invitation-time grants are the proper fix, APP-097); it is an operator command, not behind GENUI_DEMO_MODE.
+    # APP-098 DS-41: this one command stands in for persona provisioning. It is an operator command, not behind
+    # GENUI_DEMO_MODE. The proper fix and its owner are in that register entry.
     q = sub.add_parser("grant-library-access")
     for arg in ("--organization", "--principal"):
         q.add_argument(arg, required=True)
