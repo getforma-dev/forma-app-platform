@@ -270,7 +270,7 @@ def guard_holds(guard, state):
 
 
 
-def _presentation(presentation, views):
+def _presentation(presentation, views, filters=()):
     sections = unique(presentation.get("sections", []), "id", "presentation section")
     actions = unique(presentation.get("actions", []), "id", "presentation action")
     placed = []
@@ -292,6 +292,20 @@ def _presentation(presentation, views):
             require(action["target"] in placed, "navigation target is not placed")
     if sections:
         require(set(placed) | dialogs == views.keys(), "presentation must reach every view")
+    # Edition impl-2026-12-03.2 (APP-170, ADR-018 amendment of 2026-12-03): `hidden` names the views this saved design
+    # shows to nobody. It is appearance only: a hidden view keeps its place in the layout and in its section, so the
+    # rules above judge it as before, and a later design shows it again by leaving it out of the list. Whatever stays
+    # on the page must still work: something is shown, every button opens a shown view and every record filter
+    # narrows a shown view. One list has one encoding (ascending; the schema refuses an empty or repeating list).
+    hidden = presentation.get("hidden", [])
+    if hidden:
+        require(set(hidden) <= views.keys(), "unknown hidden component")
+        require(hidden == sorted(hidden), "hidden components out of order")
+        require(any(view not in hidden for view in (placed if sections else views)), "presentation must show a component")
+        for action in actions.values():
+            require(action["target"] not in hidden, "hidden component is an action target")
+        for item in filters:
+            require(any(target not in hidden for target in item["targets"]), "record filter has no visible target")
 
 
 
@@ -556,7 +570,7 @@ def _definition(content, new_content=False):
     if "record_filters" in content:
         _record_filters(content["record_filters"], views, inputs)
     if "presentation" in content:
-        _presentation(content["presentation"], views)
+        _presentation(content["presentation"], views, content.get("record_filters", ()))
     for link in content["links"]:
         require(link["from_view"] in views and link["to_view"] in views and link["input_id"] in inputs, "unknown link target")
 

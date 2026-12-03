@@ -1,5 +1,14 @@
 //! One exact saved work's immutable presentation. No action supplies code,
 //! URLs, grants or another app's component. Projection only removes targets.
+//!
+//! Published hiding (APP-170, contract edition impl-2026-12-03.2): a saved
+//! design may name `hidden` views. The projection applies it for every
+//! caller of [`project`] (the member page, the canvas views, the shared page
+//! and a connected app), so one saved design looks the same on every device
+//! and for every allowed recipient. It is appearance, never authority: it is
+//! applied after the caller has decided what the response releases, it can
+//! only take IDs out of what that decision allowed, and no route, query,
+//! command or grant reads it.
 use forma_ir::PageProps;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -37,18 +46,46 @@ impl Default for PresentationProps {
         }
     }
 }
+/// The admitted presentation's `hidden` views that this response releases, in
+/// their admitted (ascending) order. An ID the response does not release is
+/// not named: a recipient never learns of a component from its being hidden.
+pub fn published_hidden(value: Option<&Value>, allowed: &BTreeSet<String>) -> Vec<String> {
+    value
+        .and_then(|value| value.get("hidden"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|id| allowed.contains(*id))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Only call with re-admitted content and the IDs this response actually
 /// releases. Guest callers omit forms and all unavailable components.
+/// Published hiding then takes the design's `hidden` views out of the
+/// sections and buttons, and names the released ones in `hidden` so the page
+/// leaves their parts out of view. Nothing is added: every ID in the result
+/// is in `allowed`.
 pub fn project(value: Option<&Value>, allowed: &BTreeSet<String>) -> PresentationProps {
     let Some(value) = value else {
         return PresentationProps::default();
     };
+    let hidden = published_hidden(Some(value), allowed);
+    let shown = |id: &str| allowed.contains(id) && !hidden.iter().any(|item| item == id);
     let mut value = value.clone();
+    if let Some(map) = value.as_object_mut() {
+        if hidden.is_empty() {
+            map.remove("hidden");
+        } else {
+            map.insert("hidden".into(), json!(hidden));
+        }
+    }
     let text = |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or_default().to_owned();
     if let Some(sections) = value.get_mut("sections").and_then(Value::as_array_mut) {
         for section in sections.iter_mut() {
             if let Some(ids) = section.get_mut("components").and_then(Value::as_array_mut) {
-                ids.retain(|id| id.as_str().is_some_and(|id| allowed.contains(id)));
+                ids.retain(|id| id.as_str().is_some_and(&shown));
             }
         }
         sections.retain(|s| {
@@ -58,7 +95,7 @@ pub fn project(value: Option<&Value>, allowed: &BTreeSet<String>) -> Presentatio
         });
     }
     if let Some(actions) = value.get_mut("actions").and_then(Value::as_array_mut) {
-        actions.retain(|a| a["target"].as_str().is_some_and(|id| allowed.contains(id)));
+        actions.retain(|a| a["target"].as_str().is_some_and(&shown));
     }
     let actions = value["actions"]
         .as_array()
@@ -310,6 +347,247 @@ mod tests {
         assert_eq!(json["sections"].as_array().unwrap().len(), 1);
         assert_eq!(projected.font, "mono");
         assert_eq!(value["actions"].as_array().unwrap().len(), 2);
+    }
+    /// Every component ID a projected presentation names, wherever it is.
+    fn named(projected: &PresentationProps) -> BTreeSet<String> {
+        let json: Value = serde_json::from_str(&projected.json).unwrap();
+        let mut ids = BTreeSet::new();
+        for section in json["sections"].as_array().into_iter().flatten() {
+            for id in section["components"].as_array().unwrap() {
+                ids.insert(id.as_str().unwrap().to_owned());
+            }
+        }
+        for action in json["actions"].as_array().into_iter().flatten() {
+            ids.insert(action["target"].as_str().unwrap().to_owned());
+        }
+        for id in json["hidden"].as_array().into_iter().flatten() {
+            ids.insert(id.as_str().unwrap().to_owned());
+        }
+        for action in &projected.actions {
+            ids.insert(action.target.clone());
+        }
+        ids
+    }
+    /// A design over five views; `hidden` names two of them.
+    fn design(hidden: Option<Value>) -> Value {
+        let mut value = json!({"version":1,"description":"Safe text","sections":[{"id":"top","title":"Top","components":["total","count"]},{"id":"history","components":["ledger","notes"]}],"actions":[{"id":"create","label":"Add","behavior":"dialog","target":"add"},{"id":"browse","label":"Browse","behavior":"navigate","target":"ledger"}],"theme":{"mode":"dark","accent":"violet","density":"compact"}});
+        if let Some(hidden) = hidden {
+            value["hidden"] = hidden;
+        }
+        value
+    }
+    const VIEWS: [&str; 5] = ["add", "count", "ledger", "notes", "total"];
+    #[test]
+    fn published_hiding_never_widens_what_any_response_releases() {
+        // APP-170: for every set of components a response could release (a
+        // member, a read-only member without forms, a guest with a narrower
+        // share, a revoked recipient with none) the design with `hidden`
+        // names a subset of what the same design names without it, and never
+        // a component outside the released set.
+        let shown = design(None);
+        let hiding = design(Some(json!(["count", "notes"])));
+        for mask in 0u32..(1 << VIEWS.len()) {
+            let allowed: BTreeSet<String> = VIEWS
+                .iter()
+                .enumerate()
+                .filter(|(bit, _)| mask & (1 << bit) != 0)
+                .map(|(_, id)| (*id).to_owned())
+                .collect();
+            let without = project(Some(&shown), &allowed);
+            let with = project(Some(&hiding), &allowed);
+            let hidden = published_hidden(Some(&hiding), &allowed);
+            assert!(named(&without).is_subset(&allowed), "{allowed:?}");
+            assert!(named(&with).is_subset(&allowed), "{allowed:?}");
+            // What is shown with hiding is what was shown without it, less the
+            // hidden views: nothing appears because something else is hidden.
+            let json: Value = serde_json::from_str(&with.json).unwrap();
+            let mut visible = named(&with);
+            for id in &hidden {
+                visible.remove(id);
+            }
+            let mut expected = named(&without);
+            expected.retain(|id| !hidden.contains(id));
+            assert_eq!(visible, expected, "{allowed:?}");
+            // The hidden list is the released hidden views and nothing more.
+            let listed: Vec<&str> = json["hidden"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|id| id.as_str().unwrap())
+                .collect();
+            assert_eq!(
+                listed,
+                hidden.iter().map(String::as_str).collect::<Vec<_>>()
+            );
+            assert!(hidden.iter().all(|id| allowed.contains(id)), "{allowed:?}");
+            assert_eq!(json.get("hidden").is_some(), !hidden.is_empty());
+            // No hidden view keeps a section slot or a button.
+            for section in json["sections"].as_array().into_iter().flatten() {
+                let ids = section["components"].as_array().unwrap();
+                assert!(!ids.is_empty());
+                assert!(ids
+                    .iter()
+                    .all(|id| !hidden.contains(&id.as_str().unwrap().to_owned())));
+            }
+            assert!(with
+                .actions
+                .iter()
+                .all(|action| !hidden.contains(&action.target)));
+            // Theme and text are the design's, whatever is hidden.
+            assert_eq!(
+                (&with.mode, &with.accent, &with.description),
+                (&without.mode, &without.accent, &without.description)
+            );
+        }
+    }
+    #[test]
+    fn a_guest_never_learns_of_a_hidden_component_outside_its_share() {
+        // The shared page releases no form and only the shared views. A hidden
+        // form and a hidden unshared view are not named to the guest.
+        let mut value = design(Some(json!(["add", "notes"])));
+        value["actions"] =
+            json!([{"id":"browse","label":"Browse","behavior":"navigate","target":"ledger"}]);
+        value["sections"][1]["components"] = json!(["ledger", "notes", "add"]);
+        let guest = BTreeSet::from(["ledger".to_owned(), "total".to_owned()]);
+        let projected = project(Some(&value), &guest);
+        assert!(!projected.json.contains("\"add\""));
+        assert!(!projected.json.contains("notes"));
+        assert!(!projected.json.contains("hidden"));
+        assert_eq!(
+            named(&projected),
+            BTreeSet::from(["ledger".to_owned(), "total".to_owned()])
+        );
+        // The member who may write sees the same design with both left out of view.
+        let member: BTreeSet<String> = VIEWS.iter().map(|id| (*id).to_owned()).collect();
+        let projected = project(Some(&value), &member);
+        let json: Value = serde_json::from_str(&projected.json).unwrap();
+        assert_eq!(json["hidden"], json!(["add", "notes"]));
+        assert_eq!(json["sections"][1]["components"], json!(["ledger"]));
+    }
+    /// A saved work over the five views of `design`; `add` is its form.
+    fn outline(presentation: Value, can_write: bool) -> crate::storage::WorkOutline {
+        crate::storage::WorkOutline {
+            presentation: Some(presentation),
+            title: "Ledger".into(),
+            description: String::new(),
+            views: Vec::new(),
+            parts: VIEWS
+                .iter()
+                .enumerate()
+                .map(|(row, id)| crate::storage::WorkPart {
+                    id: (*id).into(),
+                    title: (*id).into(),
+                    kind: if *id == "add" { "form" } else { "summary" }.into(),
+                    row: row as u32,
+                    width: 12,
+                    ..Default::default()
+                })
+                .collect(),
+            can_window: false,
+            can_destination: false,
+            definition_digest: String::new(),
+            collections: Vec::new(),
+            can_write,
+            sample_data: false,
+            query_inputs: Default::default(),
+        }
+    }
+    fn document(projected: &PresentationProps) -> Value {
+        serde_json::from_str(&projected.json).unwrap()
+    }
+    #[test]
+    fn the_member_page_applies_a_hidden_design_to_what_it_releases() {
+        // The member page's own caller (`query::page::props`), not `project`
+        // alone: it decides the release (a form only for a member who may
+        // write) and the design is applied to that.
+        use crate::query::page;
+        let page = |can_write| {
+            page::props(
+                &outline(design(Some(json!(["count", "notes"]))), can_write),
+                "/w/a/w".into(),
+                "Q".repeat(43),
+                &page::FormValues::default(),
+                false,
+                Vec::new(),
+                page::WorkChrome::default(),
+            )
+            .presentation
+        };
+        let writer = document(&page(true));
+        assert_eq!(writer["hidden"], json!(["count", "notes"]));
+        assert_eq!(
+            writer["sections"],
+            json!([{"id":"top","title":"Top","components":["total"]},{"id":"history","components":["ledger"]}])
+        );
+        assert_eq!(writer["actions"].as_array().unwrap().len(), 2);
+        // A member who may not write receives no form: its button goes, and
+        // the hidden components stay out of the sections as for the writer.
+        let reader = page(false);
+        assert!(!reader.json.contains("\"add\""));
+        assert_eq!(
+            reader
+                .actions
+                .iter()
+                .map(|action| action.target.as_str())
+                .collect::<Vec<_>>(),
+            ["ledger"]
+        );
+        let reader = document(&reader);
+        assert_eq!(reader["hidden"], writer["hidden"]);
+        assert_eq!(reader["sections"], writer["sections"]);
+    }
+    #[test]
+    fn the_shared_page_names_no_hidden_component_outside_its_share() {
+        // The shared page's own caller (`sharing::live::shared_presentation`)
+        // with a design that hides one shared and one unshared component.
+        let outline = outline(design(Some(json!(["count", "notes"]))), true);
+        let share = |views: &[&str]| {
+            let views: Vec<String> = views.iter().map(|id| (*id).to_owned()).collect();
+            crate::sharing::live::shared_presentation(&outline, &views)
+        };
+        // The share holds the list, one hidden summary and (wrongly) the form.
+        let guest = share(&["add", "count", "ledger"]);
+        for outside in ["notes", "total", "\"add\""] {
+            assert!(!guest.json.contains(outside), "{outside}: {}", guest.json);
+        }
+        let json = document(&guest);
+        // Only the released hidden ID is named, and it is in no section or button.
+        assert_eq!(json["hidden"], json!(["count"]));
+        assert_eq!(
+            json["sections"],
+            json!([{"id":"history","components":["ledger"]}])
+        );
+        assert_eq!(
+            guest
+                .actions
+                .iter()
+                .map(|action| action.target.as_str())
+                .collect::<Vec<_>>(),
+            ["ledger"]
+        );
+        assert_eq!(
+            named(&guest),
+            BTreeSet::from(["count".to_owned(), "ledger".to_owned()])
+        );
+        // A share without the hidden summary does not learn that it exists.
+        let narrower = share(&["ledger"]);
+        assert!(!narrower.json.contains("hidden") && !narrower.json.contains("count"));
+        assert_eq!(named(&narrower), BTreeSet::from(["ledger".to_owned()]));
+    }
+    #[test]
+    fn a_design_without_hidden_projects_as_it_did_before_the_edition() {
+        // Old-version compatibility: an earlier design has no `hidden`, and its
+        // projection carries no such member and is otherwise untouched.
+        let value = design(None);
+        let member: BTreeSet<String> = VIEWS.iter().map(|id| (*id).to_owned()).collect();
+        let projected = project(Some(&value), &member);
+        assert_eq!(
+            serde_json::from_str::<Value>(&projected.json).unwrap(),
+            value
+        );
+        assert!(published_hidden(Some(&value), &member).is_empty());
+        assert!(published_hidden(None, &member).is_empty());
+        assert_eq!(project(None, &member), PresentationProps::default());
     }
     #[test]
     fn edit_body_is_closed_and_has_exact_work_premises() {

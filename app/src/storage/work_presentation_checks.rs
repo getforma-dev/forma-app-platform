@@ -293,4 +293,256 @@ pub(super) async fn run(
         after
     );
     check(checks,"APP-155: actual row-lock wait followed by entitlement expiry denies presentation adoption and leaves work unchanged");
+
+    // APP-170 (contract edition impl-2026-12-03.2): a saved design hides a
+    // component for everyone. Hiding is appearance: it changes no grant, no
+    // record, no binding and no command, and showing the component again
+    // returns the exact earlier definition with everything filed meanwhile.
+    let shown = stores
+        .workspace
+        .work_presentation(member, app, work)
+        .await
+        .unwrap();
+    assert!(shown.can_edit);
+    assert!(shown.content["presentation"].get("hidden").is_none());
+    let grants_shown = grants(fixture).await;
+    assert_eq!(hidden_in_use(fixture).await, []);
+    assert_eq!(hidden_stored(fixture).await, 0);
+    let records_shown = stores.data.list_records(member, app, work).await.unwrap();
+    let work_shown = stores.workspace.read_work(member, app, work).await.unwrap();
+    // The form leaves its button for a section; then the design hides it.
+    let mut hiding = shown.content.clone();
+    hiding["presentation"]["actions"] = json!([]);
+    hiding["presentation"]["sections"] = json!([{"id":"overview","components":["guide","add"]}]);
+    hiding["presentation"]["hidden"] = json!(["add"]);
+    for (refused, why) in [
+        (json!(["add", "guide"]), "a page that shows nothing"),
+        (json!(["missing"]), "a component the app does not have"),
+        (json!(["guide", "add"]), "a second encoding of one list"),
+        (json!([]), "an empty list"),
+    ] {
+        let mut content = hiding.clone();
+        content["presentation"]["hidden"] = refused;
+        assert!(
+            plan::admit(&content, member.organization(), app).is_err(),
+            "{why}"
+        );
+    }
+    let mut targeted = shown.content.clone();
+    targeted["presentation"]["hidden"] = json!(["add"]);
+    assert!(
+        plan::admit(&targeted, member.organization(), app).is_err(),
+        "a hidden component a button still opens"
+    );
+    let hidden_publication = publish(stores, member, app, &shown, hiding.clone()).await;
+    assert!(stores
+        .workspace
+        .adopt_presentation(member, app, work, &shown, &hidden_publication)
+        .await
+        .unwrap());
+    let hidden = stores
+        .workspace
+        .work_presentation(member, app, work)
+        .await
+        .unwrap();
+    assert_eq!(hidden.content["presentation"]["hidden"], json!(["add"]));
+    assert_eq!(hidden.version, shown.version + 1);
+    // The rollback precondition's query names exactly this work while it is
+    // on the hiding design.
+    assert_eq!(
+        hidden_in_use(fixture).await,
+        [(
+            app.to_owned(),
+            Some(work.to_owned()),
+            hidden_publication.clone()
+        )]
+    );
+    assert_eq!(hidden_stored(fixture).await, 1);
+    assert_eq!(hidden.content["commands"], shown.content["commands"]);
+    assert_eq!(hidden.content["views"], shown.content["views"]);
+    assert_eq!(
+        stores
+            .data
+            .list_records(member, app, work)
+            .await
+            .unwrap()
+            .records,
+        records_shown.records
+    );
+    assert_eq!(
+        data(&work_shown.canonical),
+        data(
+            &stores
+                .workspace
+                .read_work(member, app, work)
+                .await
+                .unwrap()
+                .canonical
+        )
+    );
+    assert_eq!(grants(fixture).await, grants_shown);
+    // Hiding grants nothing and takes nothing away: the foreign caller is
+    // still refused, and the hidden form's command still commits for the
+    // member under the same authority as before.
+    assert!(matches!(
+        stores
+            .workspace
+            .work_presentation(&foreign, app, work)
+            .await,
+        Err(Error::Denied)
+    ));
+    assert!(stores.data.list_records(&foreign, app, work).await.is_err());
+    let while_hidden = CommandRequest {
+        publication: hidden.publication.clone(),
+        record: "00000000-0000-4000-8000-000000000170".into(),
+        expected_work_version: hidden.version,
+        idempotency_key: "00000000000000000000000000000170".into(),
+        ..command
+    };
+    assert!(!matches!(
+        stores.data.commit_record(&foreign, &while_hidden).await,
+        Ok(CommandResult::Committed(_))
+    ));
+    assert!(matches!(
+        stores
+            .data
+            .commit_record(member, &while_hidden)
+            .await
+            .unwrap(),
+        CommandResult::Committed(_)
+    ));
+    let records_hidden = stores.data.list_records(member, app, work).await.unwrap();
+    assert_eq!(
+        records_hidden.records.len(),
+        records_shown.records.len() + 1
+    );
+    // Show it again: the earlier content, byte for byte, so the same digest.
+    let showing = publish(stores, member, app, &hidden, shown.content.clone()).await;
+    assert!(stores
+        .workspace
+        .adopt_presentation(member, app, work, &hidden, &showing)
+        .await
+        .unwrap());
+    let again = stores
+        .workspace
+        .work_presentation(member, app, work)
+        .await
+        .unwrap();
+    assert_eq!(again.content, shown.content);
+    assert_eq!(again.digest, shown.digest);
+    assert_eq!(again.version, shown.version + 2);
+    // Saving the design with nothing hidden clears the rollback precondition:
+    // no read reaches the hiding revision any more. The revision itself stays
+    // stored (revisions are never deleted), which is why the precondition
+    // counts the ones in use and not every stored one.
+    assert_eq!(hidden_in_use(fixture).await, []);
+    assert_eq!(hidden_stored(fixture).await, 1);
+    assert_eq!(
+        stores
+            .data
+            .list_records(member, app, work)
+            .await
+            .unwrap()
+            .records,
+        records_hidden.records
+    );
+    assert_eq!(grants(fixture).await, grants_shown);
+    assert_eq!(
+        stores
+            .workspace
+            .read_work(member, &second.app, &second.work)
+            .await
+            .unwrap(),
+        sibling
+    );
+    check(checks,"APP-170: a saved design that hides a component adopts as a presentation-only publication; admission refuses an empty page, an unknown or unordered list and a hidden button target; hiding and showing again leave every permission, share, entitlement and membership row, every binding, collection and record unchanged; the hidden form's command still commits for the member and never for a foreign caller; showing again restores the earlier definition digest with the record filed while hidden; the edition's read-only rollback query lists the work exactly while its design hides a component and nothing after, with the hiding revision still stored");
+}
+
+/// The read-only rollback precondition of contract edition
+/// `impl-2026-12-03.2`, character for character the statement
+/// `contracts/README.md` gives the operator (`contracts/test_contracts.py`
+/// `test_readme_gives_the_rollback_query_the_composer_campaign_runs` holds the
+/// two together). It lists every publication whose design carries `hidden`
+/// and that a read still reaches: one a saved work is bound to, or the newest
+/// of its app. A revision no work is bound to any more stays stored and is
+/// not listed.
+const HIDDEN_IN_USE: &str = "SELECT p.app_id::text, w.work_id::text, p.publication_id::text
+  FROM genui.publications p
+  JOIN genui.definition_revisions r
+    ON r.organization_id = p.organization_id AND r.app_id = p.app_id
+   AND r.revision_id = p.definition_revision_id
+  LEFT JOIN genui.saved_work w
+    ON w.organization_id = p.organization_id AND w.app_id = p.app_id
+   AND w.publication_id = p.publication_id
+ WHERE p.organization_id = '<organization id>'
+   AND (convert_from(r.canonical_content, 'UTF8')::jsonb -> 'presentation') ? 'hidden'
+   AND (w.work_id IS NOT NULL
+        OR p.publication_sequence = (SELECT max(l.publication_sequence)
+                                       FROM genui.publications l
+                                      WHERE l.organization_id = p.organization_id
+                                        AND l.app_id = p.app_id))
+ ORDER BY 1, 2, 3;";
+/// [`HIDDEN_IN_USE`] for the fixture organization, run the way the README
+/// tells the operator to: in a read-only transaction, as `genui_owner`, under
+/// the organization's scope. Returns `(app, work, publication)`.
+async fn hidden_in_use(fixture: &Fixture) -> Vec<(String, Option<String>, String)> {
+    let operator = fixture.operator().await;
+    operator
+        .client
+        .batch_execute(&format!("BEGIN TRANSACTION READ ONLY; SET LOCAL ROLE genui_owner; SELECT set_config('genui.organization_id', '{ORG}', true)"))
+        .await
+        .unwrap();
+    let rows = operator
+        .client
+        .query(&HIDDEN_IN_USE.replace("<organization id>", ORG), &[])
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| (row.get(0), row.get(1), row.get(2)))
+        .collect();
+    operator.client.batch_execute("ROLLBACK").await.unwrap();
+    rows
+}
+/// Every stored revision of the fixture organization whose design carries
+/// `hidden`, in use or not.
+async fn hidden_stored(fixture: &Fixture) -> i64 {
+    fixture
+        .operator()
+        .await
+        .client
+        .query_one("SELECT count(*) FROM genui.definition_revisions WHERE organization_id=$1::text::uuid AND (convert_from(canonical_content,'UTF8')::jsonb -> 'presentation') ? 'hidden'", &[&ORG])
+        .await
+        .unwrap()
+        .get(0)
+}
+/// Every row that grants access in the fixture database, table by table: the
+/// app, work and source permissions, entitlements, memberships (which carry
+/// the organization role since migration 0025) and both kinds of share.
+async fn grants(fixture: &Fixture) -> String {
+    let operator = fixture.operator().await;
+    let mut all = String::new();
+    for table in [
+        "app_permissions",
+        "work_permissions",
+        "source_permissions",
+        "entitlements",
+        "memberships",
+        "work_shares",
+        "live_work_shares",
+    ] {
+        let digest: String = operator
+            .client
+            .query_one(
+                &format!("SELECT md5(coalesce(string_agg(t::text,'|' ORDER BY t::text),'')) || ':' || count(*)::text FROM genui.{table} t"),
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        all.push_str(table);
+        all.push('=');
+        all.push_str(&digest);
+        all.push(';');
+    }
+    all
 }

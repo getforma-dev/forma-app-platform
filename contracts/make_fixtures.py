@@ -327,11 +327,41 @@ def keyed_review():
     rules. Synthetic and not a bundle: nothing here was committed."""
     return {"definition": app_definition(uid(340), uid(341), uid(342), 2, keyed_review_content())}
 
+def component_visibility_content():
+    """ADR-018's amendment of 2026-12-03 (APP-170): a saved design that hides one component for everyone. The hidden
+    `count` keeps its layout position and its section; the dialog button opens the unplaced `add` form, the navigation
+    button targets the placed `ledger`, and the record filter still narrows a shown view. No tenant words."""
+    item = [field("name", "text"), field("amount", "money", currency="USD", minor_unit_exponent=2), field("date", "date")]
+    views = [{"id": "add", "kind": "form", "renderer_version": 1, "title": "Add entry", "command_id": "add"},
+             records_view("total", "record_summary", "Total", input_id="items", schema_id="item", measure={"op": "sum", "field": "amount"}),
+             records_view("count", "record_summary", "Entries", input_id="items", schema_id="item", measure={"op": "count"}),
+             records_view("ledger", "records_list", "History", input_id="items", schema_id="item", columns=["name", "amount", "date"])]
+    return {"title": "Component visibility",
+            "description": "Synthetic contract example (ADR-018 amendment of 2026-12-03): a design that hides one component; no runtime or result is claimed.",
+            "inputs": [records_input("items", item, 2)], "views": views,
+            "record_schemas": [{"id": "item", "version": 1, "fields": copy.deepcopy(item)}],
+            "commands": [{"id": "add", "record_schema_id": "item", "operation": "create", "writable_fields": ["name", "amount", "date"], "transitions": []}],
+            "links": [], "default_layout": [{"view_id": v["id"], "column": 0, "row": i, "width": 12} for i, v in enumerate(views)],
+            "presentation": {"version": 1,
+                             "sections": [{"id": "overview", "title": "Overview", "components": ["total", "count"]},
+                                          {"id": "history", "title": "History", "components": ["ledger"]}],
+                             "actions": [{"id": "create", "label": "Add entry", "behavior": "dialog", "target": "add"},
+                                         {"id": "browse", "label": "Browse history", "behavior": "navigate", "target": "ledger"}],
+                             "theme": {"mode": "default", "accent": "cyan", "density": "comfortable"},
+                             "hidden": ["count"]},
+            "record_filters": [{"id": "search", "input_id": "items", "field": "name", "kind": "text_contains", "targets": ["count", "ledger"]}]}
+
+def component_visibility():
+    """Edition impl-2026-12-03.2's specimen (APP-170): one definition whose presentation hides a component. Synthetic
+    and not a bundle: nothing here was committed."""
+    return {"definition": app_definition(uid(350), uid(351), uid(352), 2, component_visibility_content())}
+
 def main():
     (ROOT / "fixtures").mkdir(exist_ok=True)
     for name, value in (("northstar", northstar()), ("spend-review", spend_review()), ("canonical-vectors", canonical_vectors()),
                         ("command-recovery", command_recovery()), ("participation", participation()),
-                        ("locked-entry", locked_entry()), ("keyed-review", keyed_review())):
+                        ("locked-entry", locked_entry()), ("keyed-review", keyed_review()),
+                        ("component-visibility", component_visibility())):
         (ROOT / "fixtures" / (name + ".json")).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
 
 if __name__ == "__main__":
