@@ -5162,7 +5162,7 @@
       "Depends on": "APP-140, APP-154",
       "External dependencies": "None \u2014 any future framework, provider or infrastructure change must be separately scoped after the decision.",
       "Assignee": "Claude \u2014 GenUI",
-      "Branch / PR": "`spike/app-161-sleep-wake`, PR pending (number in the Log)",
+      "Branch / PR": "`spike/app-161-sleep-wake`, [PR #204](https://github.com/getforma-dev/forma-app-platform/pull/204), open against `main`; CI not read",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog.",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record the bounded measurement environment before selection.",
