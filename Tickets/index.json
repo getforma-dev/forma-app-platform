@@ -7173,7 +7173,7 @@
       "Depends on": "APP-216, APP-228",
       "External dependencies": "None",
       "Assignee": "Claude \u2014 GenUI",
-      "Branch / PR": "Not started",
+      "Branch / PR": "Decision memo: `plan/app-232-production-move`; the decision and the amendment not started",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
