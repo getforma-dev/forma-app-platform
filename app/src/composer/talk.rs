@@ -653,6 +653,7 @@ fn column_type(kind: &ColumnType) -> &'static str {
         ColumnType::Date => "date",
         ColumnType::Timestamp => "timestamp",
         ColumnType::Boolean => "boolean",
+        ColumnType::Rational { .. } => "exact_rational",
     }
 }
 
@@ -1127,6 +1128,7 @@ mod tests {
                 title: "By status".into(),
                 kind: "table".into(),
                 integer_columns: Vec::new(),
+                own_window: false,
                 column_types: [
                     ("status".to_owned(), ColumnType::Text),
                     (

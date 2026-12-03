@@ -85,12 +85,14 @@ pub use labels::{
 };
 pub use org_admin::{MemberRow, RemoveOutcome, RoleOutcome};
 pub use pool::{Control, Data, Settings, Stores, Worker, Workspace};
+#[cfg(test)]
+pub(crate) use queries::effective_query;
 pub use queries::QueryActor;
 pub use queries::{
     command_slug, events_fields, field_type, library_sample_sources, library_sidecar,
     parse_parameters, query_digests, LibraryEntry, NamedWork, OpenableWork, Parameters, QueryRun,
-    RunSource, WorkOutline, WorkPart, WorkView, COMMAND_MARKER, QUALIFIED_OPERATORS,
-    QUERY_HANDLER_DEADLINE,
+    RunSource, WorkOutline, WorkPart, WorkView, COMMAND_MARKER, ENGINE_OPERATORS,
+    QUALIFIED_OPERATORS, QUERY_HANDLER_DEADLINE,
 };
 pub use record_components::{
     record_component_digest, RecordComponentsRun, RECORD_COMPONENT_BYTES, RECORD_COMPONENT_ROWS,
@@ -231,6 +233,9 @@ pub(crate) mod qualification;
 pub(crate) mod qualification_cases;
 #[cfg(test)]
 mod query_qualification;
+// APP-080 box 1: the two-process race coordinator (beacons, lock observations).
+#[cfg(test)]
+mod race_coordinator;
 #[cfg(test)]
 mod race_qualification;
 #[cfg(test)]

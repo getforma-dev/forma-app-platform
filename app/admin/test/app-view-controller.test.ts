@@ -10,6 +10,7 @@ class N {
   constructor(readonly ownerDocument: D) {}
   get isConnected(): boolean { return !!this.parentElement?.isConnected; }
   remove() { const p = this.parentElement; if (p) p.children = p.children.filter(n => n !== this); this.parentElement = null; }
+  after(n: N) { const p = this.parentElement; if (!p) return; n.remove(); p.children.splice(p.children.indexOf(this) + 1, 0, n); n.parentElement = p; }
   replaceWith(n: N) { const p = this.parentElement; if (!p) return; const i = p.children.indexOf(this); n.remove(); p.children.splice(i, 1, n); n.parentElement = p; this.parentElement = null; }
 }
 class E extends N {
@@ -60,8 +61,9 @@ class D{
 
 const APP='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', WORK='11111111-2222-4333-8444-555555555555';
 let moduleNumber=0;
-async function fixture(options:{defer?:boolean;standalone?:boolean}={}) {
+async function fixture(options:{defer?:boolean;standalone?:boolean;labs?:string}={}) {
  const d=new D(), parked=d.createElement('section');d.root.append(parked);
+ if(options.labs!==undefined){const canvasRoot=d.createElement('main');canvasRoot.setAttribute('id','cv-canvas');canvasRoot.dataset.labs=options.labs;d.root.append(canvasRoot);}
  const make=(id:string,kind:string)=>{const e=d.createElement('article');e.dataset.card=id;e.dataset.kind=kind;e.dataset.component=id;e.className='cv-card';parked.append(e);return e;};
  const face=make('face','app'),summary=make('summary','summary'),form=make('form','form');
  const input=d.createElement('input');input.value='Unsent draft';const key=d.createElement('input');key.type='hidden';key.value='same-command-key';form.append(input,key);
@@ -79,7 +81,7 @@ async function fixture(options:{defer?:boolean;standalone?:boolean}={}) {
   './board':`const f=globalThis.__view;export const stackBoard=f.board;export const ensureAppGroup=f.ensure;export const rememberAppPlacement=f.remember;export const isStandaloneWork=f.standalone;export const removeWork=f.removeWork;export const refreshGroupPresentation=async()=>true;export const refreshGroupCapabilities=(...args)=>f.refreshCapabilities?.(...args)??Promise.resolve(true);export const runGroup=()=>{f.runs=(f.runs??0)+1;};export const onLayoutSaved=()=>{};export const setUniteHooks=h=>f.hooks=h;`,
   './app-assistant':`export const showAppAssistant=(_host,options)=>{globalThis.__view.assistant=options;};export const disposeAppAssistant=()=>{};`,
   './library':`export const findApps=()=>[];`, './shape':`export const addressOfWork=()=>"whole-app";`, './slash':`export const registerCommands=()=>{};export const registerCompleter=()=>{};`,
-  './stacks':`export const releaseCards=()=>[];`, '../sharing/dialog':`export const dismissSharing=()=>false;export const openSharing=()=>{};`,
+  './stacks':`export const releaseCards=()=>[];`, '../sharing/dialog':`export const dismissSharing=()=>false;export const openSharing=(_d,...args)=>{(globalThis.__view.shared??=[]).push(args);};`,
   './render':`export const originKind=()=>'';export function el(d,t,a={},...children){const n=d.createElement(t);for(const[k,v]of Object.entries(a))n.setAttribute(k,v);n.append(...children.filter(c=>c!==null&&c!==undefined&&c!==false));return n;}`,
   '../canvas-vendor/index':`export function createCanvasItem(o){const item=o.content.ownerDocument.createElement('article');item.dataset.instanceId=o.instanceId;item.className='widget-instance';item.append(o.content);return item;}`,
  };
@@ -414,4 +416,62 @@ test('an upgrade finishing after app removal cannot refresh or restore its canva
  assert.equal(f.remembered(),remembered);assert.equal(f.mounts(),1);assert.equal(f.removed(),1);
  assert.equal(await finished(),false);assert.equal(reads,1,'a late callback does not even start a new capability read');
  assert.deepEqual(JSON.parse(f.store.get('forma.canvas.united.v1:0123456789abcdef')!),[]);
+});
+
+// APP-171 spike: the dev-only desktop icon presentation of Card mode.
+const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+const docEvent=async(f:any,type:string,target:E,extra:Record<string,unknown>={})=>{for(const listener of [...(f.d.listeners.get(type)??[])])listener({target,detail:1,preventDefault(){},stopPropagation(){},...extra});await tick();await tick();};
+
+test('without the dev lab there is no Icon choice and Card mode is unchanged',async()=>{
+ for(const labs of [undefined,'','other']){
+  const f=await fixture(labs===undefined?{}:{labs});await f.api.setAppView(APP,WORK,'face');const item=f.api.appViewForWork(WORK).item,root=item.querySelector('.cv-unite');
+  assert.equal(f.api.iconLab(),false);
+  assert.equal(item.querySelector('[data-app-face-style]'),null);
+  assert.deepEqual(item.querySelector('.cv-app-view-picker').querySelectorAll('button').map((b:E)=>b.textContent),['Card','Browse','Open']);
+  assert.equal(root.dataset.appFace,undefined);assert.ok(item.querySelector('.cv-app-face-summary'));assert.equal(item.querySelector('[data-app-icon]'),null);
+ }
+});
+
+test('the dev lab icon reuses the one whole-app placement, its new-tab page and its controls',async()=>{
+ const f=await fixture({labs:'app-icons'});await f.api.setAppView(APP,WORK,'face',{at:{x:120,y:160}});
+ const item=f.api.appViewForWork(WORK).item,root=item.querySelector('.cv-unite'),stored=()=>JSON.parse(f.store.get('forma.canvas.united.v1:0123456789abcdef')??'[]');
+ await f.api.restoreAppViews();
+ const picker=item.querySelector('.cv-app-view-picker');
+ assert.deepEqual(picker.querySelectorAll('button').map((b:E)=>b.textContent),['Card','Icon','Browse','Open']);
+ const before=f.canvas.getItemState(item);
+ await docEvent(f,'click',picker.querySelector('[data-app-face-style="icon"]'));
+ assert.equal(f.api.appViewForWork(WORK).item,item);assert.equal(f.api.appViewForWork(WORK).mode,'face');assert.equal(root.dataset.appFace,'icon');
+ assert.equal(f.mounts(),1);assert.equal(f.removed(),0);
+ assert.deepEqual({x:f.canvas.getItemState(item).x,y:f.canvas.getItemState(item).y},{x:before.x,y:before.y},'the icon keeps the placement position');
+ assert.equal(picker.querySelector('[data-app-face-style]').getAttribute('aria-pressed'),'true');
+ assert.equal(picker.querySelector('[data-app-view-mode="face"]').getAttribute('aria-pressed'),'false');
+ const open=item.querySelector('[data-app-icon-open]');assert.equal(open.tag,'button');
+ assert.equal(open.querySelector('[data-app-face-title]').textContent,'One app','the accessible name is the app title');
+ assert.equal(f.d.activeElement,open,'choosing Icon moves keyboard focus to the icon');
+ const page=item.querySelector('[data-app-icon-page]');
+ assert.equal(page.getAttribute('href'),`/w/${APP}/${WORK}`);assert.equal(page.getAttribute('target'),'_blank');assert.equal(page.getAttribute('rel'),'noopener');
+ const actions=item.querySelector('[data-app-icon]').querySelector('.cv-app-icon-actions');
+ assert.deepEqual(actions.querySelectorAll('button').map((b:E)=>b.getAttribute('aria-label')),['Focus app','App settings','Share app','Show as Card']);
+ const settings=actions.querySelector('[data-edit-presentation]');assert.equal(settings.getAttribute('data-app'),APP);assert.equal(settings.getAttribute('data-work'),WORK);
+ const view=(globalThis as any).__view;view.shared=[];
+ await docEvent(f,'click',actions.querySelector('[data-unite-share]'));
+ assert.deepEqual(view.shared,[[APP,WORK,'One app']],'Share app on the icon calls the window\'s openSharing for this app and work');
+ assert.equal(f.api.appViewForWork(WORK).mode,'face');assert.equal(root.dataset.appFace,'icon','sharing leaves the icon in place');
+ assert.ok(item.contains(f.form));assert.equal(f.input.value,'Unsent draft');assert.equal(f.key.value,'same-command-key');assert.ok(item.contains(f.receipt));
+ assert.equal(stored()[0].mode,'face');assert.deepEqual(Object.keys(stored()[0]).sort(),['app','height','mode','previous','top','width','work','x','y'],'nothing about the icon is stored');
+ await docEvent(f,'click',open,{pointerType:'mouse'});
+ assert.equal(f.api.appViewForWork(WORK).mode,'face','a mouse click only selects');
+ await docEvent(f,'click',open,{detail:0,pointerType:''});
+ assert.equal(f.api.appViewForWork(WORK).mode,'open','Enter opens the same app');assert.equal(f.api.appViewForWork(WORK).item,item);assert.equal(root.dataset.appFace,undefined);
+ assert.deepEqual({x:f.canvas.getItemState(item).x,y:f.canvas.getItemState(item).y},{x:before.x,y:before.y});
+ await docEvent(f,'click',picker.querySelector('[data-app-face-style="icon"]'));
+ await docEvent(f,'click',item.querySelector('[data-app-icon-open]'),{pointerType:'touch'});
+ assert.equal(f.api.appViewForWork(WORK).mode,'open','a touch tap opens');
+ await docEvent(f,'click',picker.querySelector('[data-app-face-style="icon"]'));
+ await docEvent(f,'dblclick',item.querySelector('[data-app-icon-open]'));
+ assert.equal(f.api.appViewForWork(WORK).mode,'open','a double-click opens');
+ await docEvent(f,'click',picker.querySelector('[data-app-face-style="icon"]'));
+ await docEvent(f,'click',item.querySelector('.cv-app-icon-actions').querySelector('[data-app-view-mode="face"]'));
+ assert.equal(f.api.appViewForWork(WORK).mode,'face');assert.equal(root.dataset.appFace,undefined);assert.ok(item.querySelector('.cv-app-face-summary'),'Show as Card returns to the App Card');
+ assert.equal(f.mounts(),1);assert.equal(f.removed(),0);assert.equal(f.input.value,'Unsent draft');
 });
