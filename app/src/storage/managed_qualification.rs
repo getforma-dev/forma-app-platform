@@ -30,7 +30,8 @@
 //! # Output (stdout-drain contract)
 //!
 //! stdout carries libtest's own lines, `APP008 check: <name>` progress lines
-//! (the first shares libtest's `test <name> ... ` line) and at most one final
+//! (the first shares libtest's `test <name> ... ` line), `APP008 note: <text>`
+//! lines that are a record and never a check (APP-086), and at most one final
 //! line beginning `APP008_MANAGED_RESULT <json>`, preceded by a newline, whose
 //! JSON is at most 8,192 bytes. Readers select lines by that prefix. The reader (the qualification supervisor or the local
 //! harness) must drain stdout and stderr continuously until EOF: `println!`
@@ -1256,8 +1257,16 @@ fn lower_hex_sha256(value: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
+/// APP-008 review F5 (APP-086): the SHA-256 of one compiled-in source, by
+/// its repository path, for the native campaign's run identity.
+pub(super) fn source_sha256(name: &str) -> Option<String> {
+    SOURCES
+        .iter()
+        .find(|(source, _)| *source == name)
+        .map(|(_, raw)| digest(raw))
+}
 /// Name + NUL + lowercase file SHA-256 + newline per file, then SHA-256.
-fn source_bundle_sha256() -> String {
+pub(super) fn source_bundle_sha256() -> String {
     let mut binding = Vec::new();
     for (name, raw) in SOURCES {
         binding.extend_from_slice(name.as_bytes());

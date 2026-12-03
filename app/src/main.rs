@@ -768,6 +768,7 @@ mod tests {
                     get(|| async { genui::http::too_many_requests(300) }),
                 )
                 .route("/down", get(|| async { genui::http::unavailable() }))
+                .route("/held", get(|| async { genui::http::busy() }))
                 .merge(genui::org_admin::router(Arc::new(
                     genui::org_admin::OrgAdmin {
                         auth,
@@ -966,8 +967,9 @@ mod tests {
         assert_eq!((live.0, live.2.as_str()), (StatusCode::OK, ""));
     }
 
-    /// APP-217: 403, 413, 429 and 503 keep their status and headers, show
-    /// their own words, and are the same page for every viewer.
+    /// APP-217: 403, 409 `busy` (APP-086), 413, 429 and 503 keep their status
+    /// and headers, show their own words, and are the same page for every
+    /// viewer.
     #[tokio::test]
     async fn the_other_refusals_are_their_own_page_for_everyone() {
         let (_, errors, _) = lab_pages();
@@ -981,6 +983,13 @@ mod tests {
                 403,
                 "Safety interlock tripped",
                 "or it came from another site, so nothing was changed. Go back, refresh the page, and try again.",
+            ),
+            (
+                "GET",
+                "/held",
+                409,
+                "Busy right now",
+                "We're busy with another change right now, so nothing was done. Wait a few seconds, then refresh this page.",
             ),
             (
                 "POST",
@@ -1024,8 +1033,18 @@ mod tests {
             send(&app, "GET", "/busy", NAVIGATE).await.1[header::RETRY_AFTER],
             "300"
         );
+        assert_eq!(
+            send(&app, "GET", "/held", NAVIGATE).await.1[header::RETRY_AFTER],
+            "2"
+        );
         // The JSON callers of the same routes are unchanged.
         let fetch = [("sec-fetch-mode", "cors"), ("sec-fetch-dest", "empty")];
+        let held = send(&app, "GET", "/held", &fetch).await;
+        assert_eq!(
+            held.2,
+            r#"{"code":"busy","retry_after_seconds":2,"status":409}"#
+        );
+        assert_eq!(held.1[header::RETRY_AFTER], "2");
         let busy = send(&app, "GET", "/busy", &fetch).await;
         assert_eq!(busy.2, r#"{"code":"too_many_requests","status":429}"#);
         assert_eq!(busy.1[header::RETRY_AFTER], "300");
@@ -1214,6 +1233,7 @@ mod tests {
             (Refusal::NotFound, Some(Viewer::Member)),
             (Refusal::NotFound, Some(Viewer::Guest)),
             (Refusal::CrossSite, None),
+            (Refusal::Busy, None),
             (Refusal::PayloadTooLarge, None),
             (Refusal::TooManyRequests, None),
             (Refusal::Unavailable, None),
@@ -1226,7 +1246,7 @@ mod tests {
             let page = all.errors.render(&view).expect("the error page renders");
             pages.push((format!("/error {refusal:?} {viewer:?}"), html(page).await.2));
         }
-        assert_eq!(pages.len(), 3 + 9 + 7);
+        assert_eq!(pages.len(), 3 + 9 + 8);
         let footer = site_footer(&pages[0].1).to_owned();
         for (name, body) in &pages {
             let count = body.matches("<footer class=\"site-footer\">").count();

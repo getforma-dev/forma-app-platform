@@ -206,8 +206,11 @@ pub async fn show(State(state): State<Arc<Slack>>, request: Request) -> Response
     let Some(claim) = state.links.check(&token, super::now()) else {
         return invalid();
     };
-    let Some((_, member)) = crate::sharing::session(&state.auth, request.headers()).await else {
-        return sign_in_first();
+    let member = match crate::sharing::session(&state.auth, request.headers()).await {
+        Ok((_, member)) => member,
+        // D7.9 (APP-086): the session is there and its member row is held.
+        Err(busy) if busy.status() == StatusCode::CONFLICT => return busy,
+        Err(_) => return sign_in_first(),
     };
     let who = html_escape(&crate::directory::label(
         member.organization(),
@@ -248,8 +251,11 @@ pub async fn confirm(State(state): State<Arc<Slack>>, request: Request) -> Respo
     let Some(claim) = state.links.check(&token, now) else {
         return invalid();
     };
-    let Some((_, member)) = crate::sharing::session(&state.auth, &parts.headers).await else {
-        return sign_in_first();
+    let member = match crate::sharing::session(&state.auth, &parts.headers).await {
+        Ok((_, member)) => member,
+        // D7.9 (APP-086): the session is there and its member row is held.
+        Err(busy) if busy.status() == StatusCode::CONFLICT => return busy,
+        Err(_) => return sign_in_first(),
     };
     // ADR-021 (APP-226): connecting Slack is not a viewer's.
     if !member.can(crate::storage::Capability::Connect) {

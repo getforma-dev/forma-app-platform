@@ -641,7 +641,7 @@ async fn campaign() {
     );
     operator(&fixture, &["backfill", "--organization", ORG]);
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let mut checks = Vec::new();
     let class: Vec<String> = (1..=CLASS).map(class_member).collect();
     for member in [OWNER, REV, BEN, ANA]

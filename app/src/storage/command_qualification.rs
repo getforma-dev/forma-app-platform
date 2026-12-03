@@ -435,7 +435,7 @@ async fn campaign() {
     let settings = fixture.settings();
     let hooks = settings.hooks.clone();
     let stores = Arc::new(Stores::new(settings).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let author = request(&stores, ORG, AUTHOR, 1);
     let s05 = spend_review_s05(&fixture, &stores).await;
     let before = footprint(&fixture).await;
@@ -1700,7 +1700,7 @@ async fn campaign() {
     stores.close().await.unwrap();
     drop(stores);
     let restarted = Arc::new(Stores::new(fixture.settings()).unwrap());
-    restarted.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&restarted).await;
     let author = request(&restarted, ORG, AUTHOR, 1);
     let detail = restarted
         .data

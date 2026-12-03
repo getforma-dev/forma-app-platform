@@ -106,22 +106,28 @@ pub fn router(auth: Arc<Auth>) -> Router {
         .with_state(auth)
 }
 
-/// The live workspace session behind the request, or nothing (uniform 404);
-/// shared with the event stream route.
-pub(crate) async fn session(auth: &Auth, headers: &HeaderMap) -> Option<(String, TrustedRequest)> {
-    let cookie = cookies::read(headers, cookies::SESSION)?;
-    let stores = auth.stores.as_ref()?;
+/// The live workspace session behind the request; otherwise the response to
+/// send: the uniform 404, or 409 `busy` with `Retry-After` when session
+/// resolution waited past `lock_timeout` on the member's row (D7.9,
+/// APP-086). Shared with the event stream and the box routes.
+pub(crate) async fn session(
+    auth: &Auth,
+    headers: &HeaderMap,
+) -> Result<(String, TrustedRequest), Response> {
+    let cookie = cookies::read(headers, cookies::SESSION).ok_or_else(http::not_found)?;
+    let stores = auth.stores.as_ref().ok_or_else(http::not_found)?;
     let live = |reference: &str| auth.vault.contains(reference);
     match stores.workspace.resolve_session(&cookie, &live).await {
-        Ok(Lookup::Live(request)) => Some((cookie, request)),
+        Ok(Lookup::Live(request)) => Ok((cookie, request)),
         Ok(Lookup::Ended(ended)) => {
             auth.revoke(&ended).await;
-            None
+            Err(http::not_found())
         }
-        Ok(Lookup::Absent) => None,
+        Ok(Lookup::Absent) => Err(http::not_found()),
+        Ok(Lookup::Busy) => Err(http::busy()),
         Err(error) => {
             tracing::warn!(outcome = "session_unavailable", error = %error, "session.resolve");
-            None
+            Err(http::not_found())
         }
     }
 }
@@ -251,8 +257,9 @@ fn content_type(headers: &HeaderMap) -> String {
 }
 
 async fn members(State(auth): State<Arc<Auth>>, request: Request) -> Response {
-    let Some((_, trusted)) = session(&auth, request.headers()).await else {
-        return http::not_found();
+    let (_, trusted) = match session(&auth, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): sharing is not a viewer's; the dialog's reads included.
     if !trusted.can(crate::storage::Capability::Share) {
@@ -286,8 +293,9 @@ async fn share_request(
     if !(storage::valid_identifier(app) && storage::valid_identifier(work)) {
         return Err(http::not_found());
     }
-    let Some((_, trusted)) = session(auth, &parts.headers).await else {
-        return Err(http::not_found());
+    let (_, trusted) = match session(auth, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return Err(refused),
     };
     // ADR-021 (APP-226): a viewer shares nothing.
     if !trusted.can(crate::storage::Capability::Share) {
@@ -355,8 +363,9 @@ async fn sharing(
     if !(storage::valid_identifier(&app) && storage::valid_identifier(&work)) {
         return http::not_found();
     }
-    let Some((_, trusted)) = session(&auth, request.headers()).await else {
-        return http::not_found();
+    let (_, trusted) = match session(&auth, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): sharing is not a viewer's; the dialog's reads included.
     if !trusted.can(crate::storage::Capability::Share) {

@@ -98,7 +98,7 @@ async fn campaign() {
     let foreign = request(&stores, OTHER, PRINCIPAL, 1);
     let before = footprint(&fixture).await;
     let mut checks = Vec::new();
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let (cookie, guest) = account(&stores, "external-recipient", "guest@example.test").await;
     let (_, wrong) = account(&stores, "wrong-recipient", "wrong@example.test").await;
     assert_ne!(guest.account_id(), wrong.account_id());

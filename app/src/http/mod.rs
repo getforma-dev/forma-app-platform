@@ -128,6 +128,25 @@ pub fn too_many_requests(retry_after: u64) -> Response {
     );
     response
 }
+/// How long a `busy` answer asks the caller to wait (ADR-007 D7.9).
+pub const BUSY_RETRY_SECONDS: u64 = 2;
+/// ADR-007 D7.9: a request that waited past `lock_timeout` on an
+/// authorization fence, such as session resolution while an operator
+/// membership change holds the member's row (APP-086). 409 `busy` with
+/// `retry_after_seconds` in the body (contract `problem`) and the same
+/// seconds in `Retry-After`. Nothing was judged or written; the same request
+/// may be sent again.
+pub fn busy() -> Response {
+    let mut response = problem_with(
+        StatusCode::CONFLICT,
+        "busy",
+        serde_json::json!({"retry_after_seconds": BUSY_RETRY_SECONDS}),
+    );
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from(BUSY_RETRY_SECONDS));
+    response
+}
 /// `303 See Other` with the security headers.
 pub fn see_other(location: &str) -> Response {
     let mut response = StatusCode::SEE_OTHER.into_response();
@@ -384,6 +403,36 @@ pub async fn bounded(body: Body, limit: usize) -> Option<axum::body::Bytes> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ADR-007 D7.9 (APP-086): the one busy answer of a session route. 409
+    /// `busy`, the same seconds in the body and in `Retry-After`, the
+    /// security headers of every refusal, and a body the contract's
+    /// `problem` definition accepts.
+    #[tokio::test]
+    async fn busy_is_409_with_retry_after_in_the_header_and_the_body() {
+        let response = busy();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(response.headers()[header::RETRY_AFTER], "2");
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/problem+json"
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+            "nosniff"
+        );
+        assert!(response.headers().get(header::SET_COOKIE).is_none());
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        assert_eq!(
+            bytes.as_ref(),
+            b"{\"code\":\"busy\",\"retry_after_seconds\":2,\"status\":409}"
+        );
+        let value = crate::admission::decode(&bytes).unwrap();
+        crate::admission::validate::admit_problem(&value).expect("contract problem");
+    }
 
     /// APP-219: a 5xx is logged as `http.server_error` with the route
     /// template, never the raw path (a marker in the path appears in no

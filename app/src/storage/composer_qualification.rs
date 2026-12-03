@@ -263,7 +263,7 @@ async fn campaign() {
         ]
     }));
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let member = request(&stores, ORG, PRINCIPAL, 1);
     let stranger = request(&stores, ORG, AUTHOR, 1);
     let foreign = request(&stores, OTHER, PRINCIPAL, 1);

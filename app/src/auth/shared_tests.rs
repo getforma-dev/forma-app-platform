@@ -149,7 +149,7 @@ async fn campaign() {
     }
     std::fs::write(&registry, serde_json::to_vec(&document).unwrap()).unwrap();
     let stores = Arc::new(Stores::new(fixture.settings_with_registry(registry)).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let broker_token = super::capability::random_capability().unwrap();
     let broker_calls = Arc::new(AtomicUsize::new(0));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

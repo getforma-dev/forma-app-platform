@@ -564,7 +564,7 @@ async fn campaign() {
     }
     let settings = fixture.settings();
     let mut stores = Arc::new(Stores::new(settings).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let s05 = spend_review_s05(&fixture, &stores).await;
     assert_eq!(work_version(&fixture, &s05.work).await, 1);
     let (mut auth, mut app) = router(&stores);
@@ -705,7 +705,7 @@ async fn campaign() {
     let settings = fixture.settings();
     let hooks: Arc<TestHooks> = settings.hooks.clone();
     stores = Arc::new(Stores::new(settings).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     (auth, app) = router(&stores);
     let old_cookie = author_cookie;
     author_cookie = mint(&stores, &auth, AUTHOR).await;
@@ -1493,14 +1493,23 @@ async fn campaign() {
     let waited_session = observe_lock(&fixture).await;
     on_relation(&waited_session, "memberships");
     let reply = reply.await.unwrap();
+    // The outcome lookup by key resolves the same session under the same holder.
+    let outcome_lookup = get_outcome(&app, &s05, &reviewer_cookie, &key(42)).await;
     finish(writer, "ROLLBACK").await;
     let session_wait = (
         reply.status,
         reply.json()["code"].as_str().map(str::to_owned),
     );
-    assert_ne!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+    // ADR-007 D7.9 (APP-086; APP-014 finding F1): the typed busy answer, no
+    // longer the Phase 1 uniform 404. `problem` requires Retry-After: 2.
+    for answer in [&reply, &outcome_lookup] {
+        problem(answer, StatusCode::CONFLICT, "busy");
+        assert_eq!(answer.json()["retry_after_seconds"], 2, "{}", answer.body);
+        assert!(answer.headers.get(header::SET_COOKIE).is_none());
+    }
     assert_eq!(tally(&fixture, &r5).await, [0, 0, 0]);
-    group.check(&format!("a route request arriving while a revocation already holds the member row waits in session resolution past lock_timeout and answers {} {} (recorded as found; not 503), nothing written", session_wait.0.as_u16(), session_wait.1.clone().unwrap_or_default()), json!({"status": session_wait.0.as_u16(), "code": session_wait.1, "lock": waited_session.json()}));
+    assert_eq!(claims(&fixture).await, claims_before);
+    group.check("a route request arriving while a revocation already holds the member row waits in session resolution past lock_timeout: the command POST and the outcome lookup by key each answer 409 busy with Retry-After: 2 (D7.9; APP-014 finding F1, closed by APP-086), never 503 and never a cookie, nothing written and no claim taken", json!({"status": session_wait.0.as_u16(), "code": session_wait.1, "lookup_status": outcome_lookup.status.as_u16(), "lock": waited_session.json()}));
 
     // Command first, through the operator command: the command holds the
     // member FOR SHARE (paused at its record lock); revoke-membership waits.

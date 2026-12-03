@@ -520,7 +520,7 @@ async fn campaign() {
     demo::configure_for_tests(true, &[ORG]);
 
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
 
     let (slack_origin, stub) = slack_stub().await;
     let (endpoint, model_calls) = model_stub().await;

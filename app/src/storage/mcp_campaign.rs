@@ -367,7 +367,7 @@ async fn campaign() {
     demo::configure_for_tests(true, &[ORG]);
 
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let pages: Arc<TestPages> = Arc::new(TestPages);
     let auth_pages: Arc<dyn Pages> = pages.clone();
     let auth = Arc::new(Auth::new(None, Some(stores.clone()), auth_pages).unwrap());

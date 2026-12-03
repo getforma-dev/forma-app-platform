@@ -127,8 +127,9 @@ async fn agents(State(auth): State<Arc<Auth>>, request: Request) -> Response {
     if request.uri().query().is_some() {
         return http::not_found();
     }
-    let Some((_, member)) = sharing::session(&auth, request.headers()).await else {
-        return http::not_found();
+    let (_, member) = match sharing::session(&auth, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let Some(stores) = &auth.stores else {
         return http::not_found();
@@ -151,8 +152,9 @@ async fn activity(
     if !storage::valid_identifier(&token) || request.uri().query().is_some() {
         return http::not_found();
     }
-    let Some((_, member)) = sharing::session(&auth, request.headers()).await else {
-        return http::not_found();
+    let (_, member) = match sharing::session(&auth, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let Some(stores) = &auth.stores else {
         return http::not_found();
