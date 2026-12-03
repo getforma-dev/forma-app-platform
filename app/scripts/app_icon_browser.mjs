@@ -74,7 +74,7 @@ try {
       await frame.locator('.cv-unite[data-app-view="open"]').waitFor();
       assert.equal(await face(frame),null);assert.equal(await frame.getAttribute('data-test-identity'),'retained');
       assert.deepEqual(await world(frame).then(w=>({x:w.x,y:w.y})),{x:placed.x,y:placed.y});
-      check('Desktop icon keyboard: the icon takes focus, Tab reaches the icon's actions, first Focus app; Enter opens the same frame in place.');
+      check("Desktop icon keyboard: the icon takes focus, Tab reaches the icon's actions, first Focus app; Enter opens the same frame in place.");
       // Mouse: one click selects only, a double-click opens.
       await frame.locator('.cv-app-view-picker [data-app-face-style="icon"]').click();await frame.locator('.cv-unite[data-app-face="icon"]').waitFor();
       await tile.click();await page.waitForTimeout(400);assert.equal(await mode(frame),'face');
