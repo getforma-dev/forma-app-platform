@@ -53,3 +53,4 @@ managed-readonly-entry	storage::managed_qualification::managed_readonly_entry	he
 managed-child-entry	storage::managed_qualification::tests::child_entry	helper	-	-	-	child process of the managed campaign (APP-075)
 readiness-traffic	storage::qualification::readiness_traffic::native_readiness_traffic_campaign	campaign	-	GENUI_READINESS_TRAFFIC_REPORT	-	Docker, OpenSSL, runtime venv
 readiness-cold-start	storage::qualification::readiness_cold_start::native_readiness_cold_start_probe	probe	-	GENUI_READINESS_COLD_START_REPORT	-	Docker, OpenSSL, runtime venv
+idle-wake	storage::qualification::idle_wake::native_idle_wake_probe	probe	-	GENUI_IDLE_WAKE_REPORT	-	Docker, OpenSSL, runtime venv

@@ -1,0 +1,241 @@
+{
+  "counter_read_overhead": {
+    "catalog_comparisons": 0,
+    "comparisons_pulling_the_document": 0,
+    "database_cpu_usec": 19473,
+    "database_receive_bytes": 66,
+    "database_transmit_bytes": 0,
+    "service_cpu_usec": 1749
+  },
+  "environment": {
+    "database_cpu_limit": "none (Docker default)",
+    "docker_server": "29.8.2 linux/arm64",
+    "host_arch": "aarch64",
+    "host_load_average_1m_at_start": 4.53515625,
+    "host_logical_cpus": 10,
+    "host_os": "macos",
+    "postgres_image": "postgres@sha256:5db6dac2ef5dcff512f4f00a009c3c332b9f2f28f24277175bf3e4a3d02ef83a",
+    "profile": "test (unoptimized)",
+    "server_version": "16.15 (Debian 16.15-1.pgdg13+2)"
+  },
+  "limits": [
+    "A local Docker PostgreSQL on a shared macOS host, not the beta's RDS instance or its Fargate task; no AWS call was made.",
+    "The executable is the unoptimized test profile; a release build spends less service CPU.",
+    "Database CPU is the container's control-group time: every backend, the background writers and the two counter reads of each window (counter_read_overhead).",
+    "Bytes are the container interface's counters: TLS records and protocol framing included.",
+    "Service CPU is this test process's user and system time, the fixture's polling included; it is not the production binary's.",
+    "The helper start imports the database and AWS clients and makes no connection, S3 or KMS call; the helper's four connections and its per-organization probes are not in any number here.",
+    "A wake here is new stores and a first readiness. No process, container or task was started or stopped, so no task start, image pull or balancer registration time is in it.",
+    "No sign-in, page render, query child, event stream or authority poll ran; their idle volume is derived from source constants in the report, not measured here."
+  ],
+  "managed_acceptance": false,
+  "readiness_helper_start": {
+    "command": "python -I -c 'import psycopg, boto3'",
+    "cpu_seconds_per_day_at_15s": 915,
+    "cpu_usec_per_start": 159005,
+    "starts": 20,
+    "wall": {
+      "max_ms": 316.7,
+      "min_ms": 151.9,
+      "p50_ms": 158.5,
+      "p95_ms": 186.1,
+      "p99_ms": 316.7,
+      "samples": 20
+    }
+  },
+  "run": {
+    "finished_at_utc": "2026-12-03T10:42:49Z",
+    "nonce": "6502e26e-7b2a-45d8-91f4-790588e49a13",
+    "sources": {
+      "bundle_sha256": "c6951b3b6ad1d9892b710ba66ec19dcd9c6834f23038c53aff645497bf3e2dfa",
+      "files": {
+        "app/src/storage/pool.rs": "346d282495f7359f5958e408f77da702ca0935ab56946dd91c95de7ba9e11d70",
+        "app/src/storage/qualification.rs": "73ea03edff6531e7bd95c9417f7a8d8c7bb2b764c9d752f43ff8801522e40da9",
+        "app/src/storage/qualification_cases.rs": "7a0e1c7c15e2d1be583161aad0cc34f16d99df9b9c5627febcbf06b5d183075b"
+      }
+    },
+    "started_at_utc": "2026-12-03T10:39:46Z"
+  },
+  "schema_version": 1,
+  "scope": "APP-161 spike: idle cost of the shared runtime's database loop and the cost of waking its database-facing part, on the local Docker fixture",
+  "shared_runtime_idle": {
+    "first_readiness_ms": 582.5,
+    "quiet_window": {
+      "per_day": {
+        "database_cpu_seconds": 373,
+        "database_transmit_bytes": 1425600,
+        "service_cpu_seconds": 12
+      },
+      "seconds": 20,
+      "spent": {
+        "catalog_comparisons": 0,
+        "comparisons_pulling_the_document": 0,
+        "database_cpu_usec": 86408,
+        "database_receive_bytes": 696,
+        "database_transmit_bytes": 330,
+        "service_cpu_usec": 2908
+      }
+    },
+    "readiness_at_cadence": {
+      "catalog_comparisons_per_tick": [
+        4,
+        4,
+        8,
+        4,
+        8,
+        4,
+        8,
+        4
+      ],
+      "per_day": {
+        "catalog_comparisons": 30907,
+        "database_cpu_seconds": 2715,
+        "database_receive_bytes": 620099121,
+        "database_transmit_bytes": 190447375,
+        "service_cpu_seconds": 122
+      },
+      "per_tick": {
+        "database_cpu_usec": 483223,
+        "database_receive_bytes": 110347,
+        "database_transmit_bytes": 33890,
+        "service_cpu_usec": 21739
+      },
+      "spent": {
+        "catalog_comparisons": 44,
+        "comparisons_pulling_the_document": 0,
+        "database_cpu_usec": 3865789,
+        "database_receive_bytes": 882780,
+        "database_transmit_bytes": 271123,
+        "service_cpu_usec": 173917
+      },
+      "tick_seconds": 15,
+      "ticks": 8,
+      "wall": {
+        "max_ms": 637.5,
+        "min_ms": 139.3,
+        "p50_ms": 297.0,
+        "p95_ms": 637.5,
+        "p99_ms": 637.5,
+        "samples": 8
+      },
+      "window_seconds": 123
+    },
+    "role_connections_held": 4,
+    "warm_readiness_back_to_back": {
+      "per_run": {
+        "database_cpu_usec": 186417,
+        "database_receive_bytes": 90806,
+        "database_transmit_bytes": 32381,
+        "service_cpu_usec": 15489
+      },
+      "runs": 60,
+      "spent": {
+        "catalog_comparisons": 244,
+        "comparisons_pulling_the_document": 0,
+        "database_cpu_usec": 11185029,
+        "database_receive_bytes": 5448384,
+        "database_transmit_bytes": 1942896,
+        "service_cpu_usec": 929344
+      },
+      "wall": {
+        "max_ms": 313.8,
+        "min_ms": 120.4,
+        "p50_ms": 193.9,
+        "p95_ms": 201.3,
+        "p99_ms": 313.8,
+        "samples": 60
+      }
+    }
+  },
+  "source_constants": {
+    "acquire_deadline_ms": 5000,
+    "catalog_recheck_seconds": 30,
+    "connections_per_role_pool": 2,
+    "event_stream_heartbeat_seconds": 15,
+    "event_stream_recheck_seconds": 30,
+    "event_streams_per_process": 256,
+    "readiness_runs_per_day": 5760,
+    "readiness_tick_seconds": 15,
+    "role_pools": 4
+  },
+  "suspend_and_wake": {
+    "connections_released_after_ms": 1.9,
+    "cycles": 20,
+    "per_cycle": {
+      "database_cpu_usec": 482219,
+      "database_receive_bytes": 151623,
+      "database_transmit_bytes": 47656,
+      "service_cpu_usec": 158636
+    },
+    "spent": {
+      "catalog_comparisons": 160,
+      "comparisons_pulling_the_document": 0,
+      "database_cpu_usec": 9644385,
+      "database_receive_bytes": 3032464,
+      "database_transmit_bytes": 953121,
+      "service_cpu_usec": 3172720
+    },
+    "wake_wall": {
+      "max_ms": 739.5,
+      "min_ms": 481.0,
+      "p50_ms": 496.2,
+      "p95_ms": 573.6,
+      "p99_ms": 739.5,
+      "samples": 20
+    }
+  },
+  "wake_herd": {
+    "each_for_itself": {
+      "all_answered_ms": 5010.1,
+      "answered": 19,
+      "caller_wall": {
+        "max_ms": 5003.2,
+        "min_ms": 1077.0,
+        "p50_ms": 4073.7,
+        "p95_ms": 5003.2,
+        "p99_ms": 5003.2,
+        "samples": 32
+      },
+      "callers": 32,
+      "connections_released_after_ms": 2.3,
+      "one_shared_wake": false,
+      "peak_role_connections": 8,
+      "refused": {
+        "Deadline": 13
+      },
+      "spent": {
+        "catalog_comparisons": 92,
+        "comparisons_pulling_the_document": 0,
+        "database_cpu_usec": 5235153,
+        "database_receive_bytes": 2066653,
+        "database_transmit_bytes": 772726,
+        "service_cpu_usec": 575937
+      }
+    },
+    "one_shared_wake": {
+      "all_answered_ms": 647.5,
+      "answered": 32,
+      "caller_wall": {
+        "max_ms": 647.3,
+        "min_ms": 646.6,
+        "p50_ms": 646.7,
+        "p95_ms": 647.3,
+        "p99_ms": 647.3,
+        "samples": 32
+      },
+      "callers": 32,
+      "connections_released_after_ms": 1.7,
+      "one_shared_wake": true,
+      "peak_role_connections": 4,
+      "refused": {},
+      "spent": {
+        "catalog_comparisons": 8,
+        "comparisons_pulling_the_document": 0,
+        "database_cpu_usec": 623146,
+        "database_receive_bytes": 168550,
+        "database_transmit_bytes": 61632,
+        "service_cpu_usec": 149467
+      }
+    }
+  }
+}
