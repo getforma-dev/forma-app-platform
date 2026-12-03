@@ -6295,7 +6295,7 @@
       "Depends on": "APP-196",
       "External dependencies": "None",
       "Assignee": "Claude \u2014 GenUI",
-      "Branch / PR": "`ops/app-201-schema-read`; PR pending (see Log)",
+      "Branch / PR": "`ops/app-201-schema-read`, [PR #168](https://github.com/getforma-dev/forma-app-platform/pull/168)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "APP-196 is Done. The ticket stays in `0-backlog/` while its change is in review, because the immutable `evidence/APP-196/fixes-2026-11-14.md` links this path and the board refuses a broken link.",
