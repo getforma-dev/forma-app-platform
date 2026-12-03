@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { WidgetCanvas, type WidgetCanvasDragEnd } from '../src/canvas-vendor/widget-canvas';
+import { isMiddleClick, MIDDLE_CLICK_MAX_MOVE_PX, MIDDLE_CLICK_MAX_MS, WidgetCanvas, type WidgetCanvasDragEnd } from '../src/canvas-vendor/widget-canvas';
 import { preserveCanvasControlPointer } from '../src/canvas/controls.ts';
 
 // Minimal browser primitives, not a substitute drag implementation: all gesture
@@ -136,8 +136,10 @@ function fixture(fallback = false) {
   document.body.append(viewport); viewport.append(stage, zoomStatus, navigator); navigator.append(navigatorItems, navigatorViewport);
   const events: {dragging: boolean; completion: WidgetCanvasDragEnd | null}[] = [];
   let commits = 0;
+  const middleClicks: {target: unknown; x: number; y: number}[] = [];
   const canvas = new WidgetCanvas({viewport, stage, zoomStatus, navigator, navigatorItems, navigatorViewport} as any, {
     onCommit: () => commits++, onActiveDragStateChange: (_item, dragging, completion) => events.push({dragging, completion}),
+    onMiddleClick: (target, x, y) => middleClicks.push({target, x, y}),
   });
   const item = document.createElement('article'), handle = document.createElement('button');
   item.dataset.instanceId = 'sheet-one'; item.className = 'widget-instance';
@@ -145,7 +147,7 @@ function fixture(fallback = false) {
   canvas.mountItem(item as any, {x: 10, y: 20, width: 400, height: 300}, {focus: false}); window.flush();
   const target = fallback ? window : handle;
   const begin = () => { pointer(handle, 'pointerdown'); pointer(target, 'pointermove', 7, 130, 140); };
-  return {document, window, canvas, viewport, stage, item, handle, target, events, begin, commits: () => commits};
+  return {document, window, canvas, viewport, stage, item, handle, target, events, begin, middleClicks, commits: () => commits};
 }
 
 function dispatchPointer(target: Target, type: string, fields: Record<string, unknown> = {}) {
@@ -515,5 +517,81 @@ test('changing from Hand to Move ends the active pan before the next pointer mov
     dispatchPointer(f.viewport, 'pointerup', {clientX: 900, clientY: 900});
     assert.deepEqual(f.canvas.getCamera(), camera);
     assert.equal(f.commits(), commits);
+  } finally { f.canvas.dispose(); }
+});
+
+// APP-151: a middle press released under 4 px and 300 ms is a click (focus);
+// every other middle press keeps panning exactly as before.
+test('the middle-click thresholds are strict: under 4 px and under 300 ms', () => {
+  assert.equal(MIDDLE_CLICK_MAX_MOVE_PX, 4);
+  assert.equal(MIDDLE_CLICK_MAX_MS, 300);
+  assert.equal(isMiddleClick(0, 0), true);
+  assert.equal(isMiddleClick(3.99, 299.9), true);
+  assert.equal(isMiddleClick(4, 10), false);
+  assert.equal(isMiddleClick(0, 300), false);
+  assert.equal(isMiddleClick(0, Number.NaN), false, 'an unknown press time is not a click');
+  assert.equal(isMiddleClick(0, -1), false);
+});
+
+function middlePress(f: ReturnType<typeof fixture>, on: Target, moves: [number, number][], release: [number, number], held: number, end = 'pointerup') {
+  dispatchPointer(on, 'pointerdown', {button: 1, timeStamp: 1000});
+  for (const [x, y] of moves) dispatchPointer(f.viewport, 'pointermove', {button: 1, clientX: x, clientY: y, timeStamp: 1000 + held / 2});
+  dispatchPointer(f.viewport, end, {button: 1, clientX: release[0], clientY: release[1], timeStamp: 1000 + held});
+  f.window.flush();
+}
+
+test('a quick, still middle press is a click on its target: no pan, no move, no selection, no commit', () => {
+  const f = fixture();
+  try {
+    const body = f.document.createElement('section'); f.item.append(body);
+    const original = f.canvas.getCamera();
+    middlePress(f, body, [[102, 102]], [103, 101], 299);
+    assert.deepEqual(f.middleClicks, [{target: body, x: 100, y: 100}]);
+    assert.deepEqual(f.canvas.getCamera(), original);
+    assert.equal(f.canvas.getItemState(f.item as any).x, 10);
+    assert.equal(f.canvas.activeItem(), null);
+    assert.equal(f.commits(), 0);
+    assert.deepEqual(f.events, []);
+  } finally { f.canvas.dispose(); }
+});
+
+for (const [name, moves, release, held] of [
+  ['moved 4 px', [], [104, 100], 100],
+  ['moved out 4.5 px and back', [[104.5, 100]], [100, 100], 100],
+  ['held 300 ms', [], [100, 100], 300],
+] as const) {
+  test(`a middle press ${name} is not a click and leaves the camera where it was`, () => {
+    const f = fixture();
+    try {
+      const original = f.canvas.getCamera();
+      middlePress(f, f.item, moves as unknown as [number, number][], release as unknown as [number, number], held);
+      assert.deepEqual(f.middleClicks, []);
+      assert.deepEqual(f.canvas.getCamera(), original);
+    } finally { f.canvas.dispose(); }
+  });
+}
+
+test('a middle drag still pans exactly as before and is never a click, even when quick', () => {
+  const f = fixture();
+  try {
+    const original = f.canvas.getCamera();
+    middlePress(f, f.item, [[140, 130]], [140, 130], 50);
+    assert.deepEqual(f.canvas.getCamera(), {...original, panX: original.panX + 40, panY: original.panY + 30});
+    assert.equal(f.commits(), 1);
+    assert.deepEqual(f.middleClicks, []);
+  } finally { f.canvas.dispose(); }
+});
+
+test('a cancelled middle press, a left click and a Hand click are never a middle click', () => {
+  const f = fixture();
+  try {
+    middlePress(f, f.item, [], [100, 100], 50, 'pointercancel');
+    dispatchPointer(f.item, 'pointerdown', {button: 0, timeStamp: 1000});
+    dispatchPointer(f.item, 'pointerup', {button: 0, timeStamp: 1010});
+    f.canvas.setPanMode(true);
+    dispatchPointer(f.item, 'pointerdown', {button: 0, timeStamp: 2000});
+    dispatchPointer(f.viewport, 'pointerup', {button: 0, timeStamp: 2010});
+    f.window.flush();
+    assert.deepEqual(f.middleClicks, []);
   } finally { f.canvas.dispose(); }
 });

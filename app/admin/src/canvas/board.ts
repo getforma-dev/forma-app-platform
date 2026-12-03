@@ -24,6 +24,7 @@ import { refreshCommands } from './slash';
 import { refreshLedger, wireLedgerCard } from './ledger';
 import { wireReceiptAttach } from './receipt';
 import { startConnectedApps } from '../shared/canvas-controller';
+import { relayMiddleClick } from './middle-click';
 
 const recordControllers = new Map<string, ReturnType<typeof recordComponentsFor>>();
 
@@ -1625,6 +1626,8 @@ export function startBoard(document_: Document): void {
       saveSoon();
     },
     onKeyboardNavigation: announce,
+    // APP-151: a middle click (a press released without a pan) is for focus.
+    onMiddleClick: relayMiddleClick(document_),
     // Moving a card by hand (drag or keyboard) pins its group's layout.
     onActiveDragStateChange: (item, dragging, completion) => {
       if (dragging) return;

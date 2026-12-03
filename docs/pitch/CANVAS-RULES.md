@@ -267,7 +267,7 @@ Move (`V`, arrow cursor) drags an item's header or noninteractive background. An
 
 Hand (`H`, open hand cursor) drags the canvas, including when the gesture starts over an item. It does not move the item or activate its controls. Hold Space for temporary Hand; release it to return to the selected tool. Space works immediately after clicking Move/Hand. Text fields and other focused controls keep their native Space behavior. The hand closes during a pan, and opening an app by double-click remains available in Move.
 
-Wheel/two-finger scrolling over the canvas pans it. Over scrollable item content it scrolls that content, including at its edges, in either tool. Ctrl/Cmd + wheel still zooms. Middle-button drag and touch drag on the background also pan.
+Wheel/two-finger scrolling over the canvas pans it. Over scrollable item content it scrolls that content, including at its edges, in either tool. Ctrl/Cmd + wheel still zooms. Middle-button drag and touch drag on the background also pan. A middle click (released within 4 px and 300 ms) on an app or one of its parts opens focus on that part instead (APP-151); on a widget or empty canvas it does nothing. A middle press that moves more than 4 px but no more than 5 px before release is neither: the pan starts only past 5 px, so that small wobble does nothing (kept on purpose so the click and pan limits do not change under existing tests).
 
 ## Shortcuts that are not obvious
 
@@ -276,6 +276,7 @@ Wheel/two-finger scrolling over the canvas pans it. Over scrollable item content
 | `?` | Puts `? ` in an empty bar, ready to ask; with something half-typed it only focuses the bar (APP-122). `/shortcuts` opens the Shortcuts tab |
 | `L` | Library |
 | `F` · `U` · `Shift+U` | Focus, unite, split the selected card or app |
+| ← / → · Tab · Shift+Tab in focus | Walk the app's parts; Tab goes through each part's controls, then on to the next part, and never leaves the app (APP-151) |
 | `V` · `H` | Move tool, hand tool |
 | Space + drag · scroll | Pan |
 | ⌘/Ctrl + `=` · ⌘/Ctrl + `−` · pinch | Zoom in, zoom out |

@@ -66,6 +66,8 @@ export interface WidgetCanvasOptions {
   onOpenActiveControls?: (item: HTMLElement) => void;
   onEscapeActiveControls?: (item: HTMLElement) => boolean;
   onKeyboardNavigation?: (message: string) => void;
+  /** Local change (APP-151): a middle press released as a click, not a pan. */
+  onMiddleClick?: (target: Element, clientX: number, clientY: number) => void;
   onCapacityChange?: (snapshot: WidgetCanvasCapacitySnapshot) => void;
   canRaiseSelection?: () => boolean;
   maxItems?: number;
@@ -168,6 +170,13 @@ const DISTANCE_SCALE_END = 1.45;
 const DISTANCE_SCALE_MIN = 0.64;
 const DISTANCE_OPACITY_MIN = 0.78;
 export const MIN_WIDGET_MANUAL_SCALE = 0.6;
+// Local change (APP-151): a middle press released with less movement and in
+// less time than these is a click (it opens focus); anything else stays a pan.
+export const MIDDLE_CLICK_MAX_MOVE_PX = 4;
+export const MIDDLE_CLICK_MAX_MS = 300;
+export function isMiddleClick(movedPx: number, elapsedMs: number): boolean {
+  return movedPx < MIDDLE_CLICK_MAX_MOVE_PX && elapsedMs >= 0 && elapsedMs < MIDDLE_CLICK_MAX_MS;
+}
 export const MAX_WIDGET_MANUAL_SCALE = 1.6;
 const MANUAL_SCALE_STEP = 0.1;
 const WIDGET_CHROME_CONTROL_RADIUS_PX = 22;
@@ -312,6 +321,7 @@ export class WidgetCanvas {
   readonly #onOpenActiveControls: (item: HTMLElement) => void;
   readonly #onEscapeActiveControls: (item: HTMLElement) => boolean;
   readonly #onKeyboardNavigation: (message: string) => void;
+  readonly #onMiddleClick: (target: Element, clientX: number, clientY: number) => void;
   readonly #onCapacityChange: (snapshot: WidgetCanvasCapacitySnapshot) => void;
   readonly #canRaiseSelection: () => boolean;
   readonly #interactionBlocked: () => boolean;
@@ -385,6 +395,7 @@ export class WidgetCanvas {
     this.#onOpenActiveControls = options.onOpenActiveControls ?? (() => undefined);
     this.#onEscapeActiveControls = options.onEscapeActiveControls ?? (() => false);
     this.#onKeyboardNavigation = options.onKeyboardNavigation ?? (() => undefined);
+    this.#onMiddleClick = options.onMiddleClick ?? (() => undefined);
     this.#onCapacityChange = options.onCapacityChange ?? (() => undefined);
     this.#canRaiseSelection = options.canRaiseSelection ?? (() => true);
     this.#interactionBlocked = options.interactionBlocked ?? (() =>
@@ -1942,11 +1953,14 @@ export class WidgetCanvas {
       const startY = event.clientY;
       const origin = { ...this.#camera };
       let moved = false;
+      // Local change (APP-151): a middle press may be a click, not a pan.
+      const middle = event.button === 1 ? { target, startedAt: event.timeStamp, farthest: 0 } : null;
 
       const onMove = (moveEvent: PointerEvent): void => {
         if (moveEvent.pointerId !== pointerId) return;
         const deltaX = moveEvent.clientX - startX;
         const deltaY = moveEvent.clientY - startY;
+        if (middle) middle.farthest = Math.max(middle.farthest, Math.hypot(deltaX, deltaY));
         if (!moved && Math.hypot(deltaX, deltaY) <= 5) return;
         if (!moved) {
           moved = true;
@@ -1967,6 +1981,9 @@ export class WidgetCanvas {
         if (this.#cameraGesturePointerId === pointerId) this.#cameraGesturePointerId = null;
         if (moved) {
           this.#commitChange();
+        } else if (middle && endEvent?.type === "pointerup") {
+          const travel = Math.max(middle.farthest, Math.hypot(endEvent.clientX - startX, endEvent.clientY - startY));
+          if (isMiddleClick(travel, endEvent.timeStamp - middle.startedAt)) this.#onMiddleClick(middle.target, startX, startY);
         }
       };
       const onEnd = (endEvent: PointerEvent): void => finish(endEvent);
