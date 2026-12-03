@@ -60,6 +60,12 @@
 .cv-app-open-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; padding: 7px 10px; border: 1px solid var(--cv-accent); border-radius: 7px; background: var(--cv-accent); color: var(--cv-on-accent); font: inherit; font-size: .72rem; font-weight: 600; cursor: pointer; }
 .cv-app-open-button:hover { filter: brightness(.96); }
 .cv-unite[data-app-view] .cv-app-stack-nav { display: flex; align-items: center; justify-content: space-between; margin: -8px -4px 12px; padding-bottom: 8px; border-bottom: 1px solid var(--cv-hairline); color: var(--cv-muted); font-size: .72rem; }
+/* APP-243: the Browse view's hover-scrub strip, one segment per component. */
+.cv-unite[data-app-view] .cv-app-stack-scrub { display: flex; align-items: center; gap: 3px; height: 16px; margin: -8px -4px 10px; cursor: ew-resize; touch-action: manipulation; }
+.cv-unite[data-app-view] .cv-app-stack-scrub[hidden] { display: none; }
+.cv-unite[data-app-view] .cv-app-stack-scrub i { flex: 1; min-width: 4px; height: 4px; border-radius: 2px; background: var(--cv-hairline); }
+.cv-unite[data-app-view] .cv-app-stack-scrub:hover i { height: 6px; }
+.cv-unite[data-app-view] .cv-app-stack-scrub i.is-top { background: var(--cv-accent); }
 .cv-unite[data-app-view] .cv-unite-grid { gap: 14px; overflow: visible; }
 .cv-unite[data-app-view] .cv-unite-grid > [data-slot] { gap: 14px; }
 .cv-unite[data-app-view] .cv-unite-grid .cv-card { border-radius: 9px; box-shadow: none; }

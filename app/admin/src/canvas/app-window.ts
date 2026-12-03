@@ -52,6 +52,8 @@ export function buildAppWindow(document_: Document, app: string, work: string, t
           el(document_, 'button', {type: 'button', class: 'cv-window-tool', 'data-app-stack-step': '-1', 'aria-label': 'Previous component'}, '‹'),
           el(document_, 'span', {'data-app-stack-position': '', 'aria-live': 'polite'}),
           el(document_, 'button', {type: 'button', class: 'cv-window-tool', 'data-app-stack-step': '1', 'aria-label': 'Next component'}, '›')),
+        // APP-243: the hover-scrub strip, one segment per component (`scrub.ts`); ‹ › and ←/→ do the same by keyboard.
+        el(document_, 'div', {class: 'cv-app-stack-scrub', 'data-app-stack-scrub': '', 'aria-hidden': 'true', hidden: '', title: 'Move across to flip through. Click to stay.'}),
         el(document_, 'div', {'data-app-stack-holder': ''})),
       el(document_, 'div', {'data-app-view-open': ''},
         el(document_, 'div', {'data-app-presentation-header': ''}),

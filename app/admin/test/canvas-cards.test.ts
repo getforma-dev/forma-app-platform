@@ -481,6 +481,55 @@ test('a view run superseded while it waits for a slot never fetches (APP-113 can
   assert.equal(calls.filter((url) => url.endsWith('/queries/c')).length, 1, 'the superseded run of the third card did not fetch');
 });
 
+test('waiting view runs start nearest the viewport first, and follow a pan while the board loads (APP-243)', async () => {
+  const document_ = freshDocument();
+  const viewport = document_.createElement('div');
+  viewport.setAttribute('data-forma-canvas-viewport', '');
+  let viewportReads = 0;
+  (viewport as unknown as { getBoundingClientRect(): unknown }).getBoundingClientRect = () => { viewportReads += 1; return { left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800 }; };
+  document_.body.append(viewport);
+  const { runView, cardGap } = await import('../src/canvas/queries.ts');
+  const places = new Map<string, { left: number; top: number }>();
+  const card = (view: string, left: number, top: number) => {
+    const node = document_.createElement('article');
+    node.dataset.query = `/v1/work/${APP}/${WORK}/queries/${view}`;
+    places.set(view, { left, top });
+    (node as unknown as { getBoundingClientRect(): unknown }).getBoundingClientRect = () => {
+      const at = places.get(view)!;
+      return { left: at.left, top: at.top, right: at.left + 400, bottom: at.top + 250, width: 400, height: 250 };
+    };
+    document_.body.append(node);
+    return node;
+  };
+  // The board asks top rows first: two hold the slots, then a far row, a near row and one on screen.
+  const cards = [card('one', 0, 0), card('two', 500, 0), card('far', 0, 4000), card('near', 0, 1000), card('seen', 500, 300)];
+  assert.equal(cardGap(cards[4] as never), 0);
+  assert.ok(cardGap(cards[3] as never) < cardGap(cards[2] as never));
+  const calls: string[] = [];
+  const held: ReturnType<typeof hold>[] = [];
+  const request = (async (url: string) => { calls.push(url.split('/').pop()!); const next = hold(); held.push(next); return next.promise; }) as never;
+  const runs = cards.map((node) => runView(node as never, {}, request));
+  await settle();
+  assert.deepEqual(calls, ['one', 'two']);
+  const readsBefore = viewportReads;
+  held[0]!.release(refused);
+  await settle();
+  assert.deepEqual(calls, ['one', 'two', 'seen'], 'the card on screen, though it asked last');
+  assert.equal(viewportReads - readsBefore, 1, 'the viewport is measured once for the three cards that waited (APP-243 review)');
+  // The member pans down: the far row is on screen now, the near row is above it.
+  places.set('far', { left: 0, top: 100 });
+  places.set('near', { left: 0, top: -2900 });
+  held[1]!.release(refused);
+  await settle();
+  assert.deepEqual(calls, ['one', 'two', 'seen', 'far'], 'the distance is read when the slot frees');
+  assert.equal(viewportReads - readsBefore, 2, 'and once more for the next free slot');
+  held[2]!.release(refused);
+  await settle();
+  assert.deepEqual(calls, ['one', 'two', 'seen', 'far', 'near']);
+  for (const next of held.slice(3)) next.release(refused);
+  await Promise.all(runs);
+});
+
 test('a network error shows the failed state, not "Loading…" (APP-113 canvas finding 10)', async () => {
   const document_ = freshDocument();
   const { refreshRecords } = await import('../src/canvas/records.ts');

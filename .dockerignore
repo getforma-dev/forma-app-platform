@@ -612,6 +612,10 @@ app/admin/src/record-components/**
 !app/admin/src/canvas/app-sources.ts
 !app/admin/src/canvas/app-window.ts
 !app/admin/src/canvas/file-card.ts
+# APP-243: viewport-nearest loading, the Browse view's hover-scrub and the Library's "Shared with me" group.
+!app/admin/src/canvas/nearest.ts
+!app/admin/src/canvas/scrub.ts
+!app/admin/src/canvas/shared-group.ts
 !app/admin/src/styles/app-window.css
 !app/admin/src/styles/file-card.css
 !app/migrations/0020_work_data_copies.sql
