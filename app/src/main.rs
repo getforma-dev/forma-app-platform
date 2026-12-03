@@ -1959,6 +1959,26 @@ mod tests {
         assert!(!body.contains("<script src"));
         assert!(body.contains("needs_context | reviewed") && body.contains("Review required"));
         assert!(body.contains("name=\"value.status\"") && body.contains("name=\"spec.note\""));
+        // APP-090: the enum is a select under the same name, offering the
+        // declared values in order with the held one selected; the text
+        // field keeps its text box.
+        let status = &body[body
+            .find("<select id=\"value.status\"")
+            .expect("status select")..];
+        let status = &status[..status.find("</select>").unwrap()];
+        assert!(status.contains("name=\"value.status\""), "{status}");
+        let needs = status
+            .find("value=\"needs_context\"")
+            .expect("needs_context");
+        let reviewed = status.find("value=\"reviewed\"").expect("reviewed");
+        assert!(
+            needs < reviewed && status.matches("<option").count() == 2,
+            "{status}"
+        );
+        assert_eq!(status.matches(" selected").count(), 1, "{status}");
+        assert!(status[needs..reviewed].contains(" selected"), "{status}");
+        assert!(!body.contains("type=\"text\" id=\"value.status\""));
+        assert!(body.contains("id=\"value.note\"") && !body.contains("<select id=\"value.note\""));
         assert_eq!(body.matches("0123456789abcdef0123456789abcdef").count(), 1);
         assert!(body.contains(&format!("value=\"{}\"", "C".repeat(43))));
         assert!(
@@ -2298,6 +2318,12 @@ mod tests {
         let ready = section("ready");
         assert!(ready.contains("data-state=\"ready\"") && ready.contains(">1,140,000<"));
         assert!(ready.contains("sha256:receipt-ready") && ready.contains("<details"));
+        // APP-090: the receipt of a ready or empty result starts expanded.
+        let opened = |html: &str| {
+            let tag = &html[html.find("<details class=\"receipt\"").expect("receipt")..];
+            tag[..tag.find('>').unwrap()].contains(" open")
+        };
+        assert!(opened(&ready), "{ready}");
         assert!(ready.contains(&total.result_digest));
         let spend = section("spend");
         assert!(spend.contains(">$262,620.04<") && spend.contains("title=\"26262004\""));
@@ -2309,6 +2335,7 @@ mod tests {
         let empty = section("empty");
         assert!(empty.contains("data-state=\"empty\"") && empty.contains("No rows matched"));
         assert!(empty.contains("sha256:receipt-empty"));
+        assert!(opened(&empty), "{empty}");
         for (id, state, words) in [
             ("empty", "empty", "No rows matched"),
             ("failed", "failed", "No number is shown"),

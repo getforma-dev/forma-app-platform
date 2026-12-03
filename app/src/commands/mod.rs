@@ -114,6 +114,33 @@ pub struct FieldChoice {
     pub selected: bool,
 }
 
+/// The options a field's form control offers, shared by the record page and
+/// the canvas form card so that both show the same control. A field with
+/// `choices` (a reference picker, a multi-select's checkboxes) offers those.
+/// Otherwise a field with `options` (an enum's declared values, or the one
+/// value an unconditional initial rule fixes) offers those values in order,
+/// each its own label, the held value selected, else the first (APP-090: the
+/// enum is a select with the same input name and values as the old text
+/// box). Empty means a text box. Nothing here authorizes: storage judges the
+/// submitted value.
+pub fn offered_choices(row: &FieldRow) -> Vec<FieldChoice> {
+    if !row.choices.is_empty() {
+        return row.choices.clone();
+    }
+    if row.options.is_empty() {
+        return Vec::new();
+    }
+    row.options
+        .split(" | ")
+        .enumerate()
+        .map(|(index, value)| FieldChoice {
+            value: value.to_owned(),
+            label: value.to_owned(),
+            selected: value == row.value || (row.value.is_empty() && index == 0),
+        })
+        .collect()
+}
+
 /// APP-205: at most this many records in one picker.
 pub const REFERENCE_CHOICES: usize = 200;
 /// APP-205: a picker label's bound, in Unicode scalar values.

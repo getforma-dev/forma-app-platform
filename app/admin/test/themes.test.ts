@@ -188,3 +188,57 @@ test('canvas palette persists ordinary choices but demo mode neither reads nor w
     for (const [name, descriptor] of prior) if (descriptor) Object.defineProperty(globalThis,name,descriptor); else Reflect.deleteProperty(globalThis,name);
   }
 });
+
+// APP-090 (designer brief §6): the native pages (sign-in, pending, denied,
+// workspace, work, record, notice, about, the error page) read the site
+// roles, light and dark. Text and the failed/denied red clear 4.5:1 on the
+// page and on a card; input borders, card edges and the focus ring clear 3:1.
+// The error page's own palette makes the same promise.
+test('native pages meet 4.5:1 for text, 3:1 for edges and the focus ring, light and dark', () => {
+  const css = readFileSync(new URL('../src/styles/themes.css', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/styles/app.css', import.meta.url), 'utf8');
+  const lab = readFileSync(new URL('../src/styles/error.css', import.meta.url), 'utf8');
+  const themes = {
+    site: block(css, ':root,\n[data-theme="site"]'),
+    'site-dark': block(css, '[data-theme="site-dark"]'),
+    'os-dark': block(css, ':root:not([data-theme])'),
+  };
+  for (const [name, body] of Object.entries(themes)) {
+    for (const ground of ['--role-shell', '--role-surface', '--role-sunken']) {
+      for (const ink of ['--role-text', '--role-muted', '--role-faint', '--role-accent', '--role-bad', '--role-busy', '--role-seal']) {
+        const ratio = contrast(decl(body, ink), decl(body, ground));
+        assert.ok(ratio >= 4.5, `${name} ${ink} on ${ground}: ${ratio.toFixed(2)}`);
+      }
+      // --role-edge is --border: inputs, buttons, cards; --role-accent is the ring.
+      for (const edge of ['--role-edge', '--role-accent']) {
+        const ratio = contrast(decl(body, edge), decl(body, ground));
+        assert.ok(ratio >= 3, `${name} ${edge} on ${ground}: ${ratio.toFixed(2)}`);
+      }
+    }
+  }
+  // The old failing values are gone: the 1.35:1 border and the dark #b3261e.
+  assert.doesNotMatch(css + app, /#b3261e/i);
+  const labLight = block(lab, ':root {');
+  const labDark = block(lab, '@media (prefers-color-scheme: dark) {\n  :root {');
+  for (const [name, body] of [['lab', labLight], ['lab-dark', labDark]] as const) {
+    for (const ground of ['--lab-paper', '--lab-surface']) {
+      for (const ink of ['--lab-ink', '--lab-muted', '--lab-accent']) {
+        const ratio = contrast(decl(body, ink), decl(body, ground));
+        assert.ok(ratio >= 4.5, `${name} ${ink} on ${ground}: ${ratio.toFixed(2)}`);
+      }
+      const ratio = contrast(decl(body, '--lab-edge'), decl(body, ground));
+      assert.ok(ratio >= 3, `${name} --lab-edge on ${ground}: ${ratio.toFixed(2)}`);
+    }
+  }
+  // One ring for every link, input, select, summary, text area and button.
+  const ring = app.match(/(\n)(a:focus-visible[^{}]*)\{\s*outline:\s*2px solid var\(--accent\);/);
+  assert.ok(ring, 'the shared focus ring');
+  for (const tag of ['a', 'button', 'input', 'select', 'summary', 'textarea']) {
+    assert.match(ring[2], new RegExp(`(^|[\\s,])${tag}:focus-visible`), tag);
+  }
+  assert.doesNotMatch(app + lab, /outline:\s*(none|0)\b/);
+  // Buttons on every native page (sign-in, pending, denied, workspace
+  // sign-out, record submit) are styled, not browser defaults.
+  assert.match(app, /\.page button, \.page input, \.page select \{[^}]*border: 1px solid var\(--border\)/);
+  assert.match(app, /\.page button \{[^}]*background: var\(--fg\);[^}]*color: var\(--bg\)/);
+});

@@ -249,8 +249,9 @@ body {
 .openable > li { border: 1px solid var(--border); border-radius: 0.5rem; padding: 0.75rem 1rem; margin: 0 0 0.75rem; }
 .openable .label { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.875rem; }
 .openable ul { margin: 0.5rem 0 0; padding-left: 1.25rem; }
-/* Design brief §3: a visible focus ring on every link, input and button. */
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+/* Design brief §3: a visible focus ring on every link, input and button.
+   APP-090: text areas too; the ring is the accent, 3:1 or more on the page. */
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

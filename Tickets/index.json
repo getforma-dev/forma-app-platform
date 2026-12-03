@@ -3079,7 +3079,7 @@
       "Depends on": "APP-076, APP-078",
       "External dependencies": "None beyond listed local predecessors",
       "Assignee": "Unassigned \u2014 GenUI",
-      "Branch / PR": "Not started (no branch); item 1 was delivered by APP-138 and most of item 2 by APP-217 (PR #143)",
+      "Branch / PR": "`fix/app-090-ui` (PR to be opened 2026-12-02, link below); item 1 was delivered by APP-138 and item 2 by APP-217 (PR #143)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",

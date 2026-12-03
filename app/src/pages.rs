@@ -308,44 +308,49 @@ impl RecordPage for SsrPages {
                     fields: view
                         .fields
                         .iter()
-                        .map(|row| FieldRowProps {
-                            label: crate::commands::field_label(row),
-                            input_mode: if row.kind == "money" {
-                                "decimal"
-                            } else {
-                                "text"
+                        .map(|row| {
+                            // APP-090: a reference picker, a multi-select's
+                            // boxes, or an enum's declared values as a select
+                            // (the same `value.{field}` name and values the
+                            // text box posted); a text box only otherwise.
+                            let choices = crate::commands::offered_choices(row);
+                            let multi = row.kind == "multi_enum";
+                            FieldRowProps {
+                                label: crate::commands::field_label(row),
+                                input_mode: if row.kind == "money" {
+                                    "decimal"
+                                } else {
+                                    "text"
+                                }
+                                .into(),
+                                id: row.id.clone(),
+                                kind: row.kind.clone(),
+                                value: row.value.clone(),
+                                input: row.input.clone(),
+                                spec: row.spec.clone(),
+                                spec_input: row.spec_input.clone(),
+                                options: row.options.clone(),
+                                nullable: row.nullable,
+                                writable: row.writable,
+                                has_choices: row.writable && !choices.is_empty() && !multi,
+                                no_choices: row.writable && row.nothing_to_choose,
+                                has_checkboxes: row.writable && multi,
+                                has_text: row.writable
+                                    && choices.is_empty()
+                                    && !row.nothing_to_choose
+                                    && !multi,
+                                read_only: !row.writable,
+                                choices: choices
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(index, choice)| RecordChoiceProps {
+                                        id: format!("o{index}"),
+                                        value: choice.value,
+                                        label: choice.label,
+                                        selected: choice.selected,
+                                    })
+                                    .collect(),
                             }
-                            .into(),
-                            id: row.id.clone(),
-                            kind: row.kind.clone(),
-                            value: row.value.clone(),
-                            input: row.input.clone(),
-                            spec: row.spec.clone(),
-                            spec_input: row.spec_input.clone(),
-                            options: row.options.clone(),
-                            nullable: row.nullable,
-                            writable: row.writable,
-                            has_choices: row.writable
-                                && !row.choices.is_empty()
-                                && row.kind != "multi_enum",
-                            no_choices: row.writable && row.nothing_to_choose,
-                            has_checkboxes: row.writable && row.kind == "multi_enum",
-                            has_text: row.writable
-                                && row.choices.is_empty()
-                                && !row.nothing_to_choose
-                                && row.kind != "multi_enum",
-                            read_only: !row.writable,
-                            choices: row
-                                .choices
-                                .iter()
-                                .enumerate()
-                                .map(|(index, choice)| RecordChoiceProps {
-                                    id: format!("o{index}"),
-                                    value: choice.value.clone(),
-                                    label: choice.label.clone(),
-                                    selected: choice.selected,
-                                })
-                                .collect(),
                         })
                         .collect(),
                     command: view.command.clone(),
