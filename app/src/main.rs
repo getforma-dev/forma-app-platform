@@ -3223,6 +3223,11 @@ mod tests {
         assert!(content.contains("data-empty-describe") && content.contains("Describe an app"));
         assert!(content.contains("Bring your files") && content.contains("data-empty-upload-pick"));
         assert!(content.contains("type=\"file\"") && content.contains("data-empty-upload"));
+        // APP-019: the limits are on the choice itself, before any transfer.
+        assert!(
+            content.contains("data-upload-limits")
+                && content.contains("Up to 20 files, 20 MB each")
+        );
         // The library pane: categories in order, numbers, the card ids the
         // island toggles, the command slug, and titles escaped.
         let security = content.find(">Security<").expect("security category");

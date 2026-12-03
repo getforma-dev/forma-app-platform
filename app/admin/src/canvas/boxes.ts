@@ -40,7 +40,7 @@
 // and a drop target), which makes a new folder holding the files.
 import {
   ACCEPT, mergeSheetPlacements, contentUrl, createBox, FOLDER_ALIASES, FOLDER_COMMAND, FORMATION_PROMPT, NOUN, noun, NOUN_PLURAL, nouns, renameBox, wantsBrief, fetchPreview, formatBytes, getBox, isDataFile, lineage, idempotencyKey, listBoxes, makeApp, makeCard,
-  MAX_BOX_FILES, MAX_FILE_BYTES, refusalText, uploadFile, uploadsBox,
+  BoxError, MAX_BOX_FILES, MAX_FILE_BYTES, refusalText, UPLOAD_LIMITS, uploadFile, uploadsBox,
   type Box, type BoxContents, type BoxFile, type Preview,
 } from './box-api';
 import { openViewer, setMakeDataHandler } from './box-viewer';
@@ -69,10 +69,11 @@ type Report = (message: string) => void;
  * canvas: the files land and the folder offers Ask, Make a card and Make an app).
  */
 type Landing = 'sheet' | 'land';
-type UploadSummary = { requested: number; stored: number };
+type UploadSummary = { requested: number; stored: number; cancelled?: boolean };
 type OpenBox = { boxId: string; item: HTMLElement; card: HTMLElement; refresh(): Promise<void>; upload(list: File[], landing?: Landing): Promise<UploadSummary>; rename(): void; name(): string; close(): void };
 
-function uploadSummary({ requested, stored }: UploadSummary): string {
+function uploadSummary({ requested, stored, cancelled }: UploadSummary): string {
+  if (cancelled) return `Upload cancelled: ${stored} of ${requested} ${requested === 1 ? 'file' : 'files'} added to the ${noun}.`;
   return stored === requested
     ? `${stored} ${stored === 1 ? 'file added' : 'files added'} to the ${noun}.`
     : `${stored} of ${requested} uploads confirmed in the ${noun}. Check the files and upload messages before retrying.`;
@@ -95,7 +96,8 @@ export function setFolderAsk(handler: ((boxId: string, name: string) => void) | 
 
 // --- The notice (non-blocking status with actions) ---
 
-function notice(message: string, actions: { label: string; run(): void }[] = [], linger = 12000): void {
+/** Shows `message` in the canvas notice; returns its text node's element, for progress. */
+function notice(message: string, actions: { label: string; run(): void }[] = [], linger = 12000): HTMLElement {
   announce(message);
   const document_ = document;
   let host = document_.getElementById('bx-notice');
@@ -104,7 +106,8 @@ function notice(message: string, actions: { label: string; run(): void }[] = [],
     (document_.querySelector('.cv-dock') ?? document_.body).prepend(host);
   }
   const close = el(document_, 'button', { type: 'button', class: 'bx-notice-close', 'aria-label': 'Dismiss' }, '×');
-  host.replaceChildren(el(document_, 'span', { class: 'bx-notice-text' }, message),
+  const text = el(document_, 'span', { class: 'bx-notice-text' }, message);
+  host.replaceChildren(text,
     ...actions.map((action) => {
       const button = el(document_, 'button', { type: 'button', class: 'bx-notice-action' }, action.label);
       button.addEventListener('click', () => {
@@ -119,6 +122,7 @@ function notice(message: string, actions: { label: string; run(): void }[] = [],
   const shown = host;
   globalThis.clearTimeout(Number(shown.dataset.timer ?? 0));
   if (linger > 0) shown.dataset.timer = String(globalThis.setTimeout(() => shown.setAttribute('hidden', ''), linger));
+  return text;
 }
 
 // --- Persistence (this browser only) ---
@@ -347,7 +351,8 @@ export function buildBoxCard(initial: BoxContents) {
   const pick = el(document_, 'button', { type: 'button', class: 'bx-pick' }, 'Add files');
   const drop = el(document_, 'div', { class: 'bx-drop', 'data-dragging': 'false' },
     el(document_, 'span', {}, 'Drop PDFs, images, CSV, XLSX or text here, or '), pick, picker,
-    el(document_, 'span', { class: 'bx-limits' }, 'Up to 20 files, 20 MB each'));
+    el(document_, 'span', { class: 'bx-limits', id: `bx-limits-${boxId}` }, `${UPLOAD_LIMITS}.`));
+  pick.setAttribute('aria-describedby', `bx-limits-${boxId}`);
   const progress = el(document_, 'ul', { class: 'bx-progress', 'aria-label': 'Uploads in progress' });
   const tiles = el(document_, 'ul', { class: 'bx-tiles', 'aria-label': `Files in this ${noun}` });
   const appsList = el(document_, 'ul', { class: 'bx-apps' });
@@ -421,10 +426,14 @@ export function buildBoxCard(initial: BoxContents) {
     }
   };
 
+  // APP-019: one batch at a time can be cancelled; Cancel stops the file in
+  // transfer and the files still waiting. Once a file has fully left the
+  // browser the server may already be storing it, so Cancel is withdrawn.
   const upload = async (list: File[], landing: Landing = 'sheet') => {
     let opened = false;
     let landed = 0;
-    for (const file of list) {
+    let cancelled = false;
+    for (const [index, file] of list.entries()) {
       if (file.size > MAX_FILE_BYTES) {
         const message = `${file.name} is over 20 MB and was not uploaded.`;
         progress.append(el(document_, 'li', { class: 'bx-upload' }, message));
@@ -437,11 +446,23 @@ export function buildBoxCard(initial: BoxContents) {
         say(message);
         break;
       }
-      const bar = el(document_, 'progress', { max: '1', value: '0' });
-      const row = el(document_, 'li', { class: 'bx-upload' }, el(document_, 'span', { class: 'bx-name' }, file.name), bar);
+      const controller = new AbortController();
+      const bar = el(document_, 'progress', { max: '1', value: '0', 'aria-label': `Uploading ${file.name}` });
+      const stop = el(document_, 'button', { type: 'button', class: 'bx-quiet bx-upload-cancel', 'aria-label': `Cancel uploading ${file.name}` }, 'Cancel');
+      const row = el(document_, 'li', { class: 'bx-upload' }, el(document_, 'span', { class: 'bx-name' }, file.name), bar, stop);
+      // Focus that was on a control this row removes goes back to Add files.
+      const keepFocus = (node: HTMLElement) => { if (document_.activeElement === node) pick.focus(); };
+      stop.addEventListener('click', () => { keepFocus(stop); controller.abort(); });
       progress.append(row);
+      const before = new Set(contents.files.map((entry) => entry.file_id));
       try {
-        const uploaded = await uploadFile(boxId, file, (fraction) => { bar.value = fraction; });
+        const uploaded = await uploadFile(boxId, file, (fraction) => { bar.value = fraction; }, {
+          signal: controller.signal,
+          sent: () => {
+            keepFocus(stop);
+            stop.replaceWith(el(document_, 'span', { class: 'bx-meta' }, 'Checking…'));
+          },
+        });
         row.remove();
         contents = { ...contents, files: [...contents.files, uploaded.file] };
         render();
@@ -458,15 +479,30 @@ export function buildBoxCard(initial: BoxContents) {
           say(`${file.name} was stored, but it could not be read as a table.`);
         }
       } catch (error) {
+        if (error instanceof BoxError && error.code === 'cancelled') {
+          cancelled = true;
+          const waiting = list.length - index - 1;
+          // A cancel that crossed the finished transfer: the file is there, and is said to be.
+          await refresh();
+          const late = contents.files.some((entry) => !before.has(entry.file_id) && entry.name === file.name);
+          if (late) landed += 1;
+          const message = `${late
+            ? `${file.name} finished uploading before the cancel reached the server, so it is in the ${noun}.`
+            : `${file.name}: upload cancelled. Nothing was stored.`}${waiting ? ` ${waiting} waiting ${waiting === 1 ? 'file was' : 'files were'} not uploaded.` : ''}`;
+          row.textContent = message;
+          say(message);
+          break;
+        }
         const message = `${file.name}: ${refusalText(error)}`;
+        keepFocus(stop);
         row.textContent = message;
         say(message);
       }
     }
     await refresh();
     void refreshBoxes();
-    const result = { requested: list.length, stored: landed };
-    if (landing === 'land') say(uploadSummary(result));
+    const result: UploadSummary = cancelled ? { requested: list.length, stored: landed, cancelled } : { requested: list.length, stored: landed };
+    if (landing === 'land' && !cancelled) say(uploadSummary(result));
     return result;
   };
 
@@ -689,6 +725,24 @@ async function newBox(name: string): Promise<string> {
 
 // --- Ad hoc data: a CSV/XLSX dropped outside a box ---
 
+/**
+ * APP-019: one upload in the notice, with its percentage and a Cancel button
+ * until the whole file has left the browser (then the server may already be
+ * storing it, and the notice says it is being checked).
+ */
+function noticedUpload(boxId: string, file: File, prefix = '') {
+  const controller = new AbortController();
+  const label = `${prefix}Uploading ${file.name}…`;
+  let checking = false;
+  const text = notice(label, [{ label: 'Cancel', run: () => controller.abort() }], 0);
+  return uploadFile(boxId, file, (fraction) => {
+    if (!checking) text.textContent = `${label} ${Math.round(fraction * 100)}%`;
+  }, {
+    signal: controller.signal,
+    sent: () => { checking = true; notice(`${prefix}Checking ${file.name}…`, [], 0); },
+  });
+}
+
 /** Store a spreadsheet as a file icon; never implicitly create an app. */
 export async function dropAnywhere(file: File): Promise<void> {
   const data = isDataFile(file);
@@ -696,7 +750,6 @@ export async function dropAnywhere(file: File): Promise<void> {
     notice(`${file.name} is over 20 MB. Nothing was stored.`);
     return;
   }
-  notice(`Uploading ${file.name}…`, [], 0);
   let uploads: Box;
   try {
     uploads = await uploadsBox();
@@ -706,10 +759,7 @@ export async function dropAnywhere(file: File): Promise<void> {
   }
   let uploaded;
   try {
-    uploaded = await uploadFile(uploads.box_id, file, (fraction) => {
-      const text = document.querySelector('#bx-notice .bx-notice-text');
-      if (text) text.textContent = `Uploading ${file.name}… ${Math.round(fraction * 100)}%`;
-    });
+    uploaded = await noticedUpload(uploads.box_id, file);
   } catch (error) {
     notice(`${file.name}: ${refusalText(error)}`);
     return;
@@ -735,17 +785,22 @@ async function uploadAsSheets(files: File[], suffix = ''): Promise<string> {
   }
   const stored: { file: BoxFile; preview?: Preview }[] = [];
   const failures: string[] = [];
-  for (const file of files) {
+  for (const [index, file] of files.entries()) {
     if (file.size > MAX_FILE_BYTES) {
       failures.push(`${file.name} is over 20 MB and was not uploaded.`);
       continue;
     }
     try {
-      const uploaded = await uploadFile(uploads.box_id, file, () => undefined);
+      const uploaded = await noticedUpload(uploads.box_id, file, files.length > 1 ? `${index + 1} of ${files.length}: ` : '');
       const found = uploaded.preview;
       stored.push({ file: uploaded.file, preview: found && !('refused' in found) ? found : undefined });
     } catch (error) {
       failures.push(`${file.name}: ${refusalText(error)}`);
+      if (error instanceof BoxError && error.code === 'cancelled') {
+        const waiting = files.length - index - 1;
+        if (waiting) failures.push(`${waiting} waiting ${waiting === 1 ? 'file was' : 'files were'} not uploaded.`);
+        break;
+      }
     }
   }
   void refreshBoxes();

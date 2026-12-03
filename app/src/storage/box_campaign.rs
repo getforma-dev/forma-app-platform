@@ -235,6 +235,28 @@ async fn try_upload(
     })
 }
 
+/// APP-019: an upload the member cancels mid-transfer. The headers declare
+/// the whole multipart body, half of it is sent, then the connection is
+/// closed, as a browser does when the canvas aborts the request.
+async fn cancelled_upload(stand: &Stand, cookie: &str, box_id: &str, name: &str, bytes: &[u8]) {
+    use tokio::io::AsyncWriteExt;
+    let boundary = "----formacampaignboundary7MA4YWxk";
+    let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").into_bytes();
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let address = stand.origin.trim_start_matches("http://");
+    let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
+    let head = format!(
+        "POST /v1/boxes/{box_id}/files HTTP/1.1\r\nHost: {address}\r\nCookie: {}={cookie}\r\nSec-Fetch-Site: same-origin\r\nContent-Type: multipart/form-data; boundary={boundary}\r\nContent-Length: {}\r\n\r\n",
+        cookies::SESSION,
+        body.len()
+    );
+    socket.write_all(head.as_bytes()).await.unwrap();
+    socket.write_all(&body[..body.len() / 2]).await.unwrap();
+    socket.flush().await.unwrap();
+    drop(socket);
+}
+
 fn generated_reply() -> String {
     let field = |f: &str| json!({"input_id": "q3_metrics", "field_id": f});
     json!({
@@ -624,6 +646,16 @@ async fn campaign() {
         &format!("SELECT count(*) FROM genui.box_files WHERE organization_id='{ORG}'"),
     )
     .await;
+    // APP-019: a member cancels mid-transfer (half the declared body, then
+    // the connection closes): the server stores nothing.
+    cancelled_upload(
+        &stand,
+        &maya_cookie,
+        &box_id,
+        "cancelled.txt",
+        &vec![b'c'; 64 * 1024],
+    )
+    .await;
     let wrong = upload(&stand, &maya_cookie, &box_id, "numbers.csv", &png).await;
     assert_eq!(
         (wrong.status, wrong.json()["code"].clone()),
@@ -677,7 +709,7 @@ async fn campaign() {
     assert_eq!(
         objects_full - objects_before,
         20,
-        "the refused CSV and the 25 MB file stored nothing"
+        "the refused CSV, the 25 MB file and the cancelled transfer stored nothing"
     );
     assert_eq!(
         scalar(
@@ -687,7 +719,7 @@ async fn campaign() {
         .await,
         rows_before + 20
     );
-    check(&mut checks, "refusals: a CSV carrying PNG bytes (422 unsupported_file), a 25 MB file (413 file_too_large) and a 21st file (409 box_full) are refused with neutral codes; no object and no row is written for any of them");
+    check(&mut checks, "refusals: a CSV carrying PNG bytes (422 unsupported_file), a 25 MB file (413 file_too_large) and a 21st file (409 box_full) are refused with neutral codes, and a transfer cancelled halfway (APP-019) is dropped; no object and no row is written for any of them");
 
     // --- The viewer route and the uniform 404 ---
     let pdf_path = format!(
