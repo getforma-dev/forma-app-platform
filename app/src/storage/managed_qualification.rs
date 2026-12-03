@@ -180,7 +180,7 @@ const RESULT_LIMIT: usize = 8192;
 /// tests embed). Only the embedded catalog/migration resources are pinned
 /// separately below. This is a binding of compiled inputs, not a whole-image
 /// or Git-revision attestation.
-const SOURCES: [(&str, &[u8]); 248] = [
+const SOURCES: [(&str, &[u8]); 249] = [
     ("Cargo.lock", include_bytes!("../../../Cargo.lock")),
     ("Cargo.toml", include_bytes!("../../../Cargo.toml")),
     ("app/Cargo.toml", include_bytes!("../../Cargo.toml")),
@@ -556,6 +556,10 @@ const SOURCES: [(&str, &[u8]); 248] = [
     (
         "app/src/query/routes.rs",
         include_bytes!("../query/routes.rs"),
+    ),
+    (
+        "app/src/query/scope.rs",
+        include_bytes!("../query/scope.rs"),
     ),
     (
         "app/src/query/tests.rs",

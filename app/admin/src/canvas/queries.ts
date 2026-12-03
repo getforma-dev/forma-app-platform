@@ -7,6 +7,7 @@
 // `Retry-After` and retries, showing busy meanwhile.
 import { released, renderNoValue, renderReleased } from './render';
 import type { Fetch } from './live';
+import { acceptOrganization, linkFor, mismatch, type Link } from './linked';
 
 export type Parameters = { window?: { start: string; end: string }; destination?: string };
 
@@ -82,14 +83,19 @@ const sleep = (seconds: number) => new Promise((resolve) => setTimeout(resolve, 
 /**
  * Runs one view card; a newer run of the same card supersedes this one (its
  * answer is dropped). `request`: the read; a live hint's run passes one that
- * tries a 503 or a network error once more (APP-195).
+ * tries a 503 or a network error once more (APP-195). `link` (APP-025): the
+ * work's filter epoch and context this run was dispatched for; the run
+ * carries the epoch, its answer is dropped once the work's filter changes,
+ * and a receipt for any other epoch, work, view, organization, destination
+ * or window shows no number.
  */
-export async function runView(card: HTMLElement, parameters: Parameters, request: Fetch = (input, init) => fetch(input, init)): Promise<void> {
+export async function runView(card: HTMLElement, parameters: Parameters, request: Fetch = (input, init) => fetch(input, init), link?: Link): Promise<void> {
   const url = card.dataset.query;
   if (!url || !url.startsWith('/v1/work/')) return;
   const epoch = String(Number(card.dataset.epoch ?? '0') + 1);
   card.dataset.epoch = epoch;
-  const current = () => card.dataset.epoch === epoch;
+  const current = () => card.dataset.epoch === epoch && (link?.current() ?? true);
+  const sent = link ? { ...parameters, filter_epoch: link.epoch } : parameters;
   renderNoValue(card, 'loading', 'loading', 'Loading…');
   for (let attempt = 0; ; attempt += 1) {
     let response: Response | null;
@@ -101,7 +107,7 @@ export async function runView(card: HTMLElement, parameters: Parameters, request
           credentials: 'same-origin',
           cache: 'no-store',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ parameters }),
+          body: JSON.stringify({ parameters: sent }),
         })
         : Promise.resolve(null)));
     } catch {
@@ -124,8 +130,14 @@ export async function runView(card: HTMLElement, parameters: Parameters, request
     if (!current()) return;
     if (response.ok) {
       const result = released(body);
-      if (result) renderReleased(card, result);
-      else renderNoValue(card, 'failed', 'failed', `This result came without its proof. ${NO_NUMBER}`);
+      const why = result && link ? mismatch(link, result.receipt) : null;
+      if (!result) renderNoValue(card, 'failed', 'failed', `This result came without its proof. ${NO_NUMBER}`);
+      else if (why === 'organization') renderNoValue(card, 'denied', 'denied', `This app now answers for another organization. Reload the page to see it. ${NO_NUMBER}`);
+      else if (why) renderNoValue(card, 'failed', 'failed', `This answer was for another filter or app, so it isn’t shown. ${NO_NUMBER}`);
+      else {
+        if (link) acceptOrganization(link.work, result.receipt.organization_id);
+        renderReleased(card, result);
+      }
       return;
     }
     const code = typeof body === 'object' && body !== null && typeof (body as { code?: unknown }).code === 'string'
@@ -143,4 +155,13 @@ export async function runView(card: HTMLElement, parameters: Parameters, request
     renderNoValue(card, state, badge, message);
     return;
   }
+}
+
+/**
+ * APP-025: runs every view card of one work (`app`, `work`) at the work's
+ * filter epoch for `parameters`: a changed window or destination starts the
+ * next epoch, and every answer of an earlier one is dropped on arrival.
+ */
+export function runLinked(app: string, work: string, cards: HTMLElement[], parameters: Parameters, request?: Fetch): Promise<void>[] {
+  return cards.map((card) => runView(card, parameters, request, linkFor(app, work, card.dataset.view ?? '', parameters)));
 }

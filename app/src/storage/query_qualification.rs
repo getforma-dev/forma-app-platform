@@ -1703,6 +1703,87 @@ async fn route_campaign(
         "route_authorized_member_gets_exact_result_and_receipt_digest: a member signed in through the APP-009 routes gets total 1,140,000 for [10:00, 10:10), 900,000 for destination 198.51.100.7 at filter epoch 1 and the five timeline buckets from POST /v1/work/{app}/{work}/queries/{view} (application/json, no-store); each receipt is contract-valid (contracts/validate.py validate), its digest and result digest recompute, it pins her principal, the new work, every source dependency of the work and the uploaded revision's real digest, and the total receipt passes validate_bundle against its work; without the window the same view is 2,040,000 with a receipt that records no window",
     );
 
+    // --- APP-025: one destination refreshes the linked views at one epoch ---
+    // The work's analytics views at a selected destination (filter epoch 3),
+    // then with the destination cleared (epoch 4): every answer's receipt
+    // pins that epoch and this exact context, its `scope` names the window,
+    // the destination, the units and the denominator, and clearing restores
+    // the exact full-scope total. A router over the same engine without the
+    // dispatch counter, so the APP-012 counts below are unchanged.
+    let linked_routes = compose(Arc::new(Work::new(
+        auth.clone(),
+        Some(engine.clone() as Arc<dyn Executor>),
+        pages.clone(),
+    )));
+    let mut linked = Vec::new();
+    for (epoch, destination, total) in [(3, Some("198.51.100.7"), "900000"), (4, None, "1140000")] {
+        let mut parameters = window();
+        if let Some(destination) = destination {
+            parameters["destination"] = json!(destination);
+        }
+        parameters["filter_epoch"] = json!(epoch);
+        for view in ["total", "timeline"] {
+            let reply = maya
+                .post(&linked_routes, &query(view), &query_body(&parameters))
+                .await;
+            assert_eq!(reply.status, StatusCode::OK, "{view}: {}", reply.body);
+            let body: Value = serde_json::from_str(&reply.body).unwrap();
+            let (rows, receipt) = receipted(&reply.body);
+            assert_eq!(receipt["filter_epoch"], epoch, "{view}");
+            assert_eq!(receipt["organization_id"], ORG);
+            assert_eq!(receipt["work_id"], ROUTE_WORK);
+            assert_eq!(receipt["view_id"], view);
+            let named = |id: &str| {
+                receipt["parameters"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|p| p["field_id"] == id)
+                    .map(|p| p["value"]["value"].clone())
+            };
+            assert_eq!(named("destination"), destination.map(|d| json!(d)));
+            let scope = &body["scope"];
+            assert_eq!(scope["filter_epoch"], epoch);
+            assert_eq!(scope["destination"], json!(destination));
+            assert_eq!(scope["window"]["seconds"], 600);
+            assert_eq!(scope["window"]["declared_by_view"], false);
+            assert_eq!(
+                scope["scope_text"],
+                format!(
+                    "Scope: 2026-10-22, 10:00–10:10 UTC (10 minutes) · {}",
+                    destination.map_or("all destinations".to_owned(), |d| format!(
+                        "destination {d}"
+                    ))
+                )
+            );
+            assert_eq!(
+                scope["denominator_text"],
+                "Denominator: none; totals cover every matching row in this scope"
+            );
+            if view == "total" {
+                assert_eq!(rows, json!([[total]]), "epoch {epoch}");
+                assert_eq!(scope["units"], json!({"total_bytes": "byte"}));
+                assert_eq!(scope["units_text"], "Units: total bytes in bytes");
+            } else {
+                assert_eq!(scope["units"]["bytes"], "byte");
+                let columns: Vec<String> = serde_json::from_value(body["columns"].clone()).unwrap();
+                let at = columns.iter().position(|c| c == "destination").unwrap();
+                let rows = rows.as_array().unwrap();
+                assert!(!rows.is_empty());
+                if let Some(destination) = destination {
+                    assert!(rows.iter().all(|r| r[at] == destination), "{rows:?}");
+                } else {
+                    assert!(rows.iter().any(|r| r[at] != "198.51.100.7"), "{rows:?}");
+                }
+            }
+            linked.push(json!({"filter_epoch": epoch, "view": view, "rows": rows, "scope": scope, "receipt_digest": receipt["digest"]}));
+        }
+    }
+    check(
+        checks,
+        "linked_views_answer_at_one_filter_epoch (APP-025): destination 198.51.100.7 at filter epoch 3 gives total 900,000 and a timeline of that destination only, each receipt pinning epoch 3, the organization, the work, its view and the destination parameter, and each answer's scope naming [10:00, 10:10) (10 minutes), the destination, the units (total bytes in bytes) and the denominator; clearing the destination at epoch 4 restores the exact 1,140,000 and all destinations",
+    );
+
     // --- Review M2: an impossible window never runs, on either route ---
     let calls = counting.calls();
     for (start, end) in [
@@ -2873,6 +2954,7 @@ async fn route_campaign(
 
     let report = json!({
         "receipts": {"total": total_receipt, "destination": destination_receipt, "timeline": timeline_receipt, "whole_revision": whole_receipt},
+        "linked_refresh": linked,
         "dispatch_calls": counting.calls(),
         "denied_requests_without_dispatch": denials,
         "reload_restores": {"mechanism": "POST 303 + __Host-genui_run (SameSite=Strict, HttpOnly, Secure, Max-Age 600, tag over work path, session cookie and canonical parameters) + GET", "reloads": reloads},

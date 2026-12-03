@@ -140,6 +140,7 @@ app/src/bin/**
 !app/src/query/receipt.rs
 !app/src/query/route_tests.rs
 !app/src/query/routes.rs
+!app/src/query/scope.rs
 !app/src/query/tests.rs
 !app/src/query/worker.rs
 !app/src/storage/mod.rs
