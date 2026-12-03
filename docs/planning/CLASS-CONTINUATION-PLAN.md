@@ -52,7 +52,7 @@ Tables that name a member, with the migration that defines them:
 | Shares they made, shares made to them, live shares they sponsor | `work_shares` (`0008:54`), `live_work_shares` (`0017:48`) | Revoke/delete; a guest's `share_events` stay (identifiers) as at the purge |
 | Records they created or updated in **other people's** apps | `internal_record_revisions.creator_id/updater_id` FK → `principals` (`0002:168-178`) | **Policy choice** (§6 Q3): keep with the author tombstoned (the principal row stays, the name is gone) or delete the revisions |
 | Audit events naming them | `audit_events.actor_principal_id`, no FK (`0003:107-117`) | Keep: hash-chained, identifiers and kinds only, the notice's "minimal security log" |
-| The fAuth account (email, password, sessions, codes) | fAuth tenant | `POST /manage/users/{id}/revoke-sessions` then `DELETE /manage/users/{id}` (hard delete; runbook §10 step 6); optionally `tenant_user_invites.email` and `login_attempts.email` by SQL on the fAuth database (swept after 90 days) |
+| The fAuth account (email, password, sessions, codes) | fAuth tenant | `POST /manage/users/{id}/revoke-sessions` then `DELETE /manage/users/{id}` (hard delete; runbook §10 step 6); then, required since the second recheck of PR #163 (2026-12-02; it was optional here), `tenant_user_invites.email` and `login_attempts.email` for that one address by SQL on the fAuth database (runbook §10a step 3: the invitation row never expires and login attempts are swept only after 90 days, past the 30-day promise) |
 
 The FK from record revisions to principals is why the principal row stays: deleting it would delete other owners' records. That is also what the notice should say.
 

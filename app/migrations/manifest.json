@@ -130,7 +130,7 @@
     {
       "version": 26,
       "file": "0026_member_lifecycle.sql",
-      "sha256": "14f0a295253bb6667dc1f609082fa2cbd3bb6189431be29dc29f6c3914ef9ae5"
+      "sha256": "9d96f5f20e9fbb87971e9545d29e514120ac51319624d4d2576aa763fec4ffc2"
     }
   ],
   "catalog": [
@@ -240,7 +240,7 @@
     },
     {
       "file": "catalog-v26.json",
-      "sha256": "867413a94f38d0506b9e5c71dcb8f9e30a374766313d37f5d911eb20c9d7b1e7"
+      "sha256": "314c7f7b3dae86a43b6403e95a8cf9e7cda55f7f2b46d6072c2a008bf6660f25"
     }
   ]
 }

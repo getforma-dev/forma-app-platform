@@ -206,14 +206,24 @@ ERASE_STATEMENT_TIMEOUT = "120s"
 # The most objects one erasure may name for the caller's S3 sweep (box-file keys plus source
 # revisions): the same bound ops/promotion/admission.py applies. Above it the task refuses
 # erase_too_many_objects before its commit, so nothing is deleted and nothing is left unswept
-# (recheck MAJOR-2); raising it is a reviewed change to both files.
+# (recheck MAJOR-2); raising it is a reviewed change to both files. The bound is also what keeps
+# the task's result on ONE log line: the result names every key (about 120 bytes each), so at 100
+# objects the line is roughly 14.6 KB, and the container log path may split a line at 16 KiB (not
+# verified for Fargate 1.4.0). A split result line is unreadable on the first run and on every
+# resume, which re-reads the same log. Before raising the bound, confirm the result line still
+# arrives whole, or move the key list out of the log line (recheck 2 NIT).
 ERASE_OBJECTS_MAX = 100
 UNTIL = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 # Columns that may still name an erased member afterwards (every one a foreign key to principals or
 # memberships, read from pg_catalog by erase_proofs): the identity and legal rows, and the authorship
-# of entries, publications, works, copies, labels, folder work and shares in resources someone else
-# owns, which stay with their owner and are attributed to the nameless principal (Victor, Q3). Any
-# other key column still naming the member refuses erase_incomplete and rolls the erasure back.
+# of entries, publications, copies, labels, folder work and shares in resources someone else owns,
+# which stay with their owner and are attributed to the nameless principal (Victor, Q3). Any other
+# key column still naming the member refuses erase_incomplete and rolls the erasure back.
+# saved_work.created_by is listed for one case only, and erase_proofs counts it on its own: a work
+# the member created that someone else has a stake in (ERASE_STAKE). Every other work of theirs is
+# gone, whatever app held it (recheck 2 MAJOR). work_shares.sharer_id likewise: only a share the
+# member made of such a kept work stays (so its grants keep their share record); erase_proofs
+# counts every other one.
 ERASE_KEEPS = frozenset({("principals", "principal_id"), ("memberships", "principal_id"), ("member_consents", "principal_id"),
                          ("entitlements", "principal_id"), ("agent_tokens", "principal_id"),
                          ("internal_record_revisions", "creator_id"), ("internal_record_revisions", "updater_id"),
@@ -221,7 +231,7 @@ ERASE_KEEPS = frozenset({("principals", "principal_id"), ("memberships", "princi
                          ("work_data_copies", "actor_principal_id"), ("app_labels", "updated_by"),
                          ("box_file_sources", "registered_by"), ("box_derivations", "created_by"), ("box_explanations", "created_by"),
                          ("box_briefs", "created_by"), ("box_shares", "granted_by"), ("box_file_grants", "granted_by"),
-                         ("work_shares", "revoked_by"), ("command_claims", "principal_id")})
+                         ("work_shares", "revoked_by"), ("work_shares", "sharer_id"), ("command_claims", "principal_id")})
 # command_outcomes.principal_id is not listed: its key is the composite one to command_claims, not to
 # memberships, so principal_columns() never names it; the claim row is the kept key it follows.
 # code_redemptions.principal_id is not listed for the same reason (recheck NIT): its key's parent is
@@ -230,6 +240,16 @@ ERASE_KEEPS = frozenset({("principals", "principal_id"), ("memberships", "princi
 # former resources: the audit chain (identifiers and hashes). The agent access log has no such column
 # (its ids are array columns); its labels are scrubbed and proven by erase_proofs.
 ERASE_RESOURCE_KEEPS = frozenset({"audit_events"})
+# Someone else's stake in a saved work `w` the member (%(p)s) created, restated here independently of
+# migration 0026's own predicate: a record revision another principal created or updated, a
+# work_permissions row of another principal, or an unrevoked work_shares grant to a named other
+# principal. Only such a work may still carry the member in created_by after the erasure.
+ERASE_STAKE = """(EXISTS (SELECT 1 FROM genui.internal_record_revisions r WHERE r.organization_id=w.organization_id AND r.app_id=w.app_id
+       AND r.work_id=w.work_id AND (r.creator_id<>%(p)s OR r.updater_id<>%(p)s))
+   OR EXISTS (SELECT 1 FROM genui.work_permissions g WHERE g.organization_id=w.organization_id AND g.app_id=w.app_id
+       AND g.work_id=w.work_id AND g.principal_id<>%(p)s)
+   OR EXISTS (SELECT 1 FROM genui.work_shares g WHERE g.organization_id=w.organization_id AND g.app_id=w.app_id
+       AND g.work_id=w.work_id AND g.revoked_at IS NULL AND g.grantee_id IS NOT NULL AND g.grantee_id<>%(p)s))"""
 # ADR-007 amendment (APP-010 review M2, m7): what grant-permission/revoke-permission
 # may write, and the resource each permission names. A closed subset of what the
 # 0002 permission tables allow: never share_work or export (no Phase 1 path uses
@@ -1556,8 +1576,13 @@ def erase_proofs(c, org, principal, report):
     sources or removed works (pg_catalog, minus the audit chain), no key column names the member
     outside ERASE_KEEPS, no active entitlement, no name, no role, a tombstoned subject, no pending
     reservation still carrying the subject the definer reported, no note on a single-use code the
-    member redeemed, no agent log row of theirs that is not scrubbed. Any remainder refuses
-    erase_incomplete and rolls everything back."""
+    member redeemed, no agent log row of theirs that is not scrubbed. Recheck 2: no saved work
+    the member created is left unless someone else has a stake in it (ERASE_STAKE), and the number
+    left is the number the definer reported kept, and no share the member made is left on any
+    other work; no agent log row of anyone still carries a title
+    while it names one of the member's former apps, folders or removed works; no provider_invitations row
+    (the digest of the member's address) is left for a single-use code the member redeemed. Any
+    remainder refuses erase_incomplete and rolls everything back."""
     remaining = {}
     for column, key in (("app_id", "app_ids"), ("box_id", "box_ids"), ("source_id", "source_ids"), ("work_id", "work_ids")):
         ids = report.get(key) or []
@@ -1590,8 +1615,30 @@ def erase_proofs(c, org, principal, report):
              AND (l.scrubbed_at IS NULL OR l.resource_label IS NOT NULL OR l.agent_label<>'erased'))
           FROM genui.memberships m JOIN genui.principals p ON p.organization_id=m.organization_id AND p.principal_id=m.principal_id
           WHERE m.organization_id=%s AND m.principal_id=%s""", (subject, org, principal)).fetchone()
+    # Recheck 2 MAJOR: the member's own works are gone from every app; the only ones left are those
+    # someone else has a stake in, and the definer counted exactly those.
+    own_left, own_unstaked = c.execute("SELECT count(*),count(*) FILTER (WHERE NOT " + ERASE_STAKE + """)
+          FROM genui.saved_work w WHERE w.organization_id=%(o)s AND w.created_by=%(p)s""", {"o": org, "p": principal}).fetchone()
+    kept_works = report.get("works_kept_with_stake")
+    stray_shares = c.execute("""SELECT count(*) FROM genui.work_shares s WHERE s.organization_id=%s AND s.sharer_id=%s AND NOT EXISTS (
+          SELECT 1 FROM genui.saved_work w WHERE w.organization_id=s.organization_id AND w.app_id=s.app_id AND w.work_id=s.work_id
+          AND w.created_by=s.sharer_id)""", (org, principal)).fetchone()[0]
+    require(isinstance(kept_works, int) and not isinstance(kept_works, bool), "erase_report_refused")
+    # Recheck 2 MINOR: a title on anyone's log row over the member's former apps or removed works,
+    # and the address digest on the invitation rows of a single-use code the member redeemed.
+    gone = report.get("gone_work_ids")
+    require(isinstance(gone, list) and all(isinstance(i, str) and UUID.fullmatch(i) for i in gone)
+            and set(report.get("work_ids") or []) <= set(gone), "erase_report_refused")
+    titled = c.execute("""SELECT count(*) FROM genui.agent_access_log l WHERE l.organization_id=%s AND l.resource_label IS NOT NULL
+          AND (l.touched_apps && %s::uuid[] OR l.touched_works && %s::uuid[] OR l.touched_folders && %s::uuid[])""",
+                       (org, report.get("app_ids") or [], gone, report.get("box_ids") or [])).fetchone()[0]
+    invitations = c.execute("""SELECT count(*) FROM genui.provider_invitations i JOIN genui.access_codes a
+          ON a.organization_id=i.organization_id AND a.code_id=i.code_id WHERE i.organization_id=%s AND a.max_redemptions=1
+          AND EXISTS (SELECT 1 FROM genui.code_redemptions d WHERE d.organization_id=a.organization_id AND d.code_id=a.code_id AND d.principal_id=%s)""",
+                            (org, principal)).fetchone()[0]
     require(member is not None and member[0] == "revoked" and member[1] is None and member[2] == "member" and member[3] == "erased:" + principal
-            and all(count == 0 for count in member[4:]) and not remaining, "erase_incomplete")
+            and all(count == 0 for count in member[4:]) and not remaining
+            and own_unstaked == 0 and own_left == kept_works and stray_shares == 0 and titled == 0 and invitations == 0, "erase_incomplete")
 
 
 def erase_member(c, args):
@@ -1600,8 +1647,10 @@ def erase_member(c, args):
     The genui_owner definer `genui_private.erase_member` does the table walk in this transaction
     (children before parents; see migration 0026's header for what goes and what stays and why);
     then erase_proofs reads pg_catalog and refuses erase_incomplete if any content row still names
-    the member, their former apps, folders, sources or removed works, if a single-use code they
-    redeemed still carries its note, or if a row of theirs in the agent access log is not scrubbed;
+    the member, their former apps, folders, sources or removed works, if a saved work they created
+    is left that nobody else has a stake in, if a single-use code they redeemed still carries its
+    note or its invitation rows (the digest of their address), if a row of theirs in the agent
+    access log is not scrubbed, or if anyone's row over what went still carries a title;
     the five audit chains must not have moved (erase_audit_changed); a result naming more than
     ERASE_OBJECTS_MAX objects refuses erase_too_many_objects, before the commit, so nothing is
     deleted; then one `member.erased` event on the operator chain (actor the member, outcome the
@@ -1646,6 +1695,7 @@ def erase_member(c, args):
             "rows_deleted": sum(int(v) for v in deleted.values()), "deleted": deleted,
             "apps": len(report.get("app_ids") or []), "boxes": len(report.get("box_ids") or []), "sources": len(report.get("source_ids") or []),
             "sources_kept": report.get("sources_kept"), "works_removed": len(report.get("work_ids") or []),
+            "works_kept_with_stake": report.get("works_kept_with_stake"),
             "boxes_detached": report.get("boxes_detached"), "live_shares": len(report.get("share_ids") or []),
             "object_keys": keys, "source_revisions": revisions,
             "agent_tokens_revoked": report.get("agent_tokens_revoked"), "agent_tokens_kept": report.get("agent_tokens_kept"),
@@ -1654,9 +1704,13 @@ def erase_member(c, args):
             "kept": ["principals (provider_subject erased:<id>)", "memberships (revoked, no name, role member)", "member_consents", "code_redemptions",
                      "access_codes (a single-use code's note cleared; a multi-use code's note names a group and stays)",
                      "code_reservations (subject erased)", "entitlements (revoked)", "audit_events",
-                     "agent_access_log (scrubbed: ids, tool, outcome, codes, times and hashes; no label, no title)", "agent_tokens (revoked, label erased)",
-                     "entries, publications, works, copies, labels, folder work and shares in resources someone else owns (authored by the nameless principal)",
-                     "sources a surviving saved work created by someone else binds (sources_kept)",
+                     "agent_access_log (scrubbed: ids, tool, outcome, codes, times and hashes; no label, no title; "
+                     "another member's row over what went keeps that member's own token label and loses the title)",
+                     "agent_tokens (revoked, label erased)",
+                     "entries, publications, copies, labels, folder work and shares in resources someone else owns (authored by the nameless principal)",
+                     "saved works the member created that someone else has a stake in: another member's entry or a grant to another member "
+                     "(works_kept_with_stake; every other work of theirs is deleted, whatever app held it)",
+                     "sources a surviving saved work binds (sources_kept)",
                      "someone else's folder for one of the member's apps, detached (boxes_detached)"],
             "audit_events_kept": events}
 

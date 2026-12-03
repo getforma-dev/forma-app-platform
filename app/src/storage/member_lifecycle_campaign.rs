@@ -34,6 +34,16 @@
 //! that owner's app still lists and opens through storage's read paths; a
 //! member admitted through storage with a named single-use code has neither
 //! name left in the overview `/admin` reads.
+//!
+//! After the second recheck (2026-12-02) it also proves: the saved works the
+//! member created inside a library app someone else owns, made through the
+//! storage calls the product's own paths make (`composer_context`,
+//! `composer_bindings` and `create_work`, as `POST /v1/notes` and the
+//! composer's retrieved path do), go with their bindings, collections,
+//! entries and revisions; a third such work the other member holds a grant
+//! on stays, created by the nameless principal; and the other member's
+//! agent log row over the erased member's notes loses the title it carried,
+//! keeps that member's own token label, and the chain still verifies.
 use super::{
     admission::{code_digest, Admission, PendingAdmission, Reservation, VerifiedNonmember},
     admission_qualification::{operator, operator_as, refused_for},
@@ -71,6 +81,12 @@ const OTHER_TOKEN: &str = "00000000-0000-4000-8000-000000000d43";
 const SOURCE: &str = "00000000-0000-4000-8000-000000000d32";
 const REVISION: &str = "00000000-0000-4000-8000-000000000d33";
 const MY_WORK_IN_SEEDED_APP: &str = "00000000-0000-4000-8000-000000000d16";
+/// The seeded library Notes app and its source (as the actions campaign
+/// reaches them): owned by the seed principal, never by the member.
+const NOTES_APP: &str = "00000000-0000-4000-8000-000000001981";
+const NOTES_SOURCE: &str = "00000000-0000-4000-8000-000000003024";
+/// `actions::routes::NOTES_CONTEXT`, the context `POST /v1/notes` saves with.
+const NOTES_CONTEXT: &str = "Quick notes (/note)";
 
 #[test]
 #[ignore = "requires local Docker, OpenSSL and the locked migration/contract Python environments"]
@@ -153,6 +169,12 @@ async fn campaign() {
         "genui",
     );
     operator(&fixture, &["backfill", "--organization", ORG]);
+    // Recheck 2: the library (the Notes app among its apps), seeded by the operator and owned by the seed principal.
+    // Before anything else: the seed refuses whole once a row it pins has moved (part 1 moves entitlement dates).
+    let seeded = operator(&fixture, &["seed-library", "--organization", ORG]);
+    assert!(seeded["apps"]
+        .as_array()
+        .is_some_and(|apps| apps.iter().any(|a| a["app_id"] == NOTES_APP)));
     let stores = Stores::new(fixture.settings()).unwrap();
     stores.readiness().await.unwrap();
     let mut checks = Vec::new();
@@ -371,6 +393,82 @@ COMMIT;"#, cd = "cd".repeat(32), ab = "ab".repeat(32), ef = "ef".repeat(32), da 
     assert_eq!(footprint("sources", "source_id", SOURCE).await, 1);
     let listed_before = stores.data.openable_works(&sponsor).await.unwrap();
     assert!(listed_before.iter().any(|w| w.app == APP && w.work == WORK));
+    // Recheck 2 MAJOR: the works the product's main paths save for a member inside a library app the seed
+    // principal owns. Storage's own calls, in the order `POST /v1/notes` and the composer's retrieved path make
+    // them: the member's composer context, the library app's bindings, create_work. Three works: quick notes
+    // with an entry of the member's own, a work the composer placed, and one the other member is then granted.
+    fixture.sql(&format!("BEGIN; SET LOCAL ROLE genui_owner; SELECT set_config('genui.organization_id','{ORG}',true); INSERT INTO genui.app_permissions VALUES ('{ORG}','{ERASED}','{NOTES_APP}','discover'),('{ORG}','{ERASED}','{NOTES_APP}','run') ON CONFLICT DO NOTHING; INSERT INTO genui.source_permissions VALUES ('{ORG}','{ERASED}','{NOTES_SOURCE}','source_read') ON CONFLICT DO NOTHING; COMMIT;"), "genui");
+    assert_ne!(
+        text(&fixture, &format!("SELECT owner_principal_id::text FROM genui.apps WHERE organization_id='{ORG}' AND app_id='{NOTES_APP}'")).await,
+        ERASED,
+        "the library app is someone else's"
+    );
+    let erased_member = request(&stores, ORG, ERASED, 1);
+    let library_context = stores
+        .workspace
+        .composer_context(&erased_member)
+        .await
+        .unwrap();
+    let library = library_context
+        .library
+        .iter()
+        .find(|a| a.app == NOTES_APP)
+        .expect("the member may run the library Notes app");
+    let library_bindings = composer_bindings(
+        &library.inputs,
+        &library.record_schemas,
+        &library_context.sources,
+    )
+    .unwrap();
+    let mut library_works = Vec::new();
+    for context in [
+        NOTES_CONTEXT,
+        "Erin trip plan (composer, retrieved)",
+        "Erin shared list",
+    ] {
+        library_works.push(
+            stores
+                .workspace
+                .create_work(
+                    &erased_member,
+                    NOTES_APP,
+                    &library.publication,
+                    context,
+                    &library_bindings,
+                )
+                .await
+                .unwrap()
+                .work,
+        );
+    }
+    let (notes_work, composed_work, stake_work) = (
+        library_works[0].as_str(),
+        library_works[1].as_str(),
+        library_works[2].as_str(),
+    );
+    // What the member entered in their notes (an entry and its revision), and the other member's stake in the
+    // third work: a grant, as the operator's grant-permission or a share writes it.
+    fixture.sql(&format!(r#"BEGIN; SET LOCAL ROLE genui_owner; SELECT set_config('genui.organization_id','{ORG}',true);
+INSERT INTO genui.internal_records SELECT '{ORG}','{NOTES_APP}','{notes_work}',c.collection_id,'00000000-0000-4000-8000-000000000d17',1 FROM genui.record_collections c WHERE c.organization_id='{ORG}' AND c.work_id='{notes_work}' ORDER BY c.collection_id LIMIT 1;
+INSERT INTO genui.internal_record_revisions(organization_id,app_id,work_id,collection_id,record_id,version,creator_id,updater_id,commit_sequence,committed_at,canonical_values)
+ SELECT '{ORG}','{NOTES_APP}','{notes_work}',r.collection_id,r.record_id,1,'{ERASED}','{ERASED}',903,now(),'\x7b7d' FROM genui.internal_records r WHERE r.organization_id='{ORG}' AND r.work_id='{notes_work}';
+INSERT INTO genui.work_permissions VALUES ('{ORG}','{OTHER_OWNER}','{NOTES_APP}','{stake_work}','record_read');
+COMMIT;"#), "genui");
+    for work in [notes_work, composed_work, stake_work] {
+        assert_eq!(
+            text(&fixture, &format!("SELECT created_by::text||':'||(SELECT count(*) FROM genui.work_bindings b WHERE b.organization_id=w.organization_id AND b.work_id=w.work_id)::text FROM genui.saved_work w WHERE w.organization_id='{ORG}' AND w.app_id='{NOTES_APP}' AND w.work_id='{work}'")).await,
+            format!("{ERASED}:{}", library_bindings.len()),
+            "storage saved the work in the library app with created_by the member, every input bound"
+        );
+    }
+    assert_eq!(
+        scalar(&fixture, &format!("SELECT count(*) FROM genui.internal_record_revisions WHERE organization_id='{ORG}' AND work_id='{notes_work}' AND creator_id='{ERASED}'")).await,
+        1
+    );
+    let library_rows = || async {
+        text(&fixture, &format!("SELECT (SELECT count(*) FROM genui.apps WHERE organization_id='{ORG}' AND app_id='{NOTES_APP}')::text||':'||(SELECT count(*) FROM genui.publications WHERE organization_id='{ORG}' AND app_id='{NOTES_APP}')::text||':'||(SELECT count(*) FROM genui.saved_work WHERE organization_id='{ORG}' AND app_id='{NOTES_APP}' AND created_by IS DISTINCT FROM '{ERASED}')::text||':'||(SELECT count(*) FROM genui.sources WHERE organization_id='{ORG}' AND source_id='{NOTES_SOURCE}')::text")).await
+    };
+    let library_before = library_rows().await;
     let outline_before = stores.data.work_outline(&sponsor, APP, WORK).await.unwrap();
     // Recheck MAJOR-3: a real agent access chain, written through storage: two calls by the member who will be
     // erased (the label they typed, the title of what the call touched), one by the other member between them.
@@ -419,6 +517,19 @@ COMMIT;"#, cd = "cd".repeat(32), ab = "ab".repeat(32), ef = "ef".repeat(32), da 
                 ..AccessEntry::default()
             },
         ),
+        // Recheck 2 MINOR: the other member's agent opened the erased member's notes; its row carries their title.
+        (
+            OTHER_OWNER,
+            OTHER_TOKEN,
+            "their agent",
+            AccessEntry {
+                tool: "forma_open_app".into(),
+                works: vec![notes_work.into()],
+                resource_label: Some("Erin quick notes".into()),
+                duration_ms: 6,
+                ..AccessEntry::default()
+            },
+        ),
     ] {
         stores
             .workspace
@@ -433,7 +544,7 @@ COMMIT;"#, cd = "cd".repeat(32), ab = "ab".repeat(32), ef = "ef".repeat(32), da 
             .agent_access_chain_verifies(&other_owner)
             .await
             .unwrap(),
-        (true, 3)
+        (true, 4)
     );
     let log_hashes = || async {
         text(&fixture, &format!("SELECT string_agg(chain_sequence::text||':'||previous_hash||':'||hash,',' ORDER BY chain_sequence) FROM genui.agent_access_log WHERE organization_id='{ORG}'")).await
@@ -442,7 +553,7 @@ COMMIT;"#, cd = "cd".repeat(32), ab = "ab".repeat(32), ef = "ef".repeat(32), da 
         text(&fixture, &format!("SELECT string_agg(chain_sequence::text||':'||agent_label||':'||coalesce(resource_label,'<none>')||':'||(scrubbed_at IS NOT NULL)::text,',' ORDER BY chain_sequence) FROM genui.agent_access_log WHERE organization_id='{ORG}'")).await
     };
     let hashes_before = log_hashes().await;
-    assert_eq!(log_labels().await, "1:my laptop:Erin private budget 2026:false,2:their agent:Team plan:false,3:my laptop:Erin drafts:false");
+    assert_eq!(log_labels().await, "1:my laptop:Erin private budget 2026:false,2:their agent:Team plan:false,3:my laptop:Erin drafts:false,4:their agent:Erin quick notes:false");
     let theirs_before = footprint("internal_record_revisions", "app_id", THEIR_APP).await;
     let events_before = scalar(
         &fixture,
@@ -498,10 +609,11 @@ COMMIT;"#, cd = "cd".repeat(32), ab = "ab".repeat(32), ef = "ef".repeat(32), da 
     assert_eq!(out["boxes"], 1);
     assert_eq!(
         (&out["sources"], &out["sources_kept"], &out["works_removed"]),
-        (&json!(1), &json!(0), &json!(1))
+        (&json!(1), &json!(0), &json!(3))
     );
+    assert_eq!(out["works_kept_with_stake"], 1);
     assert_eq!(out["source_revisions"], json!([[SOURCE, REVISION]]));
-    assert_eq!(out["agent_log_scrubbed"], 2);
+    assert_eq!(out["agent_log_scrubbed"], 3);
     assert_eq!(out["provider_subject"], format!("usr_{ERASED}"));
     assert_eq!(
         out["object_keys"],
@@ -534,9 +646,11 @@ COMMIT;"#, cd = "cd".repeat(32), ab = "ab".repeat(32), ef = "ef".repeat(32), da 
     assert_eq!(footprint("agent_access_log", "token_id", TOKEN).await, 2);
     // Recheck MAJOR-3: the erased member's two log rows carry no label and no title; the other member's row is as
     // written; no hash moved; the chain verifies by its links, without recomputing the scrubbed rows.
+    // Recheck 2 MINOR: the other member's row over the erased member's notes loses the title and keeps that
+    // member's own token label.
     assert_eq!(
         log_labels().await,
-        "1:erased:<none>:true,2:their agent:Team plan:false,3:erased:<none>:true"
+        "1:erased:<none>:true,2:their agent:Team plan:false,3:erased:<none>:true,4:their agent:<none>:true"
     );
     assert_eq!(log_hashes().await, hashes_before);
     assert_eq!(scalar(&fixture, &format!("SELECT count(*) FROM genui.agent_access_log WHERE organization_id='{ORG}' AND (agent_label LIKE '%laptop%' OR resource_label LIKE 'Erin%')")).await, 0);
@@ -546,7 +660,7 @@ COMMIT;"#, cd = "cd".repeat(32), ab = "ab".repeat(32), ef = "ef".repeat(32), da 
             .agent_access_chain_verifies(&other_owner)
             .await
             .unwrap(),
-        (true, 3)
+        (true, 4)
     );
     // Tamper evidence that remains: an edit to a row that was not scrubbed fails at that row; an edit to a
     // scrubbed row's hash fails at the next row's link. Each is put back and the chain verifies again.
@@ -583,14 +697,19 @@ COMMIT;"#, cd = "cd".repeat(32), ab = "ab".repeat(32), ef = "ef".repeat(32), da 
             .agent_access_chain_verifies(&other_owner)
             .await
             .unwrap(),
-        (true, 3)
+        (true, 4)
     );
+    // A scrubbed row cannot be given a title again, whoever's row it is (the table's own CHECK).
+    for sequence in [1, 4] {
+        fixture.sql(&format!("BEGIN; SET LOCAL ROLE genui_owner; SELECT set_config('genui.organization_id','{ORG}',true); DO $$ BEGIN UPDATE genui.agent_access_log SET resource_label='Erin again' WHERE organization_id='{ORG}' AND chain_sequence={sequence}; RAISE EXCEPTION 'a scrubbed row took a title'; EXCEPTION WHEN check_violation THEN NULL; END $$; COMMIT;"), "genui");
+    }
+    assert_eq!(log_hashes().await, hashes_before);
     assert_eq!(log_hashes().await, hashes_before);
     // The application role reads the marker and can never set it; a marked row cannot keep a label.
     assert_eq!(text(&fixture, "SELECT has_column_privilege('genui_workspace','genui.agent_access_log','scrubbed_at','SELECT')::text||':'||has_column_privilege('genui_workspace','genui.agent_access_log','scrubbed_at','INSERT')::text||':'||has_column_privilege('genui_workspace','genui.agent_access_log','scrubbed_at','UPDATE')::text").await, "true:false:false");
     check(
         &mut checks,
-        "the agent access log after the erasure (recheck MAJOR-3): the erased member's rows keep their ids, tool, outcome, times, previous_hash and hash and lose the label the member typed and the title of what the call touched (agent_label erased, resource_label none, scrubbed_at set); the other member's row is untouched; the chain verifies by sequence and link without recomputing the scrubbed rows; an edit to an unscrubbed row fails at that row and an edit to a scrubbed row's hash fails at the next link; genui_workspace reads scrubbed_at and cannot write it",
+        "the agent access log after the erasure (recheck MAJOR-3): the erased member's rows keep their ids, tool, outcome, times, previous_hash and hash and lose the label the member typed and the title of what the call touched (agent_label erased, resource_label none, scrubbed_at set); the other member's row over their own app is untouched, and their row over the erased member's notes (recheck 2) loses the title it carried and keeps that member's own token label; a scrubbed row cannot be given a title again; the chain verifies by sequence and link without recomputing the scrubbed rows; an edit to an unscrubbed row fails at that row and an edit to a scrubbed row's hash fails at the next link; genui_workspace reads scrubbed_at and cannot write it",
     );
     // Recheck MINOR-5: the erased member's own saved work over their own upload is gone from the seeded owner's
     // app with its binding and its source, never left unbound; that owner's app still lists and opens exactly as before.
@@ -614,6 +733,39 @@ COMMIT;"#, cd = "cd".repeat(32), ab = "ab".repeat(32), ef = "ef".repeat(32), da 
     assert_eq!(
         stores.data.work_outline(&sponsor, APP, WORK).await.unwrap(),
         outline_before
+    );
+    // Recheck 2 MAJOR: the notes and the composer-placed work the member saved in the library app are gone with
+    // everything under them; the work the other member holds a grant on stays, created by the nameless
+    // principal, bound, with the grant; the library app, its publication, its other works and its source are as before.
+    for work in [notes_work, composed_work] {
+        for table in [
+            "saved_work",
+            "work_bindings",
+            "record_collections",
+            "internal_records",
+            "internal_record_revisions",
+            "work_permissions",
+        ] {
+            assert_eq!(
+                scalar(&fixture, &format!("SELECT count(*) FROM genui.{table} WHERE organization_id='{ORG}' AND work_id='{work}'")).await,
+                0,
+                "{table} still holds the erased member's own work {work}"
+            );
+        }
+    }
+    assert_eq!(
+        text(&fixture, &format!("SELECT string_agg(work_id::text,',') FROM genui.saved_work WHERE organization_id='{ORG}' AND created_by='{ERASED}'")).await,
+        stake_work,
+        "the only work the erased member created that is left is the one someone else has a stake in"
+    );
+    assert_eq!(
+        text(&fixture, &format!("SELECT (SELECT count(*) FROM genui.work_bindings WHERE organization_id='{ORG}' AND work_id='{stake_work}')::text||':'||(SELECT string_agg(principal_id::text||'/'||permission,',') FROM genui.work_permissions WHERE organization_id='{ORG}' AND work_id='{stake_work}')||':'||(SELECT coalesce(m.display_name,'<none>') FROM genui.memberships m WHERE m.organization_id='{ORG}' AND m.principal_id='{ERASED}')")).await,
+        format!("{}:{OTHER_OWNER}/record_read:<none>", library_bindings.len())
+    );
+    assert_eq!(library_rows().await, library_before);
+    check(
+        &mut checks,
+        "the erased member's own saved works inside a library app the seed principal owns (recheck 2 MAJOR), saved through storage's composer_context, composer_bindings and create_work as POST /v1/notes and the composer's retrieved path save them: the quick notes with the entry the member made and the composer-placed work are gone with their bindings, collections, records, revisions and grants (works_removed 3 with the work over their own upload); the work the other member holds a grant on stays (works_kept_with_stake 1), created by the nameless principal, every input bound, the grant in place; the library app, its publication, its other works and its source are as before",
     );
     check(
         &mut checks,

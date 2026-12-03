@@ -51,10 +51,6 @@ pub const ACTIVITY_LIMIT: i64 = 100;
 const AGENTS_LIMIT: i64 = 50;
 const ACCESS_DOMAIN: &[u8] = b"forma:agent-access:v1\x00";
 const GENESIS: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
-/// The `agent_label` of a log row the member erasure scrubbed (migration
-/// 0026's `agent_access_log_scrubbed` CHECK): only read by the test verifier.
-#[cfg(test)]
-const SCRUBBED_LABEL: &str = "erased";
 const UTC: &str = "'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'";
 
 /// A token's scope. `all` with every action is today's behavior.
@@ -457,13 +453,18 @@ impl Workspace {
     /// chain verifies (sequence, link and hash of every row).
     ///
     /// A row the member erasure scrubbed (migration 0026: `scrubbed_at` set,
-    /// `agent_label` `erased`, no `resource_label`; ADR-008 amendment
-    /// 2026-12-02) keeps the `previous_hash` and `hash` it was written with
-    /// but no longer the labels its hash covered, so it is checked for its
-    /// sequence, its link to the row before it and its scrubbed shape, and
-    /// its stored hash is carried forward as the next row's link. It is never
-    /// recomputed. Every other row recomputes exactly as it always did; the
-    /// application role can read `scrubbed_at` and cannot write it.
+    /// no `resource_label`; ADR-008 amendment 2026-12-02) keeps the
+    /// `previous_hash` and `hash` it was written with but no longer the
+    /// title its hash covered, so it is checked for its sequence, its link
+    /// to the row before it and its scrubbed shape, and its stored hash is
+    /// carried forward as the next row's link. It is never recomputed. The
+    /// scrubbed shape is the table's own CHECK: no title. The erased
+    /// member's own rows also carry the label `erased`; another member's
+    /// row over what the erasure deleted keeps that member's token label
+    /// (recheck 2 of PR #163), so the label is not part of the shape here:
+    /// the erasure's own proof and the campaign pin it row by row. Every
+    /// other row recomputes exactly as it always did; the application role
+    /// can read `scrubbed_at` and cannot write it.
     #[cfg(test)]
     pub(crate) async fn agent_access_chain_verifies(
         &self,
@@ -506,7 +507,7 @@ impl Workspace {
                 let consistent_outcome = (outcome == "refused") == entry.refused.is_some();
                 let scrubbed: bool = row.try_get(19).map_err(|_| Error::Unavailable)?;
                 let content_holds = if scrubbed {
-                    text(row, 4)? == SCRUBBED_LABEL && entry.resource_label.is_none()
+                    entry.resource_label.is_none()
                 } else {
                     access_hash(&previous, &body)? == hash
                 };
