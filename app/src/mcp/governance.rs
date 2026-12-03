@@ -64,7 +64,8 @@ pub fn tool_title(tool: &str) -> &'static str {
         DRAFT_DECISION => "Draft a decision",
         COMMIT => "Commit a draft",
         LIST_PENDING => "List pending decisions",
-        SHARE => "Share a work",
+        // Retired by APP-045; older access-log rows still name it.
+        "forma_share" => "Share a work",
         LIST_FOLDERS => "List folders",
         FOLDER_FORMATION => "Build from a folder",
         FOLDER_BRIEF => "Brief on a folder",

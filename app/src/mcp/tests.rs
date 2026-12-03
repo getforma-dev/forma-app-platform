@@ -710,3 +710,192 @@ fn a_held_draft_shows_each_standing_and_the_commit_words_each_outcome() {
         );
     }
 }
+
+/// APP-045 (D13, R12, SR4): every tool sits in exactly one of the five
+/// boundaries, `tools/list` says which, and nothing publishes, sets policy
+/// or grants. A write is a composition or a proposed command; a query or an
+/// explanation is never a record write.
+#[test]
+fn every_tool_sits_in_one_of_the_five_boundaries() {
+    use tools::{boundary_of, Boundary};
+    let definitions = tools::definitions();
+    for definition in &definitions {
+        let name = definition["name"].as_str().unwrap();
+        let boundary = boundary_of(name).unwrap_or_else(|| panic!("{name} has no boundary"));
+        assert!(Boundary::ALL.contains(&boundary));
+        assert_eq!(
+            definition["_meta"]["forma/boundary"],
+            boundary.name(),
+            "{name}"
+        );
+        for forbidden in ["publish", "policy", "grant", "permission", "share", "role"] {
+            assert!(!name.contains(forbidden), "{name}");
+        }
+        if definition["annotations"]["readOnlyHint"] == false {
+            assert!(
+                matches!(
+                    boundary,
+                    Boundary::Compose | Boundary::ProposeCommand | Boundary::Explain
+                ),
+                "{name}"
+            );
+        }
+        if boundary == Boundary::Query {
+            assert_eq!(definition["annotations"]["readOnlyHint"], true, "{name}");
+        }
+    }
+    // The only record write is the proposed command's commit.
+    let proposing: Vec<&str> = tools::NAMES
+        .iter()
+        .copied()
+        .filter(|n| boundary_of(n) == Some(Boundary::ProposeCommand))
+        .collect();
+    assert_eq!(
+        proposing,
+        [tools::DRAFT_RECORD, tools::DRAFT_DECISION, tools::COMMIT]
+    );
+    // Names outside the set, the retired share tool among them, have none.
+    for name in [
+        "forma_share",
+        "forma_publish_app",
+        "forma_set_policy",
+        "forma_grant_permission",
+        "",
+    ] {
+        assert_eq!(boundary_of(name), None, "{name}");
+        assert!(!tools::NAMES.contains(&name));
+    }
+    // The query tool's description promises the receipt id and a count.
+    let run_view = definitions
+        .iter()
+        .find(|d| d["name"] == tools::RUN_VIEW)
+        .unwrap();
+    let described = run_view["description"].as_str().unwrap();
+    assert!(described.contains("receipt id") && described.contains("never reach the agent"));
+    for name in [tools::DRAFT_RECORD, tools::DRAFT_DECISION, tools::COMMIT] {
+        let definition = definitions.iter().find(|d| d["name"] == name).unwrap();
+        assert!(
+            definition["description"]
+                .as_str()
+                .unwrap()
+                .contains("submit"),
+            "{name}"
+        );
+    }
+}
+
+/// APP-045: a held draft becomes committable only when its member submits
+/// it (from the member's session, whichever token drafted it); another
+/// member cannot submit or decline it; a declined draft is gone; a spent
+/// one cannot be declined; the waiting list is the member's unsubmitted
+/// drafts, newest first.
+#[test]
+fn only_the_member_submits_or_declines_a_held_draft() {
+    let drafts = Drafts::default();
+    let diego = caller(DIEGO, TOKEN_A);
+    let now = Instant::now();
+    let first = drafts.hold_at(&diego, draft(), now).unwrap();
+    let second = drafts
+        .hold_at(
+            &caller(DIEGO, TOKEN_B),
+            draft(),
+            now + Duration::from_secs(1),
+        )
+        .unwrap();
+    assert!(!drafts.get_at(&diego, &first, now).unwrap().submitted);
+    let waiting: Vec<String> = drafts
+        .waiting_at(ORG, DIEGO, now + Duration::from_secs(2))
+        .into_iter()
+        .map(|(id, _, _)| id)
+        .collect();
+    assert_eq!(waiting, [second.clone(), first.clone()], "newest first");
+    assert!(drafts.waiting_at(ORG, SARAH, now).is_empty());
+    // Sarah, another organization, a wrong shape: no submission.
+    assert!(!drafts.submit_at(ORG, SARAH, &first, now));
+    assert!(!drafts.submit_at("00000000-0000-4000-8000-000000000002", DIEGO, &first, now));
+    assert!(!drafts.submit_at(ORG, DIEGO, &first.to_uppercase(), now));
+    assert!(!drafts.get_at(&diego, &first, now).unwrap().submitted);
+    // Diego submits (twice is the same answer); it leaves his waiting list.
+    assert!(drafts.submit_at(ORG, DIEGO, &first, now));
+    assert!(drafts.submit_at(ORG, DIEGO, &first, now));
+    assert!(drafts.get_at(&diego, &first, now).unwrap().submitted);
+    assert_eq!(drafts.waiting_at(ORG, DIEGO, now).len(), 1);
+    // Submitting does not move the draft to another token.
+    assert!(drafts
+        .get_at(&caller(DIEGO, TOKEN_B), &first, now)
+        .is_none());
+    // Sarah cannot decline it; Diego declines the other: gone for good.
+    assert!(!drafts.decline(ORG, SARAH, &second));
+    assert!(drafts.decline(ORG, DIEGO, &second));
+    assert!(drafts
+        .get_at(&caller(DIEGO, TOKEN_B), &second, now)
+        .is_none());
+    assert!(!drafts.submit_at(ORG, DIEGO, &second, now));
+    assert!(!drafts.decline(ORG, DIEGO, &second));
+    // A committed (spent) draft cannot be declined: its record exists.
+    assert!(drafts.spend(&diego, &first));
+    assert!(!drafts.decline(ORG, DIEGO, &first));
+    // An expired draft cannot be submitted.
+    let late = drafts.hold_at(&diego, draft(), now).unwrap();
+    assert!(!drafts.submit_at(ORG, DIEGO, &late, now + DRAFT_TTL + Duration::from_secs(1)));
+}
+
+/// APP-045: the waiting-draft routes refuse before any storage: a
+/// cross-site write is 403; a write or read without a session, a malformed
+/// id and a query are the uniform 404.
+#[tokio::test]
+async fn draft_routes_refuse_before_storage() {
+    let auth = Arc::new(Auth::new(None, None, Arc::new(crate::auth::tests::TestPages)).unwrap());
+    let work = Arc::new(Work::new(auth, None, Arc::new(RecordingPages::default())));
+    let state = Arc::new(Mcp::new(work, Composer::new(None, "router", "generator")));
+    let app = drafts::router(state);
+    let id = "0123456789abcdef0123456789abcdef";
+    let call = |method: &'static str, uri: String, site: &'static str| {
+        let app = app.clone();
+        async move {
+            let request = HttpRequest::builder()
+                .method(method)
+                .uri(uri)
+                .header("sec-fetch-site", site)
+                .body(Body::empty())
+                .unwrap();
+            let response = app.oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
+            (status, String::from_utf8(bytes.to_vec()).unwrap())
+        }
+    };
+    for verb in ["submit", "decline"] {
+        let (status, _) = call(
+            "POST",
+            format!("/v1/agent-drafts/{id}/{verb}"),
+            "cross-site",
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{verb}");
+        let (status, body) = call(
+            "POST",
+            format!("/v1/agent-drafts/{id}/{verb}"),
+            "same-origin",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{verb}");
+        assert_eq!(body, r#"{"code":"not_found","status":404}"#);
+        let (status, _) = call(
+            "POST",
+            format!("/v1/agent-drafts/not-a-draft/{verb}"),
+            "same-origin",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{verb}");
+        let (status, _) = call(
+            "POST",
+            format!("/v1/agent-drafts/{id}/{verb}?x=1"),
+            "same-origin",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{verb}");
+    }
+    let (status, _) = call("GET", drafts::PATH.to_owned(), "same-origin").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

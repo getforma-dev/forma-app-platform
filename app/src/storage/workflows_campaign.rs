@@ -360,6 +360,7 @@ async fn campaign() {
     };
     let composer =
         Composer::new(None, "router", "generator").with_demo_organizations([ORG.to_owned()]);
+    let mcp_state = Arc::new(mcp::Mcp::new(work.clone(), composer));
     let app = http::uniform_with_many(
         Router::new()
             .route(
@@ -377,6 +378,8 @@ async fn campaign() {
             .merge(crate::composer::commands::router(auth.clone()))
             .merge(crate::query::routes::router(work.clone()))
             .merge(mcp::tokens::router(auth.clone()))
+            // APP-045: the approver submits the agent's held draft.
+            .merge(mcp::drafts::router(mcp_state.clone()))
             .merge(canvas::router(Arc::new(canvas::Canvas {
                 work: work.clone(),
                 pages: canvas_pages,
@@ -389,10 +392,7 @@ async fn campaign() {
                 actions::PATH,
                 actions::routes::router(Arc::new(Act::new(auth.clone(), parser))),
             ),
-            (
-                mcp::PATH,
-                mcp::router(Arc::new(mcp::Mcp::new(work.clone(), composer))),
-            ),
+            (mcp::PATH, mcp::router(mcp_state.clone())),
         ],
     );
     let act = |cookie: &str, body: Value| {
@@ -903,6 +903,17 @@ async fn campaign() {
         .as_str()
         .unwrap()
         .to_owned();
+    // APP-045: Sarah submits her agent's draft from her own session first.
+    let submitted = send(
+        &app,
+        "POST",
+        &format!("/v1/agent-drafts/{draft_id}/submit"),
+        Some(&sarah),
+        "",
+        &SAME_ORIGIN,
+    )
+    .await;
+    assert_eq!(submitted.status, StatusCode::OK, "{}", submitted.body);
     let committed = rpc("forma_commit", json!({"draft_id": draft_id})).await;
     timings.insert("mcp_decide_ms".into(), json!(ms(started)));
     assert_eq!(committed["isError"], false, "{committed}");

@@ -102,7 +102,8 @@ pub fn routes(product: Product) -> (Router, Vec<(&'static str, Router)>) {
     // APP-099 (ADR-011 pitch): Forma as an MCP server (`POST /v1/mcp`, long
     // deadline: `forma_compose_app` waits on the model), bearer agent tokens
     // only, over the same query engine, composer and storage operations.
-    let mcp_routes = mcp::router(Arc::new(mcp::Mcp::new(work.clone(), composer.clone())));
+    let mcp_state = Arc::new(mcp::Mcp::new(work.clone(), composer.clone()));
+    let mcp_routes = mcp::router(mcp_state.clone());
     let shared_routes = sharing::live::router(work.clone());
     let canvas_routes = canvas::router(Arc::new(canvas::Canvas {
         work,
@@ -152,6 +153,8 @@ pub fn routes(product: Product) -> (Router, Vec<(&'static str, Router)>) {
         .merge(assistant_routes)
         // APP-099: the canvas's "Connect an agent" token routes.
         .merge(mcp::tokens::router(auth.clone()))
+        // APP-045: the member submits or declines an agent's held draft.
+        .merge(mcp::drafts::router(mcp_state))
         .merge(mcp::governance::router(auth.clone()))
         .merge(slack_routes)
         // APP-101: the slash-command list and "save as /name".
