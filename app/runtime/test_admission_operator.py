@@ -11,6 +11,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import importlib.util
 import shutil
@@ -41,6 +42,20 @@ TENANT = "ten_operator_test"
 
 
 class PureTests(unittest.TestCase):
+    def test_the_service_and_the_operator_hold_the_same_keys_and_ranges(self):
+        """Release I (design D6): the service's AllowanceKey (app/src/http/allowances.rs) and the operator's
+        ALLOWANCE_KEYS are one closed list, in the same order, with the same ranges."""
+        source = (Path(__file__).resolve().parents[1] / "src/http/allowances.rs").read_text()
+        names = dict(re.findall(r'Self::(\w+) => "([a-z0-9_]+)"', source))
+        ranges = {}
+        body = source[source.index("pub const fn range(self)"):source.index("pub fn parse(")]
+        for arm, low, high in re.findall(r"((?:\|?\s*Self::\w+\s*)+)=> (\d[\d_]*)\.\.=(\d[\d_]*)", body):
+            for variant in re.findall(r"Self::(\w+)", arm):
+                ranges[names[variant]] = (int(low.replace("_", "")), int(high.replace("_", "")))
+        order = [names[v] for v in re.findall(r"Self::(\w+),", source[source.index("pub const ALL"):source.index("pub const fn as_str")])]
+        self.assertEqual(order, list(op.ALLOWANCE_KEYS))
+        self.assertEqual(ranges, {key: (low, high) for key, (low, high, _, _) in op.ALLOWANCE_KEYS.items()})
+
     def test_code_encoding_digest_and_normalization_vector(self):
         self.assertEqual(op.encode_code(VECTOR_RAW), VECTOR_CODE)
         self.assertEqual(op.code_digest(VECTOR_RAW), VECTOR_DIGEST)

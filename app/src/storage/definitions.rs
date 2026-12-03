@@ -1412,6 +1412,114 @@ mod tests {
 
     const ORGANIZATION: &str = "00000000-0000-4000-8000-000000000001";
 
+    /// Release I (design section 5.5): the batch path links each event as
+    /// `append_as` would, one at a time, for the same ids and time: the same
+    /// sequence, previous hash and hash per event (byte-identical rows), and
+    /// each event's previous hash is the hash before it. The chain is
+    /// verified end to end by the model-usage campaign.
+    #[test]
+    fn a_batch_links_every_event_exactly_as_one_append_at_a_time() {
+        let actor = "00000000-0000-4000-8000-0000000000ca";
+        let genesis = "sha256:f66e7313fac697dfb11a0b84d722ef7d6ab4e08fa9eca9a2e1fb783a343d3c47";
+        let occurred = "2026-12-03T10:00:00Z";
+        let ids: Vec<String> = (1..=3)
+            .map(|n| format!("00000000-0000-4000-8000-0000000001{n:02}"))
+            .collect();
+        let outcomes: Vec<String> = (1..=3)
+            .map(|n| format!("sha256:{}", format!("{n:02x}").repeat(32)))
+            .collect();
+        let events: Vec<Event<'_>> = outcomes
+            .iter()
+            .map(|outcome| Event {
+                kind: "share.revoked",
+                id: None,
+                app: Some("00000000-0000-4000-8000-0000000000c9"),
+                work: Some("00000000-0000-4000-8000-0000000000c8"),
+                record: None,
+                outcome: Some(outcome),
+            })
+            .collect();
+        let linked = link_events(
+            Chain::Workspace,
+            ORGANIZATION,
+            actor,
+            7,
+            genesis,
+            occurred,
+            &ids,
+            &events,
+        )
+        .unwrap();
+        let (mut sequence, mut previous) = (7_i64, genesis.to_owned());
+        for ((event, id), link) in events.iter().zip(&ids).zip(&linked) {
+            sequence += 1;
+            let body = event_body(
+                Chain::Workspace,
+                ORGANIZATION,
+                id,
+                sequence,
+                event.kind,
+                actor,
+                event.app,
+                event.work,
+                event.record,
+                event.outcome,
+                occurred,
+                &previous,
+            );
+            let hash = event_hash(&previous, &body).unwrap();
+            assert_eq!(
+                link,
+                &Linked {
+                    id: id.clone(),
+                    sequence,
+                    previous: previous.clone(),
+                    hash: hash.clone()
+                }
+            );
+            previous = hash;
+        }
+        assert_eq!(linked.len(), 3);
+        // A batch of one is the single append; ids and events must pair up.
+        assert_eq!(
+            link_events(
+                Chain::Workspace,
+                ORGANIZATION,
+                actor,
+                7,
+                genesis,
+                occurred,
+                &ids[..1],
+                &events[..1]
+            )
+            .unwrap()[0],
+            linked[0]
+        );
+        assert!(link_events(
+            Chain::Workspace,
+            ORGANIZATION,
+            actor,
+            7,
+            genesis,
+            occurred,
+            &ids[..2],
+            &events
+        )
+        .is_err());
+        // The sequence never passes the safe-integer bound.
+        assert!(link_events(
+            Chain::Workspace,
+            ORGANIZATION,
+            actor,
+            9_007_199_254_740_990,
+            genesis,
+            occurred,
+            &ids[..2],
+            &events[..2]
+        )
+        .is_err());
+    }
+
     #[test]
     fn audit_event_hash_matches_the_operator_and_schema_campaign_definition() {
         // Vector computed by app/runtime/admission_operator.py (genesis and

@@ -5,7 +5,7 @@
 //! The keys are a closed list in code (design D6: the table checks only a
 //! key's format). `AllowanceKey` holds the list and each key's range; the
 //! operator holds the same list (`ALLOWANCE_KEYS` in
-//! `app/runtime/admission_operator.py`) and a test here compares the two.
+//! `app/runtime/admission_operator.py`) and a test there compares the two.
 //!
 //! `Allowances` is a map of each organization's own rows, read synchronously
 //! and never from the database on a request path. It is loaded once before
@@ -190,43 +190,13 @@ pub fn loaded() -> bool {
 mod tests {
     use super::*;
 
-    /// The operator's closed list (`ALLOWANCE_KEYS`), read from its source:
-    /// key name, least and greatest value.
-    fn operator_keys() -> Vec<(String, i64, i64)> {
-        let source = include_str!("../../runtime/admission_operator.py");
-        let start = source
-            .find("ALLOWANCE_KEYS = {")
-            .expect("the operator's list");
-        let block = &source[start..start + source[start..].find("\n}\n").unwrap()];
-        block
-            .lines()
-            .skip(1)
-            .map(|line| {
-                let (key, rest) = line.trim().split_once(": (").expect("one key per line");
-                let mut numbers = rest.split(',').map(str::trim);
-                (
-                    key.trim_matches('"').to_owned(),
-                    numbers.next().unwrap().parse().unwrap(),
-                    numbers.next().unwrap().parse().unwrap(),
-                )
-            })
-            .collect()
-    }
-
+    /// The operator holds the same list (`ALLOWANCE_KEYS`); the comparison
+    /// of the two is `app/runtime/test_admission_operator.py`
+    /// (`test_the_service_and_the_operator_hold_the_same_keys_and_ranges`),
+    /// which reads this file, so the service's compiled sources stay Rust.
     #[test]
-    fn the_service_and_the_operator_hold_the_same_keys_and_ranges() {
-        let service: Vec<(String, i64, i64)> = AllowanceKey::ALL
-            .into_iter()
-            .map(|key| {
-                (
-                    key.as_str().to_owned(),
-                    *key.range().start(),
-                    *key.range().end(),
-                )
-            })
-            .collect();
-        assert_eq!(service, operator_keys());
-        assert_eq!(service.len(), 9);
+    fn every_key_is_named_once_and_well_formed() {
+        assert_eq!(AllowanceKey::ALL.len(), 9);
         for key in AllowanceKey::ALL {
             assert_eq!(AllowanceKey::parse(key.as_str()), Some(key));
             // The table's own format check (migration 0027).
