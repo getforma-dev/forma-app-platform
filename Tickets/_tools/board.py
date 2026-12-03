@@ -13,6 +13,8 @@ STATES = {'0-backlog': 'Backlog', '1-selected': 'Selected', '2-in-progress': 'In
 FIELDS = ['Epic', 'Status', 'Priority', 'Type', 'Sprint', 'Phase', 'Order', 'Size', 'Repos',
           'Decision', 'Requirements', 'Depends on', 'External dependencies', 'Assignee', 'Branch / PR',
           'Team', 'Blocked by', 'Unblock evidence']
+# A '- [~]' clause must say why it is not a tick: one of these words, then a date, on its line.
+SUPERSEDED_NOTE = re.compile(r'\b(Superseded|Carried|Dropped)\b[^\n]*?\b\d{4}-\d{2}-\d{2}\b')
 
 def read_board():
     tickets = []
@@ -34,8 +36,12 @@ def read_board():
             for section in ['Why', 'What changes', 'Acceptance tests', 'Verification', 'Migration and rollback', 'Log']:
                 if f'## {section}\n' not in text:
                     raise ValueError(f'{path.name}: missing {section}')
-            # '- [~] ' is a superseded or carried clause: it counts toward the three-check
-            # rule but is never evidence that the clause passed.
+            # '- [~] ' is a superseded, carried or dropped clause: it counts toward the
+            # three-check rule but is never evidence that the clause passed, so it must carry
+            # a dated note that says which it is.
+            for line in re.findall(r'^[ \t]*- \[~\] .*$', text, re.M):
+                if not SUPERSEDED_NOTE.search(line):
+                    raise ValueError(f'{path.name}: a "- [~]" clause needs a dated Superseded, Carried or Dropped note: {line.strip()[:60]}')
             if text.count('- [ ] ') + text.count('- [x] ') + text.count('- [~] ') < 3:
                 raise ValueError(f'{path.name}: at least three acceptance checks required')
             tickets.append({'id': title[1], 'title': title[2], 'path': str(path.relative_to(BOARD)),

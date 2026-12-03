@@ -1,5 +1,7 @@
 # Real-user trial runbook (Victor's class, November 29–30)
 
+**Status, 2026-12-02.** The class did not run on November 29–30 (a holiday). Victor has moved it and the new date is not known ([APP-189](../../Tickets/0-backlog/APP-189.md)). The dates in this runbook are the first plan's; the procedures stand.
+
 The operator steps for the trial decided on 2026-11-14 (the plan's calendar; the charter is the ADR-008 amendment; the ceilings and the expiry are the [ADR-019 amendment](../architecture/ADR-019-MAIN-TRUNK-AND-RESERVATION-CAP.md#amendment-2026-11-14-the-real-user-trial-its-expiry-and-its-ceilings)). Every step below is Victor's: an authorized non-workflow AWS identity, the repository's locked venv (`app/runtime/.venv/bin/python`, called `$PY` here), and private output under a 0700 directory. Agents prepare and check; they call no AWS API, send no email and approve nothing. Expected outputs are the exact JSON shapes the commands print; anything else stops the step. Section 11 is the checklist of what remains after release B; it names the steps the operator agent may run under Victor's permission, and only those.
 
 ```sh
@@ -152,7 +154,7 @@ After release A the live backstop is **2026-11-24 14:00 UTC**: release A's packe
 
 Victor, 2026-11-15: "Renew to Jan 15" ([plan](../planning/CLASS-CONTINUATION-PLAN.md) §2.5, [APP-228](../../Tickets/0-backlog/APP-228.md), [ADR-019 amendment 2](../architecture/ADR-019-MAIN-TRUNK-AND-RESERVATION-CAP.md)). The pins are `RENEWED_EXPIRY = 2027-01-16T08:00:00Z` (`ops/promotion/expiry_renewal.py`) and `MONTHS = {2026-12, 2027-01}` (`ops/promotion/month_renewal.py`: a closed pin set with a reviewed ceiling per month, the month read from the assessment), and the always-on backstop may now be 45 days away (`infra/scripts/preflight.py`). The steps are the four above in the order the code enforces, run once from a `main` checkout that carries the pins (the commands read the checkout: on an older one `month_renewal` refuses "only the pinned month 2026-12" and `expiry_renewal` would plan the spent December value). The caps are already 21000 / 24800, so there is no cap step.
 
-**Timing.** Steps 1–4 all within **24 hours of the December reconcile** (step 1; preflight's ledger rule, and `reconcile apply` refuses between step 3 and the merge). Release H must **execute** (not merely merge) at least 24 hours before the live stop, **2026-12-11T20:00:00Z** after release F (**02:00:00Z** if release G executes first; `prepare` refuses a stop within 24 hours): Dec 2–9 as planned, Dec 10 at the very latest. The earliest feasible day is **Dec 2**: step 1's `reconcile observe` needs a completed December day (on Dec 1 it refuses "billing month differs or has no completed day"), and the 45-day bound alone would allow Dec 1 14:00Z (Jan 15 14:00Z is exactly 45 days later; before that step 3 refuses "45 days"). Approve the run **outside 05:00–05:45 UTC** (the RDS backup window; release H carries a migration and takes a snapshot). If the live stop passes first, the schedule scales both services to zero and only the next successful release restarts them.
+**Timing.** Steps 1–4 all within **24 hours of the December reconcile** (step 1; preflight's ledger rule, and `reconcile apply` refuses between step 3 and the merge). Release H must **execute** (not merely merge) at least 24 hours before the live stop, **2026-12-11T02:00:00Z** since release G executed on 2026-11-16 (release F had set 20:00:00Z; [record](../../evidence/APP-227/release-2026-11-16.md); `prepare` refuses a stop within 24 hours): Dec 2–9 as planned, Dec 10 at the very latest. The earliest feasible day is **Dec 2**: step 1's `reconcile observe` needs a completed December day (on Dec 1 it refuses "billing month differs or has no completed day"), and the 45-day bound alone would allow Dec 1 14:00Z (Jan 15 14:00Z is exactly 45 days later; before that step 3 refuses "45 days"). Approve the run **outside 05:00–05:45 UTC** (the RDS backup window; release H carries a migration and takes a snapshot). If the live stop passes first, the schedule scales both services to zero and only the next successful release restarts them.
 
 **Before Dec 2 (release G and any other November release).** The refreshes within 24 hours of the merge are the ones releases B to F used: `reconcile observe/apply` for **November** and `month_renewal` with a **`2026-12`** assessment (`$TRIAL/december-g.json`: `"month": "2026-12"`, the post-apply `ledger_sha256`, a rationale and the same four amounts; expected `month_projection` 5589 / 10360 / 17449 / 21249, `release_stop_utc` 2027-01-15T14:00:00Z, beside `trial_ceiling_cents` 17500 / 21300 and the caps), in either order. A refresh no longer needs the other month fresh (ADR-019 amendment 2, "Refreshes and freshness"): when both are more than a day stale, reconcile November, then re-assess December, and the release's `prepare` finds both fresh. Do not run `expiry_renewal` before Dec 1 14:00Z: its projection refuses "45 days". From Dec 2 the steps below apply.
 
@@ -185,7 +187,7 @@ Victor, 2026-11-15: "Renew to Jan 15" ([plan](../planning/CLASS-CONTINUATION-PLA
      --expected-state-sha256 "<same hash>" --output "$TRIAL/expiry-result-h.json" --apply
    ```
 
-   Expected plan: `"before_expiry": "2026-12-11T20:00:00Z"` (the live stop; `02:00:00Z` after release G), `"after_expiry": "2027-01-16T08:00:00Z"`, `"live_stop_unchanged"` equal to `before_expiry`, **`"next_release_expiry": "2027-01-15T14:00:00Z"`**, `"shortening_hours": 18`, `"genui_cap_cents": 21000`, `"project_cap_cents": 24800`, and `cost_by_month` for `2026-12` and `2027-01` each under those caps (December about 17450 / 21250 by the model plus the extra spend the reconcile recorded; January 11992 / 15792). The plan is release H's reservation projected: **if it refuses with `budget exceeded for 2026-12`**, stop, as in step 1; if with `45 days`, it is before Dec 1 14:00Z. The apply prints `"status": "applied"`.
+   Expected plan: `"before_expiry": "2026-12-11T02:00:00Z"` (the live stop since release G; it read `20:00:00Z` after release F), `"after_expiry": "2027-01-16T08:00:00Z"`, `"live_stop_unchanged"` equal to `before_expiry`, **`"next_release_expiry": "2027-01-15T14:00:00Z"`**, `"shortening_hours": 18`, `"genui_cap_cents": 21000`, `"project_cap_cents": 24800`, and `cost_by_month` for `2026-12` and `2027-01` each under those caps (December about 17450 / 21250 by the model plus the extra spend the reconcile recorded; January 11992 / 15792). The plan is release H's reservation projected: **if it refuses with `budget exceeded for 2026-12`**, stop, as in step 1; if with `45 days`, it is before Dec 1 14:00Z. The apply prints `"status": "applied"`.
 4. **Enable promotion and merge release H** within the same 24 hours: `gh variable set PROMOTION_ENABLED --body true --repo $REPO`, merge the reviewed release-H pull request, read the summary: `schema_release` from 25 to the release file's `to_version`, and the stop time **2027-01-15T14:00:00Z**; approve only if it reads that, outside 05:00–05:45 UTC. Then `/health/ready` → 200, the run's conclusion `"success"`, `PROMOTION_ENABLED` back to false, and the readback: `aws cloudformation describe-stacks --stack-name GenuiSyntheticFoundation --query "Stacks[0].Parameters[?ParameterKey=='DeploymentExpiresAtUtc'].ParameterValue" --output text` prints `2027-01-15T14:00:00Z` and `aws scheduler get-schedule` shows `at(2027-01-15T14:00:00)`. Record both in the release record.
 
    If release H does not merge in time, either repeat steps 1–3 the next day (the January month then re-assesses) or `--revert` (step 3's arguments plus `--revert`) to put the config back to the window's recorded expiry; `reconcile apply` refuses while the config is renewed and no release has consumed it.
@@ -939,3 +941,71 @@ aws logs filter-log-events --log-group-name "$LOG_GROUP" --log-stream-name-prefi
 **Roll back.** `aws cloudformation delete-stack --region us-east-1 --stack-name forma-beta-observability && aws cloudformation wait stack-delete-complete --region us-east-1 --stack-name forma-beta-observability` removes the two health checks, the five metric filters, the nine alarms and the dashboard; the log group and its lines stay. The topic and its subscription belong to the alarms stack and stay; nothing of the beta changes. To quiet one alarm through a planned outage without removing anything: `aws cloudwatch disable-alarm-actions --region us-east-1 --alarm-names forma-beta-observability-error-rate`, and `enable-alarm-actions` afterwards; the same for a log-event alarm that a known cause keeps raising, such as `-model-failures` during a provider outage.
 
 **Cost.** Route 53 lists each HTTPS health check on an AWS endpoint at $0.50 basic plus $1.00 for HTTPS, so $3.00 for the two. The same pricing page lets an account create up to 50 health checks on its own AWS endpoints free, which would leave only the HTTPS feature, $2.00; the first bill shows which applies (a non-AWS endpoint would be $0.75 plus $2.00 each). The alarms are six alarm metrics at $0.10: the two probe alarms and the median alarm one each, the error-rate alarm three, because CloudWatch bills every metric in a math expression. The account is already past its 10 free alarm metrics (11.7), so $0.60. The log-event alarms add five custom metrics at $0.30 each, $1.50 (CloudWatch bills a metric filter's metric as a custom metric, whatever its value; no ingestion is added, the lines are already in the group), and five alarm metrics at $0.10, $0.50: about $2 a month; `test-metric-filter`, `describe-metric-filters` and `filter-log-events` are free in this volume. The dashboard is free as one of the account's first three custom dashboards (up to 50 metrics each; this one uses about thirty), $3 a month otherwise. About $5.60 a month at list price, $4.60 with the free health-check allowance; with 11.1 and 11.7, about $14 a month in all, inside the ADR-019 ceilings; the budget parameter needs no change.
+
+### 11.9 Cost anomaly alerts (Victor; free)
+
+The budget of 11.1 mails at fixed amounts (80 % and 100 % of $248 actual, 100 % forecast). AWS Cost Anomaly Detection adds the other question: is today's spend unusual for this account? `ops/monitoring/cost-anomaly.json` (APP-218 item 2) is a standalone stack, `forma-beta-cost-anomaly`, with one AWS services monitor and one **daily** email subscription to your address for anomalies of at least `ImpactThresholdDollars` (default **$5**; the budget is about $8 a day). It references nothing of the beta and creates no IAM resource. Cost Anomaly Detection itself is free.
+
+1. **Look for an existing monitor.** An account holds only one AWS services monitor, and AWS creates a default one for many accounts:
+
+   ```sh
+   aws ce get-anomaly-monitors --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL'].{name:MonitorName,arn:MonitorArn,dimension:MonitorDimension}"
+   ```
+
+   Expected: `[]`, or one entry with `dimension` `SERVICE`. If there is one, set `EXISTING=<its arn>`; otherwise `EXISTING=`.
+
+2. **Deploy** with the trial alarms' address:
+
+   ```sh
+   aws cloudformation deploy --region us-east-1 --stack-name forma-beta-cost-anomaly --template-file ops/monitoring/cost-anomaly.json \
+     --no-fail-on-empty-changeset --parameter-overrides NotificationEmail=victor@getforma.dev ExistingMonitorArn="$EXISTING"
+   ```
+
+   Expected: `Successfully created/updated stack - forma-beta-cost-anomaly`, with no capability asked for.
+
+3. **Read back and confirm the subscription:**
+
+   ```sh
+   aws ce get-anomaly-subscriptions --query "AnomalySubscriptions[?SubscriptionName=='forma-beta-cost-anomalies'].{f:Frequency,to:Subscribers,t:ThresholdExpression,m:MonitorArnList}"
+   ```
+
+   Expected: one subscription, `DAILY`, one `EMAIL` subscriber with your address, the `ANOMALY_TOTAL_IMPACT_ABSOLUTE` ≥ `5` expression, and the monitor of step 1 or the stack's `MonitorArn` output. A new monitor needs about a day of history before it reports anything; the first real anomaly arrives as a daily summary email.
+
+**Roll back.** `aws cloudformation delete-stack --region us-east-1 --stack-name forma-beta-cost-anomaly` removes the subscription, and the monitor if this stack created it; an existing monitor passed in stays.
+
+**Cost.** None: Cost Anomaly Detection and its email alerts are free. The `aws ce` reads above are Cost Explorer API calls; each may cost a cent.
+
+## 12. The capacity statement, and class guidance for live updates with 25 open pages
+
+Added 2026-12-02 for [APP-188](../../Tickets/4-done/APP-188.md), acceptance item 4. Both texts are quoted exactly. The capacity statement is the text in APP-188's Log of 2026-11-14 (the Fable advisor in lieu of Victor). The class guidance is Victor's text in the plan ([TRIAL-25-READINESS](../planning/TRIAL-25-READINESS.md), "Class guidance: live updates with 25 open pages").
+
+### 12.1 The capacity statement
+
+> Measured 2026-11-14 on a local release build with Docker PostgreSQL (APP-197): a data-role transaction costs 7.6 ms alone and 23 ms under a 26-page herd, and a 26-page refresh makes 4 catalog checks. 15 open shared pages with one change every 5 s pass every criterion. At 26 open pages with one change every 10 s, every page was current within 6.1 s, no refresh failed, the owner's save took under 125 ms, and 7–11 of 26 typed-view cards first answered 'Busy' (10–15 busy answers per herd); most cleared after one 2 s retry, four after two. Beta (RDS) figures: Victor's document-read timing of [ms] on [date]; scratch-RDS herd: [if run].
+
+Quote form messages as "a message beginning with…", because the record page and confirmed drafts use variants.
+
+The two bracketed places, as of 2026-12-02:
+
+- **Victor's beta document-read timing: not recorded.** The plan asks Victor to open one shared work page on beta with the browser's developer tools and note the time of its JSON document request (a document read is 11 transactions; APP-197). No figure is in the repository, so the bracket stays open and the item is on Victor's list ([APP-235](../../Tickets/0-backlog/APP-235.md)). Until it is filled, every figure above is from a local release build with Docker PostgreSQL, not from RDS.
+- **Scratch-RDS herd: not run.** Decided 2026-11-14: not attempted (11.3).
+
+### 12.2 Class guidance: live updates with 25 open pages
+
+> **Live updates and 25 open pages.** When you change something on a page that students have open, every open page re-reads it. Release B makes this about three times cheaper, and the measured limit is written in the runbook. Three rules keep you well inside it:
+> 1. **Anything students write goes in a private-entries list** (answers, submissions, check-ins). Their saves then update only your page and their own, not the other 24.
+> 2. **Shared lists are yours to write.** Post an assignment or advance an item, then wait about ten seconds before the next change to the same page. One change at a time.
+> 3. **One live page on the projector: your reviewer summary.** Students don't need to keep a shared page open after they've submitted. A page they come back to updates when they look at it.
+>
+> **What students may see during a burst, and what to say:**
+> - "Updates are unavailable": wait a few seconds and press Refresh.
+> - A form that says "The result of your command could not be confirmed" or "The record was busy. Submit again in a moment": submit the same form again. That is safe, because the same form can't save twice; it can only return the stored result. Only a fresh submission from a new form makes a second entry, and then both count in summaries and the reviewer takes the newest.
+> - A card that says "Busy. Trying again in a moment…": do nothing; it reads again by itself within a few seconds. If it then says "Still busy. Try again in a few seconds.", press Refresh. *(Delete this item once APP-200 has shipped and the 26-page release measurement reports no view 429.)*
+> - "You don't have access to this card" right after someone else saved: the card is stale, not a lost permission, so press Refresh. *(Delete this item once APP-198 has shipped; item 6 of the go/no-go list requires it before codes go out.)*
+>
+> **Fallback:** if live updates misbehave, stop relying on them and refresh your projected summary by hand between items. Submitting through forms doesn't depend on live updates.
+
+The text says to delete two of its items once a fix has shipped. As of 2026-12-02 both fixes are live, and the items are left in place for Victor to remove:
+
+- **"Busy. Trying again in a moment…"** [APP-200](../../Tickets/4-done/APP-200.md) shipped with release B. Its 26-page release-profile run reported no view 429 in any herd, but that run was on the pre-merge tree with the same constant; no post-merge 26-page run is recorded.
+- **"You don't have access to this card"** [APP-198](../../Tickets/4-done/APP-198.md) is merged and live.

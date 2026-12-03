@@ -60,7 +60,7 @@ Decided by Claude (Opus 5.5) under Victor's delegation of 2026-11-12 ("Make your
 
 ## Amendment 2026-11-15: a sponsor's sign-out no longer pauses their guest shares (APP-215)
 
-Decided by the coordinator in lieu of Victor from the 2026-11-15 sharing review (finding M3, availability), for [APP-215](../../Tickets/0-backlog/APP-215.md). Victor can reverse it.
+Decided by the coordinator in lieu of Victor from the 2026-11-15 sharing review (finding M3, availability), for [APP-215](../../Tickets/4-done/APP-215.md). Victor can reverse it.
 
 **The footgun.** A live share pinned the sponsor's membership epoch at creation (`sponsor_epoch`) and every guest resolution, read, query and release required the sponsor's current `membership_epoch` to equal it. Sign-out and sign-out-everywhere advance the epoch by design (ADR-006 D7.9; the 2026-10-29 amendment there). So a student who shared an app with a friend for seven days and signed out that evening killed the link for good: the friend's page masked its data, the management list said "paused", and the epoch never goes back. The "Owner leaves or loses access" row above never meant an ordinary sign-out.
 

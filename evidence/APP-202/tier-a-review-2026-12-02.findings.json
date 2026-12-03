@@ -1,0 +1,32 @@
+[
+ {
+  "severity": "MINOR",
+  "where": "contracts/validate.py `_definition` (the `one_per_creator` block, about lines 393-408) and app/src/admission/validate.rs `Content::references` (the same block); runtime effect in app/src/storage/commands.rs `compose` (921-1023) and the key match at 1664",
+  "what": "A key can move after filing, in two shapes that both validators admit (they agree, so this is a gap in the refusal list, not drift). (a) The rule \"every create on a keyed schema writes every key field\" applies to every create, including a decision command (a create with transitions, the library's shape: expense-claims `decide` is create, writable [status, note]). On a keyed schema that shape is refused unless it lists the key fields as writable; once it does, storage applies any supplied writable value on the existing entry and skips the key match (it runs only for a record that does not exist yet). A reviewer deciding an entry can therefore move it to another key, including one the creator already holds. The storage half is read from code, not executed. (b) An update whose `set_now` names a timestamp key field is admitted and re-stamps the key on every run. ADR-020 section 5 gives \"a key never moves\" as the reason for its update rule. Nothing shipped has either shape (the worked example and the composer use updates without transitions), only a reviewer can do (a), and storage is defensive (newest match wins).",
+  "fix": "One follow-up ticket for the next contract edition (this narrows, so ADR-002 asks for a new edition): apply \"writes every key field\" to filing creates only (no transitions); refuse a create with transitions and any update that writes or stamps (`set_now`) a key field; add a negative vector for each, reproduced by Rust. Before narrowing, confirm no stored definition on beta has the shape. No recheck of APP-202 is needed."
+ },
+ {
+  "severity": "NIT",
+  "where": "docs/architecture/ADR-020-PARTICIPATION-PRIMITIVES.md section 5, storage step 1; contracts/validate.py and app/src/admission/validate.rs key rules",
+  "what": "The ADR says `initial` never forms part of a key, but both validators admit a key field that also has an `initial` rule on the create (probe: `one_per_creator: [\"choice\"]` with `initial` on `choice`). The server then chooses that part of the key.",
+  "fix": "In the same follow-up, either refuse an `initial` rule on a key field in both validators, or correct the ADR sentence to say the key is taken from the composed state, initial values included."
+ },
+ {
+  "severity": "NIT",
+  "where": "contracts/schema.py `VALUE_TYPES` (shared by source and records inputs); app/runtime/query_engine.py:75 (`RECORD_COLUMN_TYPES`)",
+  "what": "A `multi_enum` field on a source input is admitted by both validators (probe on the northstar definition), while the query engine accepts `multi_enum` only on a records input (ADR-020 section 17.39). Such a definition is admitted and then refused when its query runs, instead of being refused at admission.",
+  "fix": "In the follow-up edition refuse `multi_enum` on a source input contract in both validators with a vector, or record in ADR-020 section 17 that the late refusal is accepted."
+ },
+ {
+  "severity": "NIT",
+  "where": "evidence/APP-202/break-and-restore-2026-11-14.md",
+  "what": "The record cites the session files `breaks.py`, `breaks.log` and `breaks-all.json` for its 76 rows, and none is in the repo (APP-203, APP-204, APP-207 and APP-208 committed their break results). Seven rows re-run in this review (P1, P11, P16, P24, S3, R16, R30) matched the record exactly; the other 69 were not re-run.",
+  "fix": "Commit the break script and its results beside the record if they still exist; otherwise add one line pointing to this review's spot check."
+ },
+ {
+  "severity": "NIT",
+  "where": "Tickets/3-in-review/APP-202.md, \"What changes\" (the owned-files list ending \"Nothing else\")",
+  "what": "The edition commits also changed `contracts/lock.py`, the new `contracts/fixtures/participation.json`, `app/qualification/Dockerfile.dockerignore`, `app/src/storage/managed_qualification.rs` and ADR-020 section 17. ADR-020 section 17.8 records them, and the two list files changed mechanically only (eight fixture entries, 227 to 235, and the validator pin), but the ticket text still says nothing else changed.",
+  "fix": "When the ticket is closed, add \"plus the files of ADR-020 section 17.8\" to that sentence."
+ }
+]
