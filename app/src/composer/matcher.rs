@@ -681,6 +681,140 @@ mod tests {
         );
     }
 
+    /// APP-107 box 5: each of the five workflow apps is picked from every
+    /// one of its intent examples and never from any of its negatives (each
+    /// lists "build an app", so a new app still composes): a negative vetoes
+    /// the app, so it is not even offered in the chooser. The names they
+    /// shipped with (`/pto`, `/purchase`, `/invoice`, `/access`, `/discount`)
+    /// each still name exactly that app, and the library pane lists them
+    /// under People, Finance, Finance, Security and Sales.
+    #[test]
+    fn the_workflow_apps_route_answer_their_names_and_sit_in_their_categories() {
+        let library = catalog_library();
+        let sidecar = crate::storage::library_sidecar().unwrap();
+        let workflows = [
+            ("time-off", "Time off", "pto", "people", "People"),
+            (
+                "purchase-requests",
+                "Purchase requests",
+                "purchase",
+                "finance",
+                "Finance",
+            ),
+            (
+                "vendor-invoices",
+                "Vendor invoices",
+                "invoice",
+                "finance",
+                "Finance",
+            ),
+            (
+                "access-requests",
+                "Access requests",
+                "access",
+                "security",
+                "Security",
+            ),
+            ("deal-desk", "Deal desk", "discount", "sales", "Sales"),
+        ];
+        let mut sources = Vec::new();
+        for (library_id, title, name, prefix, _) in workflows {
+            let entry = sidecar
+                .iter()
+                .find(|entry| entry["library_id"] == library_id)
+                .unwrap();
+            let index = library
+                .iter()
+                .position(|app| app.app == entry["app_id"].as_str().unwrap())
+                .unwrap();
+            let app = &library[index];
+            assert_eq!(app.title, title);
+            let examples: Vec<&str> = strings(entry["routing"].get("intent_examples")).collect();
+            let negatives: Vec<&str> = strings(entry["routing"].get("negative_examples")).collect();
+            assert!(examples.len() >= 5, "{title}: {examples:?}");
+            assert!(
+                negatives.len() >= 5 && negatives.contains(&"build an app"),
+                "{title}: {negatives:?}"
+            );
+            for example in &examples {
+                let found = pick(example, &library, None);
+                assert_eq!(
+                    found.pick,
+                    Some(index),
+                    "{example:?} picks {title}: {found:?}"
+                );
+                assert_eq!(found.reason, "matched");
+            }
+            for negative in &negatives {
+                let found = pick(negative, &library, None);
+                assert_ne!(found.pick, Some(index), "{negative:?} picked {title}");
+                assert!(
+                    !found.ranked.contains(&index),
+                    "{negative:?} offered {title} in the chooser: {found:?}"
+                );
+                // The negative is a veto, whatever else the sentence says.
+                let padded = format!("{} {negative}", examples[0]);
+                let found = pick(&padded, &library, None);
+                assert_ne!(found.pick, Some(index), "{padded:?} picked {title}");
+                assert!(!found.ranked.contains(&index), "{padded:?}: {found:?}");
+            }
+            // The shipped name still answers, and names this app alone.
+            let (slug, aliases) = command(app).unwrap();
+            assert!(
+                slug == name || aliases.iter().any(|alias| alias == name),
+                "{title}: /{name} in {slug} {aliases:?}"
+            );
+            let owners = library
+                .iter()
+                .filter_map(command)
+                .filter(|(slug, aliases)| slug == name || aliases.iter().any(|a| a == name))
+                .count();
+            assert_eq!(owners, 1, "/{name} names one app");
+            assert!(library_slugs().contains(name), "/{name} is reserved");
+            let grouping = library_grouping(&app.definition_digest).unwrap();
+            assert_eq!(
+                (grouping.2.as_str(), grouping.3.as_str()),
+                (prefix, slug.as_str())
+            );
+            sources.push(crate::query::canvas::LibrarySource {
+                app: app.app.clone(),
+                work: entry["work_id"].as_str().unwrap().into(),
+                title: title.into(),
+                grouping: Some(grouping),
+                cards: Vec::new(),
+                artifact_kind: None,
+            });
+        }
+        let pane = crate::query::canvas::library(sources);
+        let listed: Vec<(&str, Vec<&str>)> = pane
+            .iter()
+            .map(|category| {
+                (
+                    category.title.as_str(),
+                    category.apps.iter().map(|app| app.title.as_str()).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Finance", vec!["Purchase requests", "Vendor invoices"]),
+                ("Security", vec!["Access requests"]),
+                ("Sales", vec!["Deal desk"]),
+                ("People", vec!["Time off"]),
+            ]
+        );
+        for (_, title, _, _, category) in workflows {
+            let app = pane
+                .iter()
+                .filter(|c| c.title == category)
+                .flat_map(|c| &c.apps)
+                .find(|app| app.title == title)
+                .unwrap();
+            assert!(app.has_slug && app.search.contains(&app.slug), "{title}");
+        }
+    }
+
     #[test]
     fn the_pitch_sentences_route_as_rehearsed() {
         let library = catalog_library();

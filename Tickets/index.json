@@ -3582,7 +3582,7 @@
       "Depends on": "APP-093, APP-095, APP-099, APP-100",
       "External dependencies": "None",
       "Assignee": "Claude \u2014 GenUI owner (implementation by a subagent on `pivot/focus-unite`)",
-      "Branch / PR": "Built on `pivot/workflows`; on main through PR #51 (`4c0f5051`, `48c32d10`)",
+      "Branch / PR": "Built on `pivot/workflows`; on main through PR #51 (`4c0f5051`, `48c32d10`); box 1's Slack leg and box 5's test on `feat/app-107-slack-matcher-tests` (PR pending)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",

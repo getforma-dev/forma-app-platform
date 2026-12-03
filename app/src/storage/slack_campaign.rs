@@ -54,16 +54,16 @@ const OUTSIDER: &str = "00000000-0000-4000-8000-000000000ab0";
 const EXPENSE_APP: &str = "00000000-0000-4000-8000-000000001681";
 const EXPENSE_SOURCE: &str = "00000000-0000-4000-8000-000000003000";
 
-const TEAM: &str = "T0NORTH";
+pub(super) const TEAM: &str = "T0NORTH";
 const CANARY_TEAM: &str = "T0CANARY";
-const DIEGO: &str = "U0DIEGO";
-const SARAH: &str = "U0SARAH";
-const PRIYA: &str = "U0PRIYA";
+pub(super) const DIEGO: &str = "U0DIEGO";
+pub(super) const SARAH: &str = "U0SARAH";
+pub(super) const PRIYA: &str = "U0PRIYA";
 const STRANGER: &str = "U0OUTSIDE";
 const UNLINKED: &str = "U0NOBODY";
 
-const SIGNING_SECRET: &str = "synthetic-campaign-signing-secret";
-const BOT_TOKEN: &str = "xoxb-synthetic-campaign-not-a-token";
+pub(super) const SIGNING_SECRET: &str = "synthetic-campaign-signing-secret";
+pub(super) const BOT_TOKEN: &str = "xoxb-synthetic-campaign-not-a-token";
 
 const CREATE: &str =
     "I spent $86 on a client dinner at Nobu last night, Sarah approves my expenses";
@@ -110,7 +110,7 @@ impl std::io::Write for Captured {
 // --- The loopback Slack Web API (and response_url) stub ---
 
 #[derive(Default)]
-struct SlackStub {
+pub(super) struct SlackStub {
     /// (route, body): `dm:<user>` for chat.postMessage into a DM opened by
     /// conversations.open, `post:<channel>` otherwise, `hook:<name>` for a
     /// response_url post.
@@ -119,13 +119,13 @@ struct SlackStub {
     token_on_hook: AtomicUsize,
 }
 impl SlackStub {
-    fn all(&self) -> Vec<(String, Value)> {
+    pub(super) fn all(&self) -> Vec<(String, Value)> {
         self.sent.lock().unwrap().clone()
     }
-    async fn wait(&self, route: &str, within: Duration) -> Value {
+    pub(super) async fn wait(&self, route: &str, within: Duration) -> Value {
         self.wait_for(route, within, |_| true).await
     }
-    async fn wait_for(
+    pub(super) async fn wait_for(
         &self,
         route: &str,
         within: Duration,
@@ -148,11 +148,11 @@ impl SlackStub {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
-    fn count(&self, route: &str) -> usize {
+    pub(super) fn count(&self, route: &str) -> usize {
         self.all().iter().filter(|(r, _)| r == route).count()
     }
 }
-async fn slack_stub() -> (String, Arc<SlackStub>) {
+pub(super) async fn slack_stub() -> (String, Arc<SlackStub>) {
     let stub = Arc::new(SlackStub::default());
     let api = stub.clone();
     let hooks = stub.clone();
@@ -375,10 +375,10 @@ async fn signed(
     (reply.status, reply.body, ms(started))
 }
 
-struct Harness {
-    app: Router,
-    hook_base: String,
-    hooks: AtomicUsize,
+pub(super) struct Harness {
+    pub(super) app: Router,
+    pub(super) hook_base: String,
+    pub(super) hooks: AtomicUsize,
 }
 impl Harness {
     fn hook(&self) -> (String, String) {
@@ -390,7 +390,7 @@ impl Harness {
         )
     }
     /// `/forma <text>` from `user` of `team`: (ack status, ack body, ack ms, hook route).
-    async fn command(
+    pub(super) async fn command(
         &self,
         team: &str,
         user: &str,
@@ -416,7 +416,13 @@ impl Harness {
         (status, ack, took, route)
     }
     /// A button click: (ack ms, hook route).
-    async fn click(&self, team: &str, user: &str, action: &str, value: &str) -> (u64, String) {
+    pub(super) async fn click(
+        &self,
+        team: &str,
+        user: &str,
+        action: &str,
+        value: &str,
+    ) -> (u64, String) {
         let (url, route) = self.hook();
         let payload = json!({
             "type": "block_actions",
@@ -449,7 +455,7 @@ mod text {
 }
 
 /// The link token in a `/forma link` acknowledgement.
-fn token_in(ack: &Value) -> String {
+pub(super) fn token_in(ack: &Value) -> String {
     let text = ack["text"].as_str().unwrap();
     let start = text.find("t=").expect("a link") + 2;
     text[start..]
@@ -459,7 +465,7 @@ fn token_in(ack: &Value) -> String {
 }
 
 /// Every button (action_id, value) in a message.
-fn buttons(message: &Value) -> Vec<(String, String)> {
+pub(super) fn buttons(message: &Value) -> Vec<(String, String)> {
     message["blocks"]
         .as_array()
         .into_iter()
