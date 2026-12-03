@@ -6739,7 +6739,7 @@
       "Depends on": "APP-188",
       "External dependencies": "None",
       "Assignee": "Claude \u2014 GenUI",
-      "Branch / PR": "Part 1 (the catalog digest): `feat/app-216-readiness-digest`, [PR #160](https://github.com/getforma-dev/forma-app-platform/pull/160); part 2 (the task size as deployment settings): `ops/app-216-task-size`, stacked on PR #188; part 3 not started (APP-232 decides the after-class options)",
+      "Branch / PR": "Part 1 (the catalog digest): `feat/app-216-readiness-digest`, [PR #160](https://github.com/getforma-dev/forma-app-platform/pull/160); part 2 (the task size as deployment settings): `ops/app-216-task-size`, [PR #198](https://github.com/getforma-dev/forma-app-platform/pull/198), stacked on PR #188; part 3 not started (APP-232 decides the after-class options)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
