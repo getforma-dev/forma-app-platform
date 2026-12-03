@@ -1482,8 +1482,10 @@ fn money_forms_use_exact_major_units_while_json_remains_minor_units() {
 // forms of a general definition as the server renders them and the one
 // `command_request` each must become. Here: the route's form parse of what a
 // browser posts with no script equals its JSON parse of that request, with
-// one payload identity; and the vector's controls are the form the server
-// renders for the definition. `app/admin/test/form-parity.test.ts` holds the
+// one payload identity; and the vector's controls are the record page's form
+// for the definition (`pages.rs`), with the canvas card and app page form
+// (`query::canvas::form_card`, the form that activates) held to the same
+// names, order and spec echoes. `app/admin/test/form-parity.test.ts` holds the
 // canvas client to the same request, and the command campaign commits it
 // both ways on PostgreSQL.
 
@@ -1742,8 +1744,9 @@ fn the_parity_vector_is_the_form_the_server_renders_for_the_general_definition()
             assert_eq!(&hidden(input), *shown, "{name}: {input}");
         }
         // Then one group per writable row, in row order: its control (the
-        // renderers' choice by kind, `pages.rs` and `query/canvas.rs`), then
-        // its spec echo. A row the command does not write has no control.
+        // record page's choice by kind, `pages.rs`), then its spec echo. A
+        // row the command does not write has no control. The canvas card and
+        // app page form is checked against the same vector further down.
         let mut expected: Vec<(String, String, Value)> = Vec::new();
         for row in view.fields.iter().filter(|row| row.writable) {
             let input = |kind: &str, value: Value| (row.input.clone(), kind.to_owned(), value);
@@ -1798,5 +1801,123 @@ fn the_parity_vector_is_the_form_the_server_renders_for_the_general_definition()
             .map(|row| row.input.as_str())
             .collect();
         assert_eq!(disabled, nothing, "{name}");
+
+        // The canvas card and the app page render this model through
+        // `query::canvas::form_card`: that is the form that activates. It
+        // has the same premise and, per writable row in the same order, the
+        // same control name and spec echo as the vector. One control differs
+        // from the record page: a declared enum is a select of its declared
+        // values (the first one chosen when the record holds none), where
+        // the record page and the vector have a text box. A select and a text
+        // box post one name with one value, so the request is the same; the
+        // admin test sends the vector with its enums as selects.
+        let card = crate::query::canvas::form_card(&work, &view).expect("a writer has a form");
+        assert_eq!(
+            [
+                &card.csrf,
+                &card.idempotency_key,
+                &card.collection,
+                &card.publication,
+                &card.schema,
+                &card.schema_version,
+                &card.record,
+                &card.record_version,
+                &card.work_version,
+            ],
+            premise.map(|(_, shown)| shown),
+            "{name}"
+        );
+        assert_eq!(
+            (card.command.as_str(), &card.action),
+            (command.as_str(), &view.action),
+            "{name}"
+        );
+        let mut names: Vec<&str> = controls[premise.len()..]
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
+        names.dedup();
+        let written: Vec<_> = card.fields.iter().filter(|field| field.writable).collect();
+        assert_eq!(
+            written
+                .iter()
+                .flat_map(|field| [field.input.as_str(), field.spec_input.as_str()])
+                .collect::<Vec<_>>(),
+            names,
+            "{name}"
+        );
+        let mut selects = Vec::new();
+        for field in written {
+            let control = |wanted: &str| controls.iter().find(|c| c["name"] == wanted).unwrap();
+            let spec = &control(&field.spec_input)["json"];
+            assert_eq!(
+                &serde_json::from_str::<Value>(&field.spec).unwrap(),
+                spec,
+                "{name}: {}",
+                field.id
+            );
+            let declared: Vec<&str> = spec["values"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|value| value.as_str().unwrap())
+                .collect();
+            let offered: Vec<&str> = field.choices.iter().map(|c| c.value.as_str()).collect();
+            let chosen: Vec<&str> = field
+                .choices
+                .iter()
+                .filter(|c| c.selected)
+                .map(|c| c.value.as_str())
+                .collect();
+            let row = view.fields.iter().find(|row| row.id == field.id).unwrap();
+            // Exactly one control per row.
+            let shape = (
+                field.has_text,
+                field.has_choices,
+                field.no_choices,
+                field.has_checkboxes,
+            );
+            match spec["type"].as_str().unwrap() {
+                "enum" => {
+                    assert_eq!(shape, (false, true, false, false), "{name}: {}", field.id);
+                    // The declared values this command may set, in declared
+                    // order (a field with a declared start offers only it).
+                    let mut allowed = declared.clone();
+                    allowed.retain(|value| offered.contains(value));
+                    assert!(!offered.is_empty(), "{name}: {}", field.id);
+                    assert_eq!(offered, allowed, "{name}: {}", field.id);
+                    let held = if row.value.is_empty() {
+                        offered[0]
+                    } else {
+                        row.value.as_str()
+                    };
+                    assert_eq!(chosen, [held], "{name}: {}", field.id);
+                    // The select can hold what the vector posts for it.
+                    let typed = control(&field.input)["value"].as_str().unwrap();
+                    assert!(offered.contains(&typed), "{name}: {}", field.id);
+                    selects.push(field.id.as_str());
+                }
+                "multi_enum" => {
+                    assert_eq!(shape, (false, false, false, true), "{name}: {}", field.id);
+                    assert_eq!(offered, declared, "{name}: {}", field.id);
+                }
+                "reference" if row.nothing_to_choose => {
+                    assert_eq!(shape, (false, false, true, false), "{name}: {}", field.id);
+                }
+                "reference" => {
+                    assert_eq!(shape, (false, true, false, false), "{name}: {}", field.id);
+                    assert_eq!(picked.as_deref(), chosen.first().copied(), "{name}");
+                    assert_eq!(field.value, picked.clone().unwrap(), "{name}");
+                }
+                _ => assert_eq!(shape, (true, false, false, false), "{name}: {}", field.id),
+            }
+        }
+        // `log` writes both enums; `revise` writes none.
+        let enums: &[&str] = if command == "log" {
+            &["kind", "state"]
+        } else {
+            &[]
+        };
+        assert_eq!(selects, enums, "{name}");
     }
 }

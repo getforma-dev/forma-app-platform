@@ -826,7 +826,13 @@ function runGroupNow(work: string, live: boolean, request?: Fetch): void {
   }
 }
 
-function wireCommand(form: HTMLFormElement, group: Group, card: HTMLElement): void {
+/**
+ * The canvas card's submit handler. After an answer that ends the command
+ * (refused, conflict, stale, failed) the card keeps its controls frozen and
+ * offers "New record", which fetches a fresh form; the app page instead thaws
+ * the same form (`work/document.ts`). Exported for `form-parity.test.ts`.
+ */
+export function wireCommand(form: HTMLFormElement, group: Group, card: HTMLElement): void {
   let pending = false;
   form.addEventListener('submit', (event) => {
     event.preventDefault();

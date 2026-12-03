@@ -77,9 +77,10 @@
         "APP-087",
         "APP-088",
         "APP-089",
-        "APP-090"
+        "APP-090",
+        "APP-245"
       ],
-      "ticket_count": 22,
+      "ticket_count": 23,
       "done_count": 1,
       "blocked_count": 0
     },
@@ -1350,7 +1351,7 @@
       "Depends on": "APP-013, APP-014, APP-028, APP-029",
       "External dependencies": "None beyond listed local predecessors",
       "Assignee": "Claude \u2014 GenUI",
-      "Branch / PR": "`test/app-030-acceptance`, [PR #183](https://github.com/getforma-dev/forma-app-platform/pull/183), open; first commit `a97666d6`; CI not yet read",
+      "Branch / PR": "`test/app-030-acceptance`, [PR #183](https://github.com/getforma-dev/forma-app-platform/pull/183), open; first commit `a97666d6`; independent review done 2026-12-02 (no blocker or major finding) and its fixes pushed; CI on the review-fix head not yet read, owed before merge",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
@@ -7267,6 +7268,34 @@
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; Victor ticks each line when he has seen it on beta.",
       "dependencies": []
+    },
+    {
+      "id": "APP-245",
+      "title": "Prove source references and a missing reference target on a general definition",
+      "path": "0-backlog/APP-245.md",
+      "Field": "Value",
+      "---": "---",
+      "Epic": "REC",
+      "Status": "Backlog",
+      "Priority": "P1",
+      "Type": "Verification",
+      "Sprint": "S05",
+      "Phase": "PH02",
+      "Order": "247",
+      "Size": "S",
+      "Repos": "forma-app-platform",
+      "Decision": "Review of [PR #183](https://github.com/getforma-dev/forma-app-platform/pull/183), 2026-12-02: APP-030's first clause is proven on a general definition except for two parts, which move here so that they are tracked and not implied. No behaviour is decided here.",
+      "Requirements": "C07, S05",
+      "Depends on": "APP-030",
+      "External dependencies": "None beyond listed local predecessors",
+      "Assignee": "Unassigned \u2014 GenUI",
+      "Branch / PR": "Not started",
+      "Team": "GenUI",
+      "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
+      "Unblock evidence": "Not applicable; record acceptance evidence before selection.",
+      "dependencies": [
+        "APP-030"
+      ]
     }
   ]
 }

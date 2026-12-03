@@ -1982,8 +1982,13 @@ pub(crate) fn general_forms_definition() -> Value {
 }
 
 /// The form parity vector: three forms of the general definition as the
-/// server renders them (`controls`, in document order, holding what a member
-/// typed) and the one `command_request` each must become (`request`),
+/// record page renders them (`pages.rs`; `controls`, in document order,
+/// holding what a member typed) and the one `command_request` each must
+/// become (`request`). The canvas card and app page form
+/// (`query::canvas::form_card`) has the same names, order and spec echoes,
+/// with a select where this vector has a text box for a declared enum; a
+/// select and a text box post alike, and `commands::tests` holds both
+/// renderers to the vector. The request is the same
 /// whichever way it is sent: posted by the browser before any script runs
 /// (`native_pairs`, then the route's form parse) or built by the activated
 /// page (`commandRequest` in `app/admin/src/canvas/commands.ts`). A control
