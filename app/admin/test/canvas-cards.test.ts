@@ -530,6 +530,69 @@ test('waiting view runs start nearest the viewport first, and follow a pan while
   await Promise.all(runs);
 });
 
+test('a card whose view has its own window is sent no window, keeps the destination, and says so (APP-020 review)', async () => {
+  const document_ = freshDocument();
+  const { runView, parametersFor } = await import('../src/canvas/queries.ts');
+  const window_ = { start: '2026-10-22T10:00:00Z', end: '2026-10-22T10:05:00Z' };
+  const card = (view: string, own: boolean) => {
+    const node = document_.createElement('article');
+    node.dataset.query = `/v1/work/${APP}/${WORK}/queries/${view}`;
+    node.dataset.kind = 'summary';
+    if (own) node.dataset.ownWindow = 'true';
+    document_.body.append(node);
+    return node;
+  };
+  const [total, rate] = [card('total', false), card('rate', true)];
+  const receipt = { digest: `sha256:${'b'.repeat(64)}`, result_digest: `sha256:${'c'.repeat(64)}`, partial: false };
+  const sent = new Map<string, unknown>();
+  const request = (async (url: string, init: { body: string }) => {
+    const view = url.slice(url.lastIndexOf('/') + 1);
+    sent.set(view, (JSON.parse(init.body) as { parameters: unknown }).parameters);
+    const body = view === 'rate'
+      ? { view_id: 'rate', columns: ['total_bytes', 'bytes_per_minute'], rows: [['1140000', '114000/1']], truncated_page: false, receipt,
+        column_types: { total_bytes: { type: 'integer' }, bytes_per_minute: { type: 'exact_rational', unit: 'byte_per_minute' } } }
+      : { view_id: 'total', columns: ['total_bytes'], rows: [['600000']], truncated_page: false, receipt, column_types: { total_bytes: { type: 'integer' } } };
+    return { ok: true, status: 200, json: async () => body, headers: { get: () => null } };
+  }) as never;
+  await Promise.all([
+    runView(total as never, { window: window_, destination: '198.51.100.7' }, request),
+    runView(rate as never, { window: window_, destination: '198.51.100.7' }, request),
+  ]);
+  // The server refuses a window for a view that declares its own (it answered the uniform 404,
+  // shown as "no access"): the window stays home, the destination filter still travels.
+  assert.deepEqual(sent.get('total'), { window: window_, destination: '198.51.100.7' });
+  assert.deepEqual(sent.get('rate'), { destination: '198.51.100.7' });
+  assert.deepEqual(parametersFor(rate as never, { window: window_ }), {});
+  assert.deepEqual(parametersFor(rate as never, {}), {});
+  assert.equal(rate.dataset.state, 'ready');
+  assert.match(rate.textContent, /114,000/);
+  assert.doesNotMatch(rate.textContent, /114000\/1/);
+  assert.match(rate.querySelector<FakeNode>('.cv-message')!.textContent, /has its own time range/);
+  assert.equal(total.dataset.state, 'ready');
+  assert.doesNotMatch(total.querySelector<FakeNode>('.cv-message')!.textContent, /own time range/);
+});
+
+test('a ratio cell shows exactly as the work page shows it, never rounded (APP-020 review)', async () => {
+  freshDocument();
+  const { formatValue } = await import('../src/canvas/render.ts');
+  const { columnTypes, rational } = await import('../src/canvas/display.ts');
+  const [type] = columnTypes(['bytes_per_minute'], { bytes_per_minute: { type: 'exact_rational', unit: 'byte_per_minute' } });
+  assert.deepEqual(type, { type: 'exact_rational' });
+  // `page::format_value`: a denominator of 1 is the grouped integer, any other the grouped fraction.
+  for (const [released, shown] of [
+    ['114000/1', '114,000'], ['1140000/7', '1,140,000/7'], ['-3/2', '-3/2'], ['-1234567/1000', '-1,234,567/1,000'],
+    ['0/1', '0'], [`${'9'.repeat(38)}/1`, `${'99,'}${Array(12).fill('999').join(',')}`],
+  ] as const) {
+    assert.deepEqual(formatValue(released, type), { text: shown, exact: shown, raw: released }, released);
+  }
+  // Text that is not an exact pair is shown as released, never reinterpreted; unknown is never zero.
+  for (const verbatim of ['114000', '1/2/3', '1/-2', '1.5/2', ' 1/2', '/2', '1/']) {
+    assert.equal(rational(verbatim), null, verbatim);
+    assert.equal(formatValue(verbatim, type).text, verbatim, verbatim);
+  }
+  assert.equal(formatValue(null, type).text, 'unknown');
+});
+
 test('a network error shows the failed state, not "Loading…" (APP-113 canvas finding 10)', async () => {
   const document_ = freshDocument();
   const { refreshRecords } = await import('../src/canvas/records.ts');

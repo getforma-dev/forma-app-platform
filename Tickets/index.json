@@ -1076,7 +1076,7 @@
       "Depends on": "APP-005, APP-012, APP-018",
       "External dependencies": "None beyond listed local predecessors",
       "Assignee": "Unassigned \u2014 GenUI",
-      "Branch / PR": "Not started",
+      "Branch / PR": "`feat/app-020-query-grammar`, [PR #203](https://github.com/getforma-dev/forma-app-platform/pull/203)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",

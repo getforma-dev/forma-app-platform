@@ -530,6 +530,169 @@ fn column_types_follow_the_typed_query() {
     );
 }
 
+/// APP-020 (ADR-009 D9.7): the engine returns a ratio as its exact integer
+/// pair and the parent reduces it. The reduced text is what the receipt's
+/// result digest covers and what the page shows; a ratio cell that is not an
+/// exact pair, or a ratio column the engine left out, shows no number.
+#[tokio::test]
+async fn a_ratio_is_reduced_exactly_and_bound_by_the_result_digest() {
+    let ratio = |unit: &str| {
+        json!({"type": "ratio", "numerator": "total_bytes",
+            "denominator": {"type": "constant", "value": "10", "unit": "minute"},
+            "output_field": "rate", "output_unit": unit,
+            "zero_denominator": "error", "rounding": "exact_rational"})
+    };
+    let mut query = seeded_query("total");
+    query["operations"]
+        .as_array_mut()
+        .unwrap()
+        .push(ratio("byte_per_minute"));
+    let run = QueryRun::for_tests(
+        ORG,
+        PRINCIPAL,
+        APP,
+        WORK,
+        PUBLICATION,
+        DEFINITION,
+        "rate",
+        query.clone(),
+        &window(),
+        (SOURCE, REVISION, &cached_digest()),
+    );
+    use super::worker::{typed_column_types, ColumnType};
+    let rational = ColumnType::Rational {
+        unit: "byte_per_minute".into(),
+    };
+    assert_eq!(
+        typed_column_types(run.query(), run.fields()),
+        [
+            ("total_bytes".to_owned(), ColumnType::Integer),
+            ("rate".to_owned(), rational.clone())
+        ]
+        .into_iter()
+        .collect()
+    );
+    assert_eq!(
+        rational.to_json(),
+        json!({"type": "exact_rational", "unit": "byte_per_minute"})
+    );
+    let line = |cells: &str| {
+        format!(
+            r#"{{"columns":["total_bytes","rate"],"elapsed_ms":7,"outcome":"rows","partial":false,"rows":[{cells}],"total_scope":"full_authorized_filtered_input","truncated_page":false}}"#
+        )
+    };
+    let root = Directory::new("ratio");
+    for (cells, reduced, shown) in [
+        (r#"["1140000","1140000/10"]"#, json!("114000/1"), "114,000"),
+        (
+            r#"["1140000","1140000/7"]"#,
+            json!("1140000/7"),
+            "1,140,000/7",
+        ),
+        (r#"["-9","-9/6"]"#, json!("-3/2"), "-3/2"),
+        (r#"["0","0/10"]"#, json!("0/1"), "0"),
+        (r#"[null,null]"#, Value::Null, ""),
+    ] {
+        let engine = fake(&root.0, &answering("0", &line(cells)), &[ORG]);
+        let result = engine
+            .execute(&run, Duration::from_millis(1800))
+            .await
+            .unwrap();
+        assert_eq!(result.rows[0][1], reduced, "{cells}");
+        assert_eq!(result.result_digest, result_digest(&result.rows).unwrap());
+        assert_eq!(
+            result.integer_columns,
+            BTreeSet::from(["total_bytes".to_owned()])
+        );
+        if let Some(text) = reduced.as_str() {
+            assert_eq!(crate::query::page::format_value(text, &rational), shown);
+        }
+        let receipt = receipt::build(&run, &result).unwrap();
+        assert_eq!(
+            receipt.document["result_digest"],
+            json!(result.result_digest)
+        );
+        assert_eq!(receipt::conforms(&receipt.document), Ok(()));
+    }
+    // The digest is of the reduced rows: 1140000/10 and 114000/1 are one result.
+    let unreduced = result_digest(&[vec![json!("1140000"), json!("1140000/10")]]).unwrap();
+    let engine = fake(
+        &root.0,
+        &answering("0", &line(r#"["1140000","1140000/10"]"#)),
+        &[ORG],
+    );
+    let result = engine
+        .execute(&run, Duration::from_millis(1800))
+        .await
+        .unwrap();
+    assert_ne!(result.result_digest, unreduced);
+    assert_eq!(
+        result.result_digest,
+        result_digest(&[vec![json!("1140000"), json!("114000/1")]]).unwrap()
+    );
+    // Anything but an exact pair in a ratio column is an engine failure.
+    for cells in [
+        r#"["1140000","114000"]"#,
+        r#"["1140000","114000.0"]"#,
+        r#"["1140000","1140000/0"]"#,
+        r#"["1140000","1140000/-10"]"#,
+        r#"["1140000","+1140000/10"]"#,
+        r#"["1140000","01140000/10"]"#,
+        r#"["1140000","-0/10"]"#,
+        r#"["1140000","1140000/010"]"#,
+        r#"["1140000","1140000/10/1"]"#,
+        r#"["1140000","1140000 / 10"]"#,
+        r#"["1140000","100000000000000000000000000000000000000/1"]"#,
+        r#"["1140000","1/100000000000000000000000000000000000000"]"#,
+        r#"["1140000",true]"#,
+        r#"["1140000",""]"#,
+    ] {
+        let engine = fake(&root.0, &answering("0", &line(cells)), &[ORG]);
+        assert_eq!(
+            engine.execute(&run, Duration::from_millis(1800)).await,
+            Err(QueryError::Failed(Failure::Engine)),
+            "{cells}"
+        );
+    }
+    // The engine left the declared ratio column out.
+    let engine = fake(&root.0, &answering("0", ROWS_LINE), &[ORG]);
+    assert_eq!(
+        engine.execute(&run, Duration::from_millis(1800)).await,
+        Err(QueryError::Failed(Failure::Engine))
+    );
+    // A query without a ratio is untouched: a text cell holding a slash stays text.
+    let plain = fake_run(ORG);
+    let slash = ROWS_LINE.replace(r#"[["1140000"]]"#, r#"[["10/4"]]"#);
+    let engine = fake(&root.0, &answering("0", &slash), &[ORG]);
+    let result = engine
+        .execute(&plain, Duration::from_millis(1800))
+        .await
+        .unwrap();
+    assert_eq!(result.rows, vec![vec![json!("10/4")]]);
+    // The engine's fixed ratio refusals are the uniform refusal, never a number.
+    for reason in [
+        "ratio_zero_denominator",
+        "unknown_value_in_aggregate",
+        "ratio_refused",
+        "ratio_out_of_range",
+        "operator_not_qualified",
+    ] {
+        let refusal = format!(r#"{{"elapsed_ms":2,"outcome":"refused","reason":"{reason}"}}"#);
+        let engine = fake(&root.0, &answering("0", &refusal), &[ORG]);
+        let error = engine
+            .execute(&run, Duration::from_millis(1800))
+            .await
+            .unwrap_err();
+        assert_eq!(error, QueryError::Refused(reason.into()));
+        assert_eq!(super::worker::refusal_code(&error), "query_refused");
+        let response = crate::query::routes::engine_refusal(&error);
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+}
+
 #[tokio::test]
 async fn admission_bounds_two_per_organization_four_per_task_then_429() {
     let root = Directory::new("admission");
@@ -1261,6 +1424,111 @@ async fn child_campaign() {
         })
         .collect();
     assert_eq!(minutes, oracle);
+
+    // APP-020 (ADR-009 D9.7): the current edition's `rate` view through the
+    // real child and the Rust parent. 1,140,000 bytes over the view's own
+    // ten-minute window is exactly 114,000 bytes a minute (S02).
+    let custom = |view: &str, query: Value, parameters: Value| {
+        QueryRun::for_tests(
+            ORG,
+            PRINCIPAL,
+            APP,
+            WORK,
+            PUBLICATION,
+            DEFINITION,
+            view,
+            query,
+            &parameters,
+            (SOURCE, REVISION, NORMALIZED),
+        )
+    };
+    let current = read_json("contracts/fixtures/northstar.json");
+    let rate_query = current["definition"]["content"]["views"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|view| view["id"] == "rate")
+        .unwrap()["query"]
+        .clone();
+    let rate_run = custom("rate", rate_query, json!({}));
+    let rate = engine.execute(&rate_run, deadline).await.unwrap();
+    assert_eq!(rate.columns, ["total_bytes", "bytes_per_minute"]);
+    assert_eq!(rate.rows, vec![vec![json!("1140000"), json!("114000/1")]]);
+    assert_eq!(
+        rate.column_types["bytes_per_minute"],
+        super::worker::ColumnType::Rational {
+            unit: "byte_per_minute".into()
+        }
+    );
+    assert_eq!(
+        crate::query::page::format_value("114000/1", &rate.column_types["bytes_per_minute"]),
+        "114,000"
+    );
+    let rate_receipt = receipt::build(&rate_run, &rate).unwrap();
+    assert_eq!(receipt::conforms(&rate_receipt.document), Ok(()));
+    assert_eq!(
+        rate_receipt.document["result_digest"],
+        json!(result_digest(&[vec![json!("1140000"), json!("114000/1")]]).unwrap())
+    );
+    // A measure denominator: 1,140,000 bytes in five events is 228,000 each;
+    // with no event the count is zero and the whole result is refused.
+    let events = |field: &str| json!({"input_id": "events", "field_id": field});
+    let mean = json!({"operator_version": 1, "inputs": ["events"], "null_policy": "unknown", "operations": [
+        {"type": "aggregate", "group_by": [], "measures": [
+            {"id": "total_bytes", "operation": "sum", "field": events("bytes")},
+            {"id": "events", "operation": "count", "field": events("bytes")}]},
+        {"type": "ratio", "numerator": "total_bytes", "denominator": {"type": "measure", "id": "events"},
+            "output_field": "mean_bytes", "output_unit": "byte_per_event",
+            "zero_denominator": "error", "rounding": "exact_rational"}]});
+    let per_event = engine
+        .execute(&custom("mean", mean.clone(), window()), deadline)
+        .await
+        .unwrap();
+    assert_eq!(
+        per_event.rows,
+        vec![vec![json!("1140000"), json!("5"), json!("228000/1")]]
+    );
+    let mut nowhere = window();
+    nowhere["destination"] = json!("192.0.2.255");
+    assert_eq!(
+        engine
+            .execute(&custom("mean", mean, nowhere), deadline)
+            .await,
+        Err(QueryError::Refused("ratio_zero_denominator".into()))
+    );
+    // One query, two spellings (its filters in either order): one effective
+    // query, one `predicate_digest`, one result.
+    let filter = |comparison: &str, bytes: &str| {
+        json!({"type": "filter", "field": events("bytes"), "comparison": comparison,
+            "value": {"type": "integer", "unit": "byte", "value": bytes}})
+    };
+    let spelled = |first: Value, second: Value| {
+        let mut query = seeded_query("total");
+        let operations = query["operations"].as_array_mut().unwrap();
+        operations.insert(0, second);
+        operations.insert(0, first);
+        custom("total", query, window())
+    };
+    let (one, other) = (
+        spelled(filter("gte", "100000"), filter("lt", "900000")),
+        spelled(filter("lt", "900000"), filter("gte", "100000")),
+    );
+    assert_ne!(one.view_query(), other.view_query());
+    assert_eq!(one.query(), other.query());
+    let (first, second) = (
+        crate::storage::query_digests(&one).unwrap(),
+        crate::storage::query_digests(&other).unwrap(),
+    );
+    assert_ne!(first.0, second.0, "each stored spelling keeps its identity");
+    assert_eq!(first.1, second.1, "one effective query");
+    let (left, right) = (
+        engine.execute(&one, deadline).await.unwrap(),
+        engine.execute(&other, deadline).await.unwrap(),
+    );
+    assert_eq!(left.rows, right.rows);
+    assert_eq!(left.result_digest, right.result_digest);
+    assert!(left.rows[0][0].is_string(), "some event is in range");
+
     // The lookup view stays refused; a deadline the engine cannot meet fails
     // (expired before launch, or interrupted by the child) and never shows rows.
     assert!(matches!(

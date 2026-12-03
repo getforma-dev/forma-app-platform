@@ -557,6 +557,7 @@ fn view(id: &str, kind: &str) -> WorkView {
         kind: kind.into(),
         integer_columns: Vec::new(),
         column_types: Default::default(),
+        own_window: false,
     }
 }
 /// A result whose integer columns are the byte counts (`total_bytes`,
@@ -596,6 +597,87 @@ fn shows_no_number(card: &CardProps) -> bool {
         && card.rows.is_empty()
         && card.columns.is_empty()
         && !card.message.bytes().any(|b| b.is_ascii_digit())
+}
+
+/// APP-020 review (MAJOR): the only ratio view there is (Northstar `rate`)
+/// declares its own window, and `Data::run_query` refuses a window parameter
+/// for such a view. The page sent its window to every view, so the card read
+/// "You do not have access to this result". The page now sends that view no
+/// window and keeps the destination filter; its released card says whose
+/// time range it used. `storage::query_qualification` proves the same
+/// through the routes, the database and the real engine.
+#[test]
+fn a_view_with_its_own_window_is_sent_no_page_window() {
+    let page = json!({
+        "window": {"start": "2026-10-22T10:00:00Z", "end": "2026-10-22T10:05:00Z"},
+        "destination": "198.51.100.7",
+        "filter_epoch": 1,
+    });
+    let total = view("total", "summary");
+    let rate = WorkView {
+        own_window: true,
+        ..view("rate", "summary")
+    };
+    // Every other view takes the parameters unchanged.
+    assert_eq!(view_parameters(&total, &page), page);
+    // The window stays home; the destination and the filter epoch travel.
+    let sent = view_parameters(&rate, &page);
+    assert_eq!(
+        sent,
+        json!({"destination": "198.51.100.7", "filter_epoch": 1})
+    );
+    // What is sent is what storage accepts for a view with its own window:
+    // it applies to the stored query, where the page's parameters do not.
+    let stored = json!({"operator_version": 1, "inputs": ["events"], "null_policy": "unknown",
+        "operations": [{"type": "aggregate", "group_by": [], "measures": [
+            {"id": "total_bytes", "operation": "sum", "field": {"input_id": "events", "field_id": "bytes"}}]}],
+        "window": {"start": "2026-10-22T10:00:00Z", "end": "2026-10-22T10:10:00Z", "bounds": "half_open"}});
+    let fields = crate::storage::events_fields();
+    let applied =
+        |parameters: &Value| crate::storage::effective_query(parameters, &stored, &fields);
+    assert_eq!(applied(&page), None, "the page window is refused");
+    let effective = applied(&sent).expect("the view runs over its declared window");
+    assert_eq!(effective["window"], stored["window"]);
+    assert_eq!(
+        effective["operations"][0]["value"],
+        json!({"type": "text", "value": "198.51.100.7"})
+    );
+    assert_eq!(view_parameters(&rate, &json!({})), json!({}));
+    assert_eq!(
+        view_parameters(
+            &rate,
+            &json!({"window": {"start": "2026-10-22T10:00:00Z", "end": "2026-10-22T10:05:00Z"}})
+        ),
+        json!({})
+    );
+
+    // The released card: the number, and one sentence about the time range.
+    let released = WorkerResult {
+        column_types: [
+            (
+                "total_bytes".to_owned(),
+                crate::query::worker::ColumnType::Integer,
+            ),
+            (
+                "bytes_per_minute".to_owned(),
+                crate::query::worker::ColumnType::Rational {
+                    unit: "byte_per_minute".into(),
+                },
+            ),
+        ]
+        .into(),
+        ..result(
+            &["total_bytes", "bytes_per_minute"],
+            vec![vec![json!("1140000"), json!("114000/1")]],
+        )
+    };
+    let receipt = receipt_for(&released);
+    let shown = card(&rate, Outcome::Released(&released, &receipt));
+    assert_eq!((shown.state.as_str(), shown.ready), ("ready", true));
+    assert_eq!(shown.summary[1].value, "114,000");
+    assert_eq!(shown.message, crate::query::page::OWN_WINDOW_NOTE);
+    let plain = card(&total, Outcome::Released(&released, &receipt));
+    assert!(plain.ready && plain.message.is_empty());
 }
 
 #[test]

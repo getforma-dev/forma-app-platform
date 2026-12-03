@@ -45,6 +45,25 @@ evidence/APP-012/README.md, are:
    field. Everything else (POLICY, the one-file allowlist, the read-only
    private database, the closed request, the single result line, the 500-row
    page, the deadline and the fixed refusal codes) is unchanged.
+7. (APP-020; ADR-009 D9.7.) `ratio` runs after the one aggregation stage. It
+   never uses DuckDB `/`: the SQL returns the exact integer measures, and
+   `apply_ratios` writes each ratio cell as the unreduced exact text
+   `<numerator>/<denominator>` (a positive denominator, at most 38 digits
+   each), which the Rust parent reduces to the contract's `exact_rational`
+   lowest terms. An operand is a `count` measure of that stage, a `sum` over
+   an `integer` field (never `money` or `decimal`: a ratio column carries no
+   currency exponent or scale, APP-021), a positive integer constant, or the
+   minutes of the query's half-open window (a whole number of minutes). `zero_denominator` is `error`: a zero
+   denominator refuses the whole result (`ratio_zero_denominator`). A measure
+   a ratio reads also counts its field's unknown (NULL) values in a hidden
+   column (`_unknown_<n>`, not a local identifier, so it cannot collide and
+   is never released); any unknown refuses with the contract's
+   `unknown_value_in_aggregate`, never a ratio over the rest. A measure with
+   no value (no row) leaves the ratio unknown (null), never zero. Ratios are
+   computed over the released page only: the extra row that detects
+   truncation never decides a refusal.
+   `lookup` stays refused (`operator_not_qualified`): it needs a second
+   source, which the request does not carry.
 
 Protocol: one JSON request on stdin, exactly one JSON line on stdout. The
 child runs with an empty environment, its three pipes and nothing else
@@ -92,6 +111,10 @@ REQUEST_KEYS = {"organization_id", "source", "query", "deadline_ms", "cache_root
 SOURCE_KEYS = {"source_id", "revision_id", "normalized_digest", "s3_key", "input_id", "fields"}
 RECORD_SOURCE_KEYS = {"kind", "input_id", "fields", "digest"}
 MAX_RECORD_BYTES = 64 * 1024 * 1024
+# The contract's ratio members, constant denominator and `exact_rational` digit bound (ADR-009 D9.6, D9.7).
+RATIO_KEYS = {"type", "numerator", "denominator", "output_field", "output_unit", "zero_denominator", "rounding"}
+POSITIVE_CONSTANT = re.compile(r"[1-9][0-9]{0,17}")
+MAX_RATIONAL_DIGITS = 38
 
 
 class Refused(ValueError):
@@ -169,7 +192,38 @@ def literal_parameter(value, value_type):
     return parameter, ""
 
 
+def window_minutes(query):
+    """The admitted half-open window's whole minutes, or the fixed refusal."""
+    window = query.get("window")
+    require(isinstance(window, dict), "ratio_refused")
+    try:
+        start, end = (datetime.datetime.strptime(window[bound], "%Y-%m-%dT%H:%M:%SZ") for bound in ("start", "end"))
+    except (KeyError, TypeError, ValueError):
+        raise Refused("window_refused") from None
+    seconds = int((end - start).total_seconds())
+    require(seconds > 0 and seconds % 60 == 0, "ratio_refused")
+    return seconds // 60
+
+
+def ratio_operands(query):
+    """The measure ids any ratio of this query reads (their fields' unknown values are counted)."""
+    operands = set()
+    for op in query["operations"]:
+        if isinstance(op, dict) and op.get("type") == "ratio":
+            denominator = op.get("denominator")
+            for operand in (op.get("numerator"), denominator.get("id") if isinstance(denominator, dict) else None):
+                if isinstance(operand, str):
+                    operands.add(operand)
+    return operands
+
+
 def compile_query(query, source_path, input_id="events", fields=FIELDS, records=False):
+    """The SQL and its bound parameters (the copied APP-005 interface); see `compile_plan`."""
+    return compile_plan(query, source_path, input_id, fields, records)[:2]
+
+
+def compile_plan(query, source_path, input_id="events", fields=FIELDS, records=False):
+    """`(sql, params, derived)`: `derived` is what `apply_ratios` computes over the SQL's rows (deviation 7)."""
     require(isinstance(query, dict) and set(query) <= {"operator_version", "inputs", "operations", "null_policy", "window"}
             and query.get("operator_version") == 1 and query.get("null_policy") == "unknown"
             and isinstance(query.get("operations"), list) and 0 < len(query["operations"]) <= 16, "query_shape_refused")
@@ -189,6 +243,10 @@ def compile_query(query, source_path, input_id="events", fields=FIELDS, records=
         sql = "SELECT * FROM read_parquet(?)"
     available = set(types)
     aggregated = False
+    # Deviation 7: the exact integer measures of the one aggregation stage, the
+    # hidden unknown counters of the measures a ratio reads, and the ratios.
+    operands = ratio_operands(query)
+    exact, hidden, ratios = set(), [], []
     if "window" in query:
         require(query["window"].get("bounds") == "half_open", "window_refused")
         for bound in ("start", "end"):
@@ -210,6 +268,8 @@ def compile_query(query, source_path, input_id="events", fields=FIELDS, records=
 
     for index, op in enumerate(query["operations"]):
         source = f"({sql}) AS q{index}"
+        # APP-020: an operation is a typed object; SQL text or any other value is refused, not an engine error.
+        require(isinstance(op, dict) and isinstance(op.get("type"), str), "query_shape_refused")
         kind = op["type"]
         if kind == "filter":
             if aggregated:
@@ -239,6 +299,15 @@ def compile_query(query, source_path, input_id="events", fields=FIELDS, records=
                 # literals are parameter-bound.
                 require(isinstance(item["id"], str) and LOCAL_ID.fullmatch(item["id"]) is not None, "query_shape_refused")
                 measures.append(f'{operator}({value}) AS "{item["id"]}"')
+                # A ratio operand (APP-020 review): a `count`, or a `sum` over an `integer` field. A `sum`
+                # over `money` or `decimal` is minor units or a scaled coefficient, and a ratio column
+                # carries no exponent or scale, so it stays `ratio_refused` until APP-021 defines units.
+                if operator == "count" or (operator == "sum" and types[item["field"]["field_id"]]["type"] == "integer"):
+                    exact.add(item["id"])
+                if item["id"] in operands:
+                    # Never a local identifier (it starts with `_`), so no field or measure collides.
+                    hidden.append(f"_unknown_{len(hidden)}")
+                    measures.append(f'count(*) FILTER (WHERE {value} IS NULL) AS "{hidden[-1]}"')
             sql = f"SELECT {', '.join(groups + measures)} FROM {source}"
             if groups:
                 sql += " GROUP BY " + ", ".join(groups) + " ORDER BY " + ", ".join(groups)
@@ -268,10 +337,72 @@ def compile_query(query, source_path, input_id="events", fields=FIELDS, records=
             if index != len(query["operations"]) - 1:
                 raise Refused("pagination must be last; totals use full filtered input")
             sql = f"SELECT * FROM {source} LIMIT {int(op['rows']) + 1}"
+        elif kind == "ratio":
+            # Deviation 7. Nothing of a ratio enters the SQL: `apply_ratios` computes it from the exact measures.
+            require(aggregated and set(op) == RATIO_KEYS and op["zero_denominator"] == "error"
+                    and op["rounding"] == "exact_rational", "ratio_refused")
+            output, denominator = op["output_field"], op["denominator"]
+            require(isinstance(output, str) and LOCAL_ID.fullmatch(output) is not None and output not in available
+                    and all(output != ratio["output"] for ratio in ratios)
+                    and isinstance(op["output_unit"], str) and LOCAL_ID.fullmatch(op["output_unit"]) is not None, "ratio_refused")
+            # An operand is an exact integer measure of the aggregation stage: never a group
+            # field, a `min`/`max` (which keeps a text or date type), a `sum` of money or
+            # decimal (no unit or scale semantics yet, APP-021) or another ratio.
+            require(isinstance(op["numerator"], str) and op["numerator"] in exact and isinstance(denominator, dict), "ratio_refused")
+            if denominator.get("type") == "measure":
+                require(set(denominator) == {"type", "id"} and isinstance(denominator["id"], str) and denominator["id"] in exact, "ratio_refused")
+                divisor = {"measure": denominator["id"]}
+            elif denominator.get("type") == "constant":
+                require(set(denominator) == {"type", "value", "unit"} and isinstance(denominator["value"], str)
+                        and POSITIVE_CONSTANT.fullmatch(denominator["value"]) is not None
+                        and isinstance(denominator["unit"], str) and LOCAL_ID.fullmatch(denominator["unit"]) is not None, "ratio_refused")
+                divisor = {"constant": int(denominator["value"])}
+            elif denominator.get("type") == "window_minutes":
+                require(set(denominator) == {"type"}, "ratio_refused")
+                divisor = {"constant": window_minutes(query)}
+            else:
+                raise Refused("ratio_refused")
+            ratios.append({"output": output, "numerator": op["numerator"], **divisor})
         else:
             raise Refused(f"operator {kind} is not qualified (no fallback)")
     # Bound transferred rows independently of full-input totals.
-    return "SELECT * FROM (" + sql + ") AS bounded_result LIMIT 501", params
+    return "SELECT * FROM (" + sql + ") AS bounded_result LIMIT 501", params, {"hidden": hidden, "ratios": ratios}
+
+
+def apply_ratios(columns, rows, derived):
+    """Deviation 7 over the encoded rows: refuse any unknown value under a ratio operand,
+    drop the hidden counters, and append each ratio as exact `<numerator>/<denominator>` text."""
+    if not derived["hidden"] and not derived["ratios"]:
+        return columns, rows
+    position = {name: index for index, name in enumerate(columns)}
+    require(len(position) == len(columns) and all(name in position for name in derived["hidden"])
+            and all(ratio["numerator"] in position and ratio.get("measure", ratio["numerator"]) in position
+                    and ratio["output"] not in position for ratio in derived["ratios"]), "ratio_refused")
+    kept = [index for index, name in enumerate(columns) if name not in derived["hidden"]]
+
+    def exact(cell):
+        # `encode_rows` writes an exact integer as its decimal text; a measure with no value is None.
+        return None if cell is None else integer_literal(cell)
+
+    result = []
+    for row in rows:
+        if any(exact(row[position[name]]) != 0 for name in derived["hidden"]):
+            raise Refused("unknown_value_in_aggregate")
+        cells = [row[index] for index in kept]
+        for ratio in derived["ratios"]:
+            numerator = exact(row[position[ratio["numerator"]]])
+            denominator = ratio["constant"] if "constant" in ratio else exact(row[position[ratio["measure"]]])
+            if denominator == 0:
+                raise Refused("ratio_zero_denominator")
+            if numerator is None or denominator is None:
+                cells.append(None)  # Unknown stays unknown, never zero.
+                continue
+            if denominator < 0:
+                numerator, denominator = -numerator, -denominator
+            require(max(len(str(abs(numerator))), len(str(denominator))) <= MAX_RATIONAL_DIGITS, "ratio_out_of_range")
+            cells.append(f"{numerator}/{denominator}")
+        result.append(cells)
+    return [columns[index] for index in kept] + [ratio["output"] for ratio in derived["ratios"]], result
 
 
 def file_digest(path):
@@ -407,7 +538,7 @@ def execute(request, start):
         require(not any(scratch.iterdir()), "scratch_refused")
         path = cached_source(request["cache_root"], request["organization_id"], request["source"])
     query = request["query"]
-    sql, params = compile_query(query, path, request["source"]["input_id"], request["source"]["fields"], records=records)
+    sql, params, derived = compile_plan(query, path, request["source"]["input_id"], request["source"]["fields"], records=records)
     columns, rows = run_sql(scratch, [path], sql, params, deadline_seconds=request["deadline_ms"] / 1000, start=start)
     last = query["operations"][-1]
     limit = last.get("rows") if last["type"] == "limit" else None
@@ -416,6 +547,9 @@ def execute(request, start):
         rows = rows[:limit]
     elif len(rows) > 500:
         raise Refused("narrow_the_query")
+    # Deviation 7: ratios are computed over the released page only, so the extra row that
+    # detects truncation never decides a refusal.
+    columns, rows = apply_ratios(columns, rows, derived)
     if time.monotonic() - start >= request["deadline_ms"] / 1000:
         raise Deadline("result withheld after deadline")
     return {"outcome": "rows", "columns": columns, "rows": rows, "truncated_page": truncated, "partial": False,

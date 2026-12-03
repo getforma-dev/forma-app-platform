@@ -31,7 +31,10 @@
 //! They are applied to the view's stored query here, so the engine receives
 //! one effective typed query whose digest is the receipt's
 //! `predicate_digest`; the stored view query's digest is its `query_digest`.
-//! No money, ratio or lookup is ever added.
+//! No money, ratio or lookup is ever added. The effective query is always in
+//! its normal form (`admission::digest::normal_query`, APP-020), so one
+//! query has one `predicate_digest` however its filters were spelled; the
+//! stored view's `query_digest` stays the identity of the value as authored.
 //!
 //! ADR-011 pitch library (APP-094): a view reads one `source` input of any
 //! admitted contract shape, not only `events_v1`. The run carries that input
@@ -356,7 +359,8 @@ impl Parameters {
     /// library convention, `contracts/fixtures/library/catalog.json`
     /// `window_field`/`destination_field`); otherwise `None`, so the
     /// parameter is refused rather than recorded in a receipt without
-    /// having run.
+    /// having run. The answer is the query's normal form (APP-020): the
+    /// value the engine receives and `predicate_digest` names.
     pub(super) fn apply(&self, query: &Value, fields: &[Value]) -> Option<Value> {
         let mut query = query.as_object()?.clone();
         let input = query
@@ -385,8 +389,25 @@ impl Parameters {
                     "comparison": "eq", "value": {"type": "text", "value": destination}}),
             );
         }
-        Some(Value::Object(query))
+        digest::normal_query(&Value::Object(query)).ok()
     }
+}
+
+/// The outline of an admitted definition, for tests outside this module.
+#[cfg(test)]
+pub(crate) fn tests_outline(admitted: &admission::AdmittedDefinition) -> WorkOutline {
+    outline(&admitted.canonical).expect("an admitted definition has an outline")
+}
+
+/// What [`Parameters::apply`] answers for request `parameters`, for tests
+/// outside this module (`query::routes::view_parameters`, APP-020 review).
+#[cfg(test)]
+pub(crate) fn effective_query(
+    parameters: &Value,
+    stored: &Value,
+    fields: &[Value],
+) -> Option<Value> {
+    parse_parameters(parameters)?.apply(stored, fields)
 }
 
 fn local_id(value: &str) -> bool {
@@ -867,9 +888,9 @@ impl Data {
     }
 }
 
-/// APP-005's qualified operator subset: a view whose query uses any other
-/// operator (`ratio`, `lookup`) is not listed, since the engine would only
-/// refuse it (APP-012 review m10).
+/// APP-005's qualified operator subset, which authoring offers
+/// (`composer::prompt`): the composer's examples and its runnable rule name
+/// these six. A stored view may also use `ratio` ([`ENGINE_OPERATORS`]).
 pub const QUALIFIED_OPERATORS: [&str; 6] = [
     "filter",
     "project",
@@ -879,10 +900,24 @@ pub const QUALIFIED_OPERATORS: [&str; 6] = [
     "limit",
 ];
 
-/// One view of a saved work's pinned definition that the Phase 1 query path
-/// can run: it carries a typed query over exactly one `source` input using
-/// only [`QUALIFIED_OPERATORS`] (APP-005's qualified subset). Forms, notes,
-/// multi-input views and views with an unqualified operator are not listed.
+/// The operators the engine child runs (APP-020): the qualified six and
+/// `ratio` (ADR-009 D9.7: exact integer operands, reduced by the parent). A
+/// view whose query uses any other operator (`lookup`) is not listed, since
+/// the engine would only refuse it (APP-012 review m10).
+pub const ENGINE_OPERATORS: [&str; 7] = [
+    "filter",
+    "project",
+    "aggregate",
+    "time_bucket",
+    "sort",
+    "limit",
+    "ratio",
+];
+
+/// One view of a saved work's pinned definition that the query path can run:
+/// it carries a typed query over exactly one `source` or records input using
+/// only [`ENGINE_OPERATORS`]. Forms, notes, multi-input views and views with
+/// an operator the engine does not run are not listed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorkView {
     pub id: String,
@@ -897,6 +932,11 @@ pub struct WorkView {
     /// of the stored query over its input's contract fields): how the page
     /// and the canvas display each value (APP-093 review M4).
     pub column_types: BTreeMap<String, ColumnType>,
+    /// The stored query declares its own `window` (the Northstar `rate`
+    /// view). [`Parameters::apply`] refuses a window parameter for such a
+    /// view, so the work page and the canvas send it none: it runs over its
+    /// declared window and keeps the destination filter (APP-020 review).
+    pub own_window: bool,
 }
 /// Trusted presentation metadata from the pinned, re-admitted definition.
 /// This grants no query or command authority. Unsupported data views remain
@@ -1009,7 +1049,7 @@ fn outline(content: &[u8]) -> Result<WorkOutline> {
                 operations.iter().all(|op| {
                     op.get("type")
                         .and_then(Value::as_str)
-                        .is_some_and(|kind| QUALIFIED_OPERATORS.contains(&kind))
+                        .is_some_and(|kind| ENGINE_OPERATORS.contains(&kind))
                 })
             });
         if let (Some(fields), Some(query), true) = (fields, query, qualified) {
@@ -1022,6 +1062,7 @@ fn outline(content: &[u8]) -> Result<WorkOutline> {
                 kind: label(view.get("kind"))?,
                 integer_columns: integer_backed(&column_types).into_iter().collect(),
                 column_types,
+                own_window: query.get("window").is_some(),
             });
         }
     }
@@ -1987,8 +2028,10 @@ mod tests {
             {"id": "total", "title": "total", "kind": "summary", "query": {"inputs": ["events"], "operations": aggregate}},
             {"id": "destinations", "title": "destinations", "kind": "table", "query": {"inputs": ["events", "inventory"], "operations": [{"type": "lookup"}]}},
             {"id": "record_observation", "title": "record observation", "kind": "form"},
-            // Edition two's `rate`: one input, but a ratio the engine refuses (m10).
-            {"id": "rate", "title": "rate", "kind": "summary", "query": {"inputs": ["events"], "operations": [{"type": "aggregate", "group_by": [], "measures": []}, {"type": "ratio"}]}},
+            // Edition two's `rate`: one input and a ratio, which the engine runs (APP-020).
+            {"id": "rate", "title": "rate", "kind": "summary", "query": {"inputs": ["events"], "operations": [{"type": "aggregate", "group_by": [], "measures": [{"id": "total_bytes", "operation": "sum", "field": {"input_id": "events", "field_id": "bytes"}}]}, {"type": "ratio", "output_field": "bytes_per_minute", "output_unit": "byte_per_minute"}], "window": {"start": "2026-10-22T10:00:00Z", "end": "2026-10-22T10:10:00Z", "bounds": "half_open"}}},
+            // One input, but an operator outside the engine's set stays unlisted (m10).
+            {"id": "joined", "title": "joined", "kind": "table", "query": {"inputs": ["events"], "operations": [{"type": "lookup"}]}},
             {"id": "timeline", "title": "timeline", "kind": "timeline", "query": {"inputs": ["events"], "operations": [{"type": "time_bucket"}, {"type": "aggregate"}, {"type": "sort"}, {"type": "limit"}]}}
         ]});
         let listed = outline(&admission::encode(&content).unwrap()).unwrap();
@@ -1999,9 +2042,31 @@ mod tests {
                 .iter()
                 .map(|v| v.id.as_str())
                 .collect::<Vec<_>>(),
-            ["status", "total", "timeline"]
+            ["status", "total", "rate", "timeline"]
         );
-        assert_eq!(listed.views[2].kind, "timeline");
+        assert_eq!(listed.views[3].kind, "timeline");
+        // The ratio's output is typed as an exact rational in its unit (this
+        // outline's inputs declare no fields, so the sum has no type here).
+        assert_eq!(
+            listed.views[2].column_types,
+            BTreeMap::from([(
+                "bytes_per_minute".to_owned(),
+                ColumnType::Rational {
+                    unit: "byte_per_minute".into()
+                }
+            )])
+        );
+        assert!(listed.views[2].integer_columns.is_empty());
+        // Only `rate` declares its own window: the page and the canvas send
+        // it no window parameter (APP-020 review).
+        assert_eq!(
+            listed
+                .views
+                .iter()
+                .map(|v| v.own_window)
+                .collect::<Vec<_>>(),
+            [false, false, true, false]
+        );
         assert_eq!(
             outline(&admission::encode(&json!({"views": []})).unwrap()),
             Err(Error::Unavailable)
@@ -2016,7 +2081,7 @@ mod tests {
             {"id":"table","title":"Table","kind":"table","query":{"inputs":["source"],"operations":[{"type":"project"}]}},
             {"id":"note","title":"Instructions","kind":"note","text":"Plain text stays plain"},
             {"id":"form","title":"Add item","kind":"form","command_id":"add"},
-            {"id":"later","title":"Unsupported calculation","kind":"summary","query":{"inputs":["source"],"operations":[{"type":"ratio"}]}}
+            {"id":"later","title":"Unsupported calculation","kind":"summary","query":{"inputs":["source"],"operations":[{"type":"lookup"}]}}
         ], "default_layout":[
             {"view_id":"table","row":2,"column":6,"width":6},
             {"view_id":"note","row":0,"column":0,"width":12},
@@ -2115,6 +2180,41 @@ mod tests {
                 .unwrap()
                 .apply(&stock, &inventory),
             Some(stock)
+        );
+        // APP-020: the effective query is the normal form. Two spellings of
+        // one view (its filters in either order) and the destination
+        // parameter give one effective query and one `predicate_digest`.
+        let filter = |field: &str, value: &str| {
+            json!({"type": "filter", "field": {"input_id": "traffic", "field_id": field},
+                "comparison": "eq", "value": {"type": "text", "value": value}})
+        };
+        let spelled = |first: Value, second: Value| {
+            let mut view = outbound.clone();
+            let operations = view["operations"].as_array_mut().unwrap();
+            operations.insert(0, second);
+            operations.insert(0, first);
+            view
+        };
+        let (one, other) = (
+            spelled(filter("region", "emea"), filter("asset", "worker-17")),
+            spelled(filter("asset", "worker-17"), filter("region", "emea")),
+        );
+        assert_ne!(one, other);
+        let (first, second) = (
+            parameters.apply(&one, &traffic).unwrap(),
+            parameters.apply(&other, &traffic).unwrap(),
+        );
+        assert_eq!(first, second);
+        let kinds: Vec<&str> = first["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|operation| operation["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["filter", "filter", "filter", "aggregate"]);
+        assert_eq!(
+            digest::normal_query_digest(&first).unwrap(),
+            digest::digest(digest::QUERY, &admission::encode(&second).unwrap())
         );
     }
 
