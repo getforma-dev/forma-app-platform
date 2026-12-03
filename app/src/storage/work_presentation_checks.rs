@@ -101,24 +101,71 @@ pub(super) async fn run(
         Err(Error::Denied)
     ));
     // 2026-12-03 composed-app closure (APP-157 box 3): an active member of
-    // the same organization who does not own the app is never offered the
-    // editor, and cannot adopt a publication by replaying the owner's exact
-    // premises. The work is read back unchanged below.
+    // the same organization who does not own the app. With no grant on this
+    // work they are refused at the first gate of both calls, the record-read
+    // precheck, before any presentation rule is asked.
     let unrelated = request(stores, ORG, AUTHOR, 1);
-    match stores
-        .workspace
-        .work_presentation(&unrelated, app, work)
-        .await
-    {
-        Err(Error::Denied) => {}
-        Ok(seen) => assert!(!seen.can_edit),
-        Err(other) => panic!("a member who is not the owner: {other:?}"),
-    }
+    assert!(matches!(
+        stores
+            .workspace
+            .work_presentation(&unrelated, app, work)
+            .await,
+        Err(Error::Denied)
+    ));
     for candidate in [&left, &right] {
         assert_eq!(
             stores
                 .workspace
                 .adopt_presentation(&unrelated, app, work, &before, candidate)
+                .await,
+            Err(Error::Denied)
+        );
+    }
+    // The stronger case: the owner shares the work with that member as a
+    // contributor, so the record-read gate now passes (the read below
+    // answers). The presentation rules themselves must refuse: the reader is
+    // not offered the editor (not the owner principal), and replaying the
+    // owner's exact premises adopts neither publication (edit authority,
+    // then the owner and publication-author comparisons). The work is read
+    // back unchanged below.
+    stores
+        .workspace
+        .share_work(
+            member,
+            app,
+            work,
+            Audience::Member(AUTHOR),
+            ShareRole::Contributor,
+            ShareMode::Set,
+        )
+        .await
+        .unwrap();
+    let seen = stores
+        .workspace
+        .work_presentation(&unrelated, app, work)
+        .await
+        .expect("a contributor shared in reads the work's presentation");
+    assert!(
+        !seen.can_edit,
+        "a contributor who is not the owner is not offered the editor"
+    );
+    assert_eq!(
+        (&seen.publication, seen.version, &seen.digest),
+        (&before.publication, before.version, &before.digest)
+    );
+    for candidate in [&left, &right] {
+        assert_eq!(
+            stores
+                .workspace
+                .adopt_presentation(&unrelated, app, work, &before, candidate)
+                .await,
+            Err(Error::Denied)
+        );
+        // Their own honest read (`can_edit` false) is refused as well.
+        assert_eq!(
+            stores
+                .workspace
+                .adopt_presentation(&unrelated, app, work, &seen, candidate)
                 .await,
             Err(Error::Denied)
         );

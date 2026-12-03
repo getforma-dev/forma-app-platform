@@ -45,7 +45,7 @@ Saving a design (`POST /v1/work/{app}/{work}/presentation`) is the one write. It
 
 A theme is four tokens from four closed lists: 3 modes, 9 accents, 4 densities, 2 fonts (`validate.rs:1128–1164`). Any other value, any extra key, and any string that looks like CSS or a URL refuses the whole definition. The browser checks the same lists again and treats anything else as no theme (`presentation.ts:54–58`). The tokens become four `data-app-*` attributes (`presentation.ts:72–73`); the colors themselves are in the product's own stylesheet.
 
-Nothing that decides a right reads a token. `project` filters sections and actions by the released ids and copies the tokens through (`presentation.rs:48–62`, `74–91`). Adoption proves that a new publication differs from the old one only in `presentation` (`work_presentation.rs:132`), so a theme change cannot carry a change to data, commands or bindings. The new tests run all 324 token combinations through admission and projection and through the browser dispatcher: the actions, sections and data content are the same every time, and losing authority clears the header and an open dialog every time.
+Nothing that decides a right reads a token. `project` filters sections and actions by the released ids and copies the tokens through (`presentation.rs:48–62`, `74–91`). Adoption proves that a new publication differs from the old one only in `presentation` (`work_presentation.rs:132`), so a theme change cannot carry a change to data, commands or bindings. The new tests run 324 theme objects (216 distinct token combinations, plus the font left out) through admission and projection and through the browser dispatcher: the actions, sections and data content are the same every time, and losing authority clears the header and an open dialog every time.
 
 One product gap, not a code defect: the Edit app dialog has no preview. It has a Save button only. The one preview in the product is the browser-local Shape theme, which applies only while the app has no published design (`presentation.ts:63–71`). APP-157's first acceptance clause asks for "previews and explicitly saves", so that box stays open.
 
@@ -114,7 +114,7 @@ In `app/admin/test/presentation.test.ts` (the browser dispatcher):
 - "reduced motion and the narrow layout cover the composed app and its dialog whatever the theme"
 - "accent text, refusals and muted text keep 4.5:1 on the page and the panel for every accent and mode"
 
-In `app/src/storage/work_presentation_checks.rs` (the composer campaign): an active member of the same organization who does not own the app is not offered the editor and cannot adopt a publication by replaying the owner's exact premises; the work is read back unchanged.
+In `app/src/storage/work_presentation_checks.rs` (the composer campaign): an active member of the same organization who does not own the app. With no grant on the work that member is refused at the record-read gate. Shared in as a contributor (added in the corrections below), the member reads the presentation, is not offered the editor and cannot adopt a publication with the owner's exact premises or with their own; the work is read back unchanged.
 
 Each new test was shown to fail once. Seven deliberate breaks were made, one at a time, and then restored:
 
@@ -130,9 +130,30 @@ Each new test was shown to fail once. Seven deliberate breaks were made, one at 
 
 ## The composer campaign
 
-`just campaign composer` passed on this tree with the added check: 26 checks, `passed: true`, 30.06 seconds, against a disposable PostgreSQL container ([report](composer-campaign-2026-12-03.json)). The three presentation checks are in it. The added assertions run inside the first of them ("APP-155/157: two admitted presentation publications race for one exact work…"); its name is unchanged, so the count of checks is unchanged.
+`just campaign composer` passed on this tree with the added check: 26 checks, `passed: true`, 30.06 seconds, against a disposable PostgreSQL container. It was run again with the corrected assertions described below: 26 checks, `passed: true`, 65.90 seconds on a loaded machine. The committed [report](composer-campaign-2026-12-03.json) is that second run. The three presentation checks are in it. The added assertions run inside the first of them ("APP-155/157: two admitted presentation publications race for one exact work…"); its name is unchanged, so the count of checks is unchanged.
 
-The added assertions were not broken on purpose. Three separate rules each refuse that member (the `edit_definition` grant, the owner comparison, and the publication's author), so removing one rule would not make the assertions fail.
+The first version of the added assertions never reached a presentation rule, and this paragraph first gave the wrong reason for not breaking them. The member used (`AUTHOR`) had no grant on the template member's work, so both `work_presentation` and `adopt_presentation` refused at their first gate, the `RecordRead` precheck (`work_presentation.rs:64` and `:105`), a fourth rule that comes before the three named here. The assertion also accepted a refusal where it claimed to see `can_edit` false.
+
+Corrected the same day (review of PR #209): the campaign keeps the no-grant case as an exact `Denied`, then the owner shares the work with that member as a contributor (`share_work`, `Audience::Member(AUTHOR)`, as `composer_qualification.rs:780` does). The read now answers, with `can_edit` false and the owner's publication, version and digest, and adoption is `Denied` for both candidate publications, with the owner's premises and with the member's own honest read. `just campaign composer` passed with them: 26 checks, `passed: true`, 65.90 seconds on a loaded machine, against a disposable PostgreSQL container.
+
+These assertions were not broken on purpose. The answered read shows the record-read gate was passed. After it, the editor is withheld by the owner comparison before `edit_definition` is asked (`work_presentation.rs:72–73`), and adoption is refused by `edit_definition` (`:107`), then the owner comparison (`:117`), then the publication's author (`:124`), so removing one rule would not make the adoption assertions fail.
+
+## Corrections after the review of PR #209 (2026-12-03)
+
+- **Which rule refused the unrelated member.** See "The composer campaign" above: the record-read gate, not the three presentation rules. The campaign now covers the stronger case of a member who can read the work and does not own it.
+- **"All 324 token combinations" overcounted.** The grammar has 3 modes, 9 accents, 4 densities and 2 fonts: 216 distinct combinations. The tests also run each with the font left out, which projects to `default`, so 324 theme objects are run. Section 3 now says so.
+- **A late record result for another work or account had no test.** APP-159 box 6 was ticked on the prior-filter case alone. Two tests were added to `app/admin/test/record-components-controller.test.ts`; they run the real controller and renderer on a small element tree, with a `fetch` that answers only when told and ignores the abort signal, so only the controller's own fence can stop the answer:
+  - "a result for one work never replaces another work's views, and a closed work's late result is dropped"
+  - "a late result is dropped once the account's access is lost, and no old value stays on screen"
+
+  Two deliberate breaks, one at a time, then restored:
+
+  | Break | Tests that failed |
+  | --- | --- |
+  | The work scope check (`belongs`) answers yes for every work | the first |
+  | The generation fence after the response is removed | both |
+
+  Limit: these are unit tests at the browser controller. No browser run delays a response across another work or account.
 
 ## The retained results, failures and fixes
 

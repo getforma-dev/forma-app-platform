@@ -659,6 +659,8 @@ mod tests {
                 }
             }
         }
+        // 324 theme objects: 216 distinct token combinations (3 modes, 9
+        // accents, 4 densities, 2 fonts), each also run with the font left out.
         assert_eq!(combinations, 3 * 9 * 4 * 3);
     }
 }

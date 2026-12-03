@@ -269,6 +269,7 @@ test('no theme combination changes the actions, the dialog or the invalidation',
     assert.equal(root.querySelector('dialog'), null); assert.equal(root.querySelector('[data-app-action]'), null); assert.equal(root.dataset.presentation, '{}');
     assert.equal(input.value, 'Unsent draft'); assert.equal(key.value, 'original-key'); c.dispose(); combinations++;
   }
+  // 324 theme objects: 216 distinct token combinations (3 modes, 9 accents, 4 densities, 2 fonts), each also run with the font left out.
   assert.equal(combinations, 3 * 9 * 4 * 3);
   // A token outside the lists is no theme at all: the whole presentation falls back.
   for (const theme of [{ mode: 'dark', accent: 'green', density: 'compact', font: 'serif' }, { mode: 'dark;--app-ink:url(x)' }, { accent: 'green', onclick: 'x' }, { density: '0' }]) {
