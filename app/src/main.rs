@@ -3615,7 +3615,7 @@ mod tests {
         // its value early and leave `&gt;&lt;img`, `src=x` and `onerror=…`
         // as attributes of their own, which the name allowlist refuses. Every
         // value that carries the break carries it as `&quot;&gt;&lt;img`.
-        const NAMES: [&str; 45] = [
+        const NAMES: [&str; 46] = [
             "action",
             "aria-hidden",
             "aria-label",
@@ -3640,6 +3640,8 @@ mod tests {
             "method",
             "name",
             "nonce",
+            // APP-090: a ready or empty view's receipt starts expanded.
+            "open",
             "pathLength",
             "rel",
             "role",
@@ -3672,6 +3674,7 @@ mod tests {
         let space = |b: u8| b.is_ascii_whitespace();
         let mut carriers = std::collections::BTreeSet::new();
         let mut tags = 0;
+        let mut opened = 0;
         let mut at = 0;
         while let Some(offset) = body[at..].find('<') {
             let start = at + offset;
@@ -3708,6 +3711,12 @@ mod tests {
                 let name = &body[i..end];
                 assert!(allowed(name), "<{tag} {name}>");
                 i = end;
+                // `open` is the receipt's own bare boolean: on no other
+                // element, and never with a value a string could reach.
+                if name == "open" {
+                    assert!(tag == "details" && bytes[i] != b'=', "<{tag} open>");
+                    opened += 1;
+                }
                 if bytes[i] != b'=' {
                     continue;
                 }
@@ -3746,6 +3755,10 @@ mod tests {
             at = i;
         }
         assert!(tags > 500, "{tags} start tags");
+        assert!(
+            opened > 0 && opened == body.matches("<details class=\"receipt\" open>").count(),
+            "{opened} open attributes"
+        );
         for carrier in [
             "dd title",
             "option value",
