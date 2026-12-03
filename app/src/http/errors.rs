@@ -1,7 +1,8 @@
 //! APP-217: the themed page a person sees when a browser navigation meets
 //! one of the shared refusals. The refusal is decided exactly as before.
-//! This pass sits inside `finish`, the outermost layer of `uniform` and
-//! `uniform_with_many`. It replaces the body only when the request is a
+//! In `uniform` and `uniform_with_many`, `request_id` is the outermost
+//! layer, `finish` is just inside it, and this pass sits inside `finish`.
+//! It replaces the body only when the request is a
 //! top-level navigation and the answer is a covered `application/problem+json`
 //! refusal. The status and every header the refusal carried stay
 //! (`no-store`, `nosniff`, `no-referrer`, `Retry-After`). The page adds its

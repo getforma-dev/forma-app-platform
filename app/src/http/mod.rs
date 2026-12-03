@@ -214,10 +214,11 @@ pub fn uniform_with_many(router: Router, long: Vec<(&'static str, Router)>) -> R
         .layer(middleware::map_response(finish))
         .layer(middleware::from_fn(request_id))
 }
-/// The outermost pass over every answer: no `Allow` (G8) and the transport
-/// security header (APP-215). Just inside it, APP-217's `errors::error_pages`
-/// gives a browser navigation the themed page for a covered refusal; `finish`
-/// runs after it, so that page carries HSTS and no `Allow` like the JSON.
+/// The pass over every answer just inside `request_id`, which is the
+/// outermost layer: no `Allow` (G8) and the transport security header
+/// (APP-215). Inside `finish`, APP-217's `errors::error_pages` gives a browser
+/// navigation the themed page for a covered refusal; `finish` runs after it,
+/// so that page carries HSTS and no `Allow` like the JSON.
 async fn finish(mut response: Response) -> Response {
     response.headers_mut().remove(header::ALLOW);
     response.headers_mut().insert(
@@ -241,6 +242,11 @@ pub const REQUEST_ID: header::HeaderName = header::HeaderName::from_static("x-re
 /// put its own text into a log line or a header. The header is appended last,
 /// after `finish`, with the same name on every answer, so the uniform 404's
 /// header order is unchanged (only the value differs, as `Date` does).
+///
+/// The id is scoped to the request's own task. `config::logs::in_request`
+/// names what that leaves out: spawned work not carried with
+/// `in_current_request`, the events pump, and a streaming body polled after
+/// this pass has returned.
 pub async fn request_id(request: Request, next: Next) -> Response {
     let id = new_request_id();
     let mut response = crate::config::logs::in_request(id.clone(), next.run(request)).await;

@@ -347,8 +347,33 @@ pub mod logs {
     /// the `x-request-id` header, so the id a user reports finds the request's
     /// lines, its `http.server_error` included. A line logged outside any
     /// request (startup, readiness, the sweeper) has no `request_id`.
+    ///
+    /// The id lives in a task-local, so it does not follow work that leaves
+    /// the request's task. Work spawned off a request keeps the id only when
+    /// it is spawned under [`in_current_request`], as the composer's
+    /// background transform is. Known gaps, whose lines carry no
+    /// `request_id`: the events pump (`events::routes`, one task for the
+    /// whole life of a stream), and anything logged while a streaming body
+    /// is polled after `http::request_id` has returned the answer.
     pub async fn in_request<F: std::future::Future>(id: String, future: F) -> F::Output {
         REQUEST_ID.scope(id, future).await
+    }
+
+    /// `future`, to run as the request the caller is serving now: the id is
+    /// read here, on the request's task, and scoped again wherever the
+    /// future runs. For work a handler spawns (`tokio::spawn`) that should
+    /// log under the request that started it. Outside any request it is
+    /// `future` unchanged.
+    pub fn in_current_request<F: std::future::Future>(
+        future: F,
+    ) -> impl std::future::Future<Output = F::Output> {
+        let id = request_id();
+        async move {
+            match id {
+                Some(id) => in_request(id, future).await,
+                None => future.await,
+            }
+        }
     }
 
     /// The id of the request the current task is serving, if any.
@@ -579,6 +604,53 @@ pub mod logs {
                     assert!(line[key].is_string(), "{key}: {line}");
                 }
             }
+        }
+
+        /// APP-219 item 4 (review of PR #179): the id is a task-local, so a
+        /// task spawned off a request loses it, and its lines carry no
+        /// `request_id`. Spawned under `in_current_request` the task logs
+        /// under the request that started it, also after that request has
+        /// ended; outside any request the helper adds nothing.
+        #[tokio::test]
+        async fn work_spawned_off_a_request_keeps_its_id_only_when_carried() {
+            let lines = Lines::default();
+            let _logs = tracing::subscriber::set_default(lines.subscriber());
+            let id = "fedcba9876543210fedcba9876543210".to_owned();
+            let (bare, carried) = in_request(id.clone(), async {
+                let bare = tokio::spawn(async {
+                    tracing::info!(event = "spawned.bare");
+                    request_id()
+                });
+                let carried = tokio::spawn(in_current_request(async {
+                    tracing::info!(event = "spawned.carried");
+                    request_id()
+                }));
+                (bare, carried)
+            })
+            .await;
+            // Both run only now, after the request that spawned them ended.
+            assert_eq!(bare.await.unwrap(), None);
+            assert_eq!(carried.await.unwrap().as_deref(), Some(id.as_str()));
+            let outside = tokio::spawn(in_current_request(async {
+                tracing::info!(event = "spawned.outside");
+                request_id()
+            }));
+            assert_eq!(outside.await.unwrap(), None);
+            let text = lines.text();
+            let parsed = lines.parsed();
+            assert_eq!(parsed.len(), 3, "{text}");
+            let line = |event: &str| {
+                parsed
+                    .iter()
+                    .find(|line| line["event"] == event)
+                    .unwrap_or_else(|| panic!("{event}: {text}"))
+            };
+            assert!(line("spawned.bare").get("request_id").is_none(), "{text}");
+            assert_eq!(line("spawned.carried")["request_id"], id.as_str());
+            assert!(
+                line("spawned.outside").get("request_id").is_none(),
+                "{text}"
+            );
         }
 
         #[test]
