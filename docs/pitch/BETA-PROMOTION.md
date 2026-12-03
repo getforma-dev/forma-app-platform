@@ -126,7 +126,9 @@ The service image carries the sealed parser that reads uploaded CSV and XLSX fil
 
 **The check reports and does not refuse yet.** `ENFORCED` in that module is `False`, and a promotion without a record prints `PARSER_RECORD_NOT_ENFORCED` in the prepare log and continues. To arm it: commit the record that a `main` push run of `parser-release.yml` uploads as `app-017-parser-record`; wait for a promotion whose packet shows `admitted: true`; then set `ENFORCED = True` in a reviewed change, and give the promotion test suites' runners an admitting check. Once armed, an image whose manifest has no verified record is refused before anything is reserved. A record can be verified only while its run's artifact exists (90 days), so commit a fresh record before then, and after any change to `parser/`, its toolchain or its base image.
 
-The qualify job also refuses a service image whose build log does not show cargo compiling `parser-guest` and `parser-host`: a release image never takes its parser from a cache.
+The qualify job also refuses a service image whose build log does not show cargo compiling `parser-guest` and `parser-host`: a release image never takes its parser from a cache. The refusal reads `the service image's parser was not compiled in this build; a release image is built cold` and comes before any AWS call. If it appears on a build that was cold, Buildx printed cargo's lines in a form the check does not read: take `build-service.log` from that run's `beta-build-failure-<commit>` artifact (kept 3 days), correct `COMPILED` in `ops/promotion/parser_record.py` in a reviewed change, and add the log's two lines to `ColdBuildTests`.
+
+**Worst-case wait once a record is committed.** With a record to verify, the check makes up to four GitHub API calls and gives up after `TIMEOUT_SECONDS` (900). A slow GitHub can therefore hold `prepare` for up to 15 minutes before the lease is taken; the job's own timeout still covers it. Without a record it answers `no_record` in under a second. Consider lowering the value to about 300 in the change that arms `ENFORCED`.
 
 ## Deployment state and failures
 

@@ -1105,11 +1105,27 @@ exit 2"#,
         text.into_bytes()
     }
 
+    /// Five-column records whose every cell is exactly `length` characters:
+    /// the text-heavy shape that defines B25's bound.
+    fn five_column_cells(records: usize, length: usize) -> Vec<u8> {
+        let mut text = String::from("c0,c1,c2,c3,c4\n");
+        for record in 0..records {
+            for column in 0..5 {
+                let cell = format!("{:x<length$}", record * 5 + column);
+                text.push_str(&cell[..length]);
+                text.push(if column == 4 { '\n' } else { ',' });
+            }
+        }
+        text.into_bytes()
+    }
+
     /// ADR-009 B25 (APP-087): the promised import bound comes from the
     /// qualified guest's fuel, not from the 320,000-cell cap. Against the
     /// actual parser, 50,000 cells (10,000 five-column records) parse with at
-    /// least a quarter of the fuel left, and 32,000 such records end as the
-    /// visible `fuel_exhausted` refusal, never as a partial result.
+    /// least a quarter of the fuel left when shaped like the Northstar events,
+    /// and still parse inside the budget when every cell is 128 characters,
+    /// the case that defines the bound. 32,000 Northstar-shaped records end as
+    /// the visible `fuel_exhausted` refusal, never as a partial result.
     #[tokio::test]
     #[ignore = "needs a built parser-host and guest named by GENUI_TEST_PARSER_MANIFEST"]
     async fn csv_record_bound_is_fuel_derived() {
@@ -1132,6 +1148,23 @@ exit 2"#,
             fuel <= GUEST_FUEL / 4 * 3,
             "the promised bound used {fuel} of {GUEST_FUEL} fuel"
         );
+        let heavy = five_column_cells(10_000, 128);
+        let output = parse_with(
+            &identity,
+            std::io::Cursor::new(heavy.clone()),
+            &expect(&heavy),
+            &csv(),
+            Duration::from_secs(120),
+        )
+        .await
+        .unwrap();
+        assert_eq!(output.document["status"], "parsed");
+        assert_eq!(output.document["result"]["rows"], 10_001);
+        let heavy_fuel = output.report["fuel_consumed"].as_u64().expect("fuel");
+        assert!(
+            heavy_fuel <= GUEST_FUEL / 100 * 95,
+            "the promised bound at 128-character cells used {heavy_fuel} of {GUEST_FUEL} fuel"
+        );
         let beyond = five_column_events(32_000);
         let refusal = parse_with(
             &identity,
@@ -1150,7 +1183,7 @@ exit 2"#,
             }
         );
         println!(
-            "CSV_RECORD_BOUND wasm_sha256={} cells=50000 fuel_consumed={fuel} fuel_budget={GUEST_FUEL}",
+            "CSV_RECORD_BOUND wasm_sha256={} cells=50000 fuel_consumed={fuel} fuel_consumed_128_character_cells={heavy_fuel} fuel_budget={GUEST_FUEL}",
             identity.wasm_sha256
         );
     }

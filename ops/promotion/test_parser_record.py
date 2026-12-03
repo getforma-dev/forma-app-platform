@@ -40,6 +40,23 @@ STALE_TARGET = """#35 [parser 5/5] RUN --mount=type=cache,id=genui-cargo-registr
 #35 1.611     Finished `release` profile [optimized] target(s) in 0.38s
 #35 DONE 2.0s
 """
+# What Buildx prints through a docker-container builder with build.py's own flags (two exporters, output to a
+# file), captured 2026-12-02 from a probe build whose RUN step echoed cargo's two lines (Buildx v0.37.2,
+# BuildKit v0.35.1). The promotion's qualify job uses that driver; its own log is first seen on a promotion.
+CONTAINER_DRIVER = """#6 [stage-0 2/2] RUN --mount=type=cache,id=app087-probe,target=/c,sharing=locked sh -c 'echo "   Compiling parser-guest v0.1.0 (/source/parser/guest)" >&2; sleep 1; echo "   Compiling parser-host v0.1.0 (/source/parser/host)" >&2; echo "    Finished \\`release\\` profile [optimized] target(s) in 1.00s" >&2'
+#6 0.043    Compiling parser-guest v0.1.0 (/source/parser/guest)
+#6 1.053    Compiling parser-host v0.1.0 (/source/parser/host)
+#6 1.053     Finished `release` profile [optimized] target(s) in 1.00s
+#6 DONE 1.1s
+
+#7 exporting to oci image format
+#7 exporting layers 0.0s done
+#7 sending tarball 0.1s done
+#7 DONE 0.1s
+
+#9 importing to docker
+#9 DONE 0.0s
+"""
 
 
 class Completed:
@@ -216,6 +233,18 @@ class ColdBuildTests(unittest.TestCase):
                           ('mentioned, not compiled', COLD.replace('Compiling', 'Fresh'))):
             with self.subTest(name=name):
                 self.assertFalse(parser_record.compiled_cold(log))
+
+    def test_a_docker_container_builder_log_is_read_the_same_way(self):
+        self.assertTrue(parser_record.compiled_cold(CONTAINER_DRIVER))
+        # The step's own command line quotes both crates; only cargo's output lines count.
+        echoed = CONTAINER_DRIVER.splitlines()[0] + '\n#6 DONE 1.1s\n'
+        self.assertIn('Compiling parser-guest', echoed)
+        self.assertFalse(parser_record.compiled_cold(echoed))
+        for name in ('guest', 'host'):
+            with self.subTest(missing=name):
+                kept = '\n'.join(line for line in CONTAINER_DRIVER.splitlines()
+                                 if not re.fullmatch(r'#6 [\d.]+\s+Compiling parser-%s .*' % name, line))
+                self.assertFalse(parser_record.compiled_cold(kept))
 
     def test_the_release_build_requires_the_cold_service_log(self):
         source = inspect.getsource(build.build)

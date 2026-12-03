@@ -47,18 +47,25 @@ The dated residuals section that [APP-087](../../../Tickets/3-in-review/APP-087.
 | XLSX 8000 x 5, 128-character cells | 40,000 | 0.2 MB | parsed | 4.74e9, 118402 per cell, 94% |
 | XLSX 1562 x 32, 8-character cells | 49,984 | 0.2 MB | parsed | 4.26e9, 85228 per cell, 85% |
 | XLSX 10000 x 32, 8-character cells | 320,000 | 1.2 MB | fuel_exhausted | all |
+| XLSX 8000 x 5, shared strings, 32-character text | 40,000 | 0.3 MB | parsed | 3.93e9, 98248 per cell, 78% |
+| XLSX 8000 x 5, shared strings, 128-character text | 40,000 | 0.3 MB | parsed | 4.93e9, 123361 per cell, 98% |
+| XLSX 8000 x 5, shared strings, number and date columns, 32-character text | 40,000 | 0.3 MB | parsed | 3.89e9, 97295 per cell, 77% |
+| XLSX 8000 x 5, shared strings, number and date columns, 128-character text | 40,000 | 0.3 MB | parsed | 4.50e9, 112447 per cell, 89% |
+| XLSX 10000 x 5, shared strings, number and date columns, 128-character text | 50,000 | 0.4 MB | fuel_exhausted | all |
 
-Reading: about 60,500 fuel for a one-character CSV cell plus about 230 for each further character; about 85,000 plus about 260 for XLSX. Columns do not matter, cells do (10,000 × 5 and 1,562 × 32 agree to 0.2%). At the promised bounds, cells averaging 128 characters use 90% (CSV) and 94% (XLSX) of the fuel. A 50,000-cell CSV of longer cells meets the 10 MiB input cap first. The review's 16,000 Northstar-shaped records parsed at 4.88e9; this script's records carry longer cells (about 13 characters on average) and end `fuel_exhausted`. The outcome at B24's bound depends on cell length, which is why B24's figure could not be a promise.
+Reading: about 60,500 fuel for a one-character CSV cell plus about 230 for each further character; about 85,000 plus about 260 for XLSX. Columns do not matter, cells do (10,000 × 5 and 1,562 × 32 agree to 0.2%). At the promised bounds, cells averaging 128 characters use 90% (CSV) and 94% (XLSX) of the fuel. Beyond about 170 characters per cell a 50,000-cell CSV ends `fuel_exhausted`, and beyond about 209 it meets the 10 MiB input cap first. The review's 16,000 Northstar-shaped records parsed at 4.88e9; this script's records carry longer cells (about 13 characters on average) and end `fuel_exhausted`. The outcome at B24's bound depends on cell length, which is why B24's figure could not be a promise.
 
-**The test.** `imports::sandbox::tests::csv_record_bound_is_fuel_derived` (`app/src/imports/sandbox.rs`) runs the actual parser through `parse_with`, the call an import job makes: 10,000 five-column records parse with at least a quarter of the fuel left, and 32,000 end as the `fuel_exhausted` refusal. It is the test the plan's Task A5 names, written at the sandbox boundary so it does not wait for import jobs.
+**The export shape (review fix, 2026-12-02).** The first eight XLSX rows are one synthetic shape: inline-string text cells, no shared strings, no typed cells and no styles. A spreadsheet program writes a shared-string table, a style sheet and typed number and date cells, so the last five rows measure that shape (`xlsx_export` in the script), with every string distinct, the costliest case for the table. A shared-string text cell costs about 90,000 fuel plus about 260 per character, about 5% more than an inline one; a number or date cell costs about 96,000, as much as a text cell of about 24 characters. At the promised 40,000 cells, 128-character text uses 98% of the fuel when every cell is text and 89% when two columns in five are a number and a date; 32-character text uses 78%. 50,000 such cells end `fuel_exhausted`. The XLSX promise therefore stands at 40,000 cells and is not lowered, but its margin at 128 characters is 2% in the all-text export shape, not the 6% of the inline shape. That is the shape the XLSX bound test must use (carried to APP-017).
+
+**The test.** `imports::sandbox::tests::csv_record_bound_is_fuel_derived` (`app/src/imports/sandbox.rs`) runs the actual parser through `parse_with`, the call an import job makes: 10,000 five-column Northstar-shaped records parse with at least a quarter of the fuel left; 10,000 five-column records of 128-character cells, the case that defines the bound, parse with at most 95% of the fuel used (review fix, 2026-12-02); and 32,000 Northstar-shaped records end as the `fuel_exhausted` refusal. It is the test the plan's Task A5 names, written at the sandbox boundary so it does not wait for import jobs.
 
     GENUI_TEST_PARSER_MANIFEST=<manifest naming the local build> just campaign parser-bound
-    CSV_RECORD_BOUND wasm_sha256=c1bbb9e5447b3f10c804bc6b76b7c82ccf6232b61f65b68d32830798cb862ad0 cells=50000 fuel_consumed=3158821693 fuel_budget=5000000000
+    CSV_RECORD_BOUND wasm_sha256=c1bbb9e5447b3f10c804bc6b76b7c82ccf6232b61f65b68d32830798cb862ad0 cells=50000 fuel_consumed=3158821693 fuel_consumed_128_character_cells=4505356216 fuel_budget=5000000000
     test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 576 filtered out
 
 `just campaign parser-sandbox` against the same build: 1 passed.
 
-Limits: the test is an ignored probe (it needs a built parser), so no workflow runs it. The XLSX bound is measured here and has no test.
+Limits: the test is an ignored probe (it needs a built parser), so no workflow runs it. The XLSX bound is measured here, in the inline and the export shape, and has no test.
 
 ## 2. A release image never takes its parser from a cache (m1)
 
@@ -68,7 +75,7 @@ Limits: the test is an ignored probe (it needs a built parser), so no workflow r
 
 **The build is reproducible.** Three cold `push` runs of `parser-release.yml` on `main` (43808743215 on 2026-11-16, 47022522136 and 47022560148 on 2026-12-03 UTC, three commits) produced the same guest `3e1ea7b8…`, host `144a5679…` and whole manifest. A record composed at one commit therefore admits the image of a later commit while `parser/` is unchanged.
 
-Limits: a local image (`just images`) can still carry the m1 hazard; local images are never released. The log check has not run in the `qualify` job yet: the first promotion after this merges is its first real run. If buildx there prints cargo's lines in another form, `qualify` fails before any AWS call and the fix is in `ops/promotion/parser_record.py`.
+Limits: a local image (`just images`) can still carry the m1 hazard; local images are never released. The log check has not run in the `qualify` job yet: the first promotion after this merges is its first real run. The line form of that job's builder is checked as far as it can be without a promotion (review fix, 2026-12-02): a probe build through a `docker-container` Buildx builder with `build.py`'s own flags (two exporters, output to a file; Buildx v0.37.2, BuildKit v0.35.1, local) prints `#6 0.043    Compiling parser-guest v0.1.0 (/source/parser/guest)`, the same form as the plain `docker build` lines, and `ColdBuildTests` holds the pattern against that log. The job pins Buildx v0.38.1, which was not run. If Buildx there prints cargo's lines in another form, `qualify` fails before any AWS call; [BETA-PROMOTION.md](../../../docs/pitch/BETA-PROMOTION.md#parser-record-check) says where to take the log and what to change.
 
 ## 3. The record check in the activation preflight (m5)
 
@@ -125,3 +132,19 @@ Limits: no `linux/arm64` record exists yet, and the `ubuntu-24.04-arm` job has n
 - **SR8 "signed release"** stays open. The record is verified through the API and is not a signature. Attestation needs a public repository or GitHub Enterprise Cloud; signing at the release step is the release owner's decision.
 - **Plan Task A4's interface line** now names `--manifest` (fixed in the plan).
 - **An independent review** of this change has not happened. Tier A applies to the test added in `app/src/imports/sandbox.rs`.
+
+## 7. Review fixes (2026-12-02)
+
+The independent review of PR #186 returned one merge gate, three minor findings and three nits. What was done:
+
+| Finding | Disposition |
+| --- | --- |
+| MAJOR, a merge gate and not a code defect: the image-bytes job has never run on `ubuntu-24.04-arm` | **Gate kept, not closed here.** The job on the pull request's head must be green before the merge; the coordinator reads it once. Two of its risks were retired without a runner: `pip download --require-hashes --only-binary=:all:` for Python 3.11 on `manylinux_2_17`–`2_39` `aarch64` finds a hash-matching wheel for every pin in `contracts/requirements.lock`, `spikes/APP-005/requirements.lock` and `app/runtime/requirements.lock` (16 wheels, exit 0); and `app/runtime/qualify_image.py` already runs on that runner type in every promotion (`ops/promotion/build.py`). The hostile suite and `fixtures/qualify.py` on ARM64 Linux are still proven only by that job. |
+| MINOR, the cold-build refusal has never read a `qualify` job log | **Narrowed.** The pattern is now tested against a log from a `docker-container` Buildx builder with `build.py`'s flags (section 2), and the promotion guide says what to do if the refusal appears on a cold build. Buildx v0.38.1 itself is first seen on a promotion. |
+| MINOR, the 128-character case that defines the CSV bound was asserted nowhere | **Fixed.** The probe now parses 10,000 × 5 records of 128-character cells and asserts `parsed`, 10,001 rows and at most 95% of the fuel (measured 4,505,356,216, 90.1%). It is still an ignored probe. |
+| MINOR, the XLSX promise rested on one synthetic shape | **Measured, test still carried.** Section 1, "The export shape": 40,000 cells parse at 98% (all text) and 89% (with number and date columns) at 128 characters. APP-017's Log names the shape for its test. |
+| NIT, "meets the 10 MiB input cap first" | **Fixed** (section 1, Reading). |
+| NIT, `TIMEOUT_SECONDS = 900` can hold `prepare` for 15 minutes | **Recorded** in the promotion guide; no change until `ENFORCED` is armed. |
+| NIT, three links to `Tickets/3-in-review/APP-087.md` | **Left for the change that moves APP-087 to done**; the ticket's Log names the three files. |
+
+Checks for these fixes are in the pull request's "Review fixes (2026-12-02)" section.
