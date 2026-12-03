@@ -26,8 +26,9 @@ const SPACES: [string, string][] = [
   ['finance', 'Finance'], ['security', 'Security'], ['operations', 'Operations'], ['sales', 'Sales'],
   ['support', 'Support'], ['people', 'People'], ['utilities', 'Widgets'], ['mine', 'My apps'], ['folders', 'Folders'],
 ];
+// APP-045 D-045-2: no assistant tool shares, so 'share' is not offered.
 const ACTIONS: [string, string][] = [
-  ['read', 'Read'], ['draft', 'Draft'], ['commit', 'Commit'], ['decide', 'Decide'], ['share', 'Share'], ['build', 'Build apps'],
+  ['read', 'Read'], ['draft', 'Draft'], ['commit', 'Commit'], ['decide', 'Decide'], ['build', 'Build apps'],
 ];
 const EXPIRY_DAYS = [1, 7, 14, 30];
 

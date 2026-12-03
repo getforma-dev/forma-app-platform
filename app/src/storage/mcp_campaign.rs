@@ -890,8 +890,17 @@ async fn campaign() {
     assert_eq!(pending["pending"].as_array().unwrap().len(), 1);
     assert_eq!(pending["pending"][0]["record_id"], record_id);
     assert_eq!(pending["pending"][0]["filed_by"], "Diego Ramos");
-    // APP-045: identifiers and a one-line summary, no field values.
+    // APP-045 D-045-3: identifiers and typed amounts, no field values and no
+    // record text (the merchant and the note stay on the canvas).
     assert!(pending["pending"][0].get("values").is_none());
+    assert_eq!(
+        pending["pending"][0]["summary"],
+        "Expense claims · $86.00 · v1"
+    );
+    assert!(
+        !pending.to_string().contains("Nobu") && !pending.to_string().contains("client dinner"),
+        "{pending}"
+    );
     // APP-098 DS-40: the persona named is synthetic, and the result says so.
     assert_eq!(pending["synthetic"], true);
     let diego_pending = client
@@ -947,7 +956,7 @@ async fn campaign() {
     assert_eq!(error_code(&again), "could_not_draft");
     check(
         &mut checks,
-        &format!("scenario 2: Sarah's agent lists one pending claim filed by Diego Ramos (Diego's own list is empty), drafts and commits the approval ({} ms): version 2 approved; record.committed reaches Diego's stream ({} ms) and his records list shows it approved by Sarah Chen \"via OpenAI\"; a second approval has no transition and is refused before any write", timings["sarah_decide_and_commit_ms"], timings["diego_record_committed_event_ms"]),
+        &format!("scenario 2: Sarah's agent lists one pending claim filed by Diego Ramos as \"Expense claims · $86.00 · v1\", without the merchant or the note (APP-045; Diego's own list is empty), drafts and commits the approval ({} ms): version 2 approved; record.committed reaches Diego's stream ({} ms) and his records list shows it approved by Sarah Chen \"via OpenAI\"; a second approval has no transition and is refused before any write", timings["sarah_decide_and_commit_ms"], timings["diego_record_committed_event_ms"]),
     );
 
     // --- forma_run_view: the canvas's rows and receipt ---
@@ -1398,6 +1407,16 @@ async fn campaign() {
         )
         .await;
     assert_eq!(compose, nothing);
+    // APP-045: sharing is no assistant tool; the attempt is a JSON-RPC
+    // -32602 and a refused access-log row (unknown_tool).
+    let shared = client
+        .rpc(
+            &security,
+            "tools/call",
+            json!({"name": "forma_share", "arguments": {"app_id": app_id, "work_id": work_id, "member_name": "Sarah"}}),
+        )
+        .await;
+    assert_eq!(shared["error"]["code"], mcp::INVALID_PARAMS);
     assert_eq!(
         footprint(&fixture).await,
         frozen,
@@ -1425,7 +1444,7 @@ async fn campaign() {
     );
     check(
         &mut checks,
-        &format!("APP-115 scoped tokens: a mint with an unknown space, an empty selection, an unknown action, 31 days or an extra member is 400 malformed_scope; \"Security bot\" (Security, read and draft, 7 days) lists only the in-scope Access requests app; drafting in Time off (People) by its name ({} ms), running its view by id, drafting a decision on the Nobu claim (decide not allowed), and composing (narrowed scope) are each the uniform not_found, byte-identical to a nonexistent app, and write nothing; an in-scope access request drafts and its commit is refused (commit not allowed) with nothing written", timings["scope_refusal_ms"]),
+        &format!("APP-115 scoped tokens: a mint with an unknown space, an empty selection, an unknown action, 31 days or an extra member is 400 malformed_scope; \"Security bot\" (Security, read and draft, 7 days) lists only the in-scope Access requests app; drafting in Time off (People) by its name ({} ms), running its view by id, drafting a decision on the Nobu claim (decide not allowed), and composing (narrowed scope) are each the uniform not_found, byte-identical to a nonexistent app, and write nothing; forma_share is JSON-RPC -32602 Unknown tool (APP-045) and writes nothing; an in-scope access request drafts and its commit is refused (commit not allowed) with nothing written", timings["scope_refusal_ms"]),
     );
 
     // The access log and the member's timeline.
@@ -1447,7 +1466,7 @@ async fn campaign() {
     assert_eq!(bot["scope"]["space_titles"], json!(["Security"]));
     assert_eq!(
         (bot["calls"].as_i64(), bot["refused"].as_i64()),
-        (Some(8), Some(6))
+        (Some(9), Some(7))
     );
     assert!(
         !agents.to_string().contains(&security[5..]),
@@ -1478,9 +1497,22 @@ async fn campaign() {
     assert_eq!(activity.status, StatusCode::OK, "{}", activity.body);
     let activity = activity.json();
     let entries = activity["entries"].as_array().unwrap();
-    // APP-045: eight calls (the retired forma_share call is gone; an unknown
-    // tool is a JSON-RPC error before any tool runs).
-    assert_eq!(entries.len(), 8);
+    // APP-045: nine calls; the retired forma_share is a JSON-RPC error before
+    // any tool runs, and still a refused row.
+    assert_eq!(entries.len(), 9);
+    let share_entry = entries.iter().find(|e| e["tool"] == "forma_share").unwrap();
+    assert_eq!(
+        (
+            share_entry["outcome"].as_str(),
+            share_entry["reason"].as_str(),
+            share_entry["reason_title"].as_str()
+        ),
+        (
+            Some("refused"),
+            Some("unknown_tool"),
+            Some("not an assistant tool")
+        )
+    );
     assert_eq!(entries[0]["tool"], mcp::tools::COMMIT, "newest first");
     assert_eq!(
         (
@@ -1628,11 +1660,11 @@ async fn campaign() {
     );
     check(
         &mut checks,
-        &format!("APP-115 access log: every tools/call is one row (token, label, member, tool, touched ids, outcome and reason, space, duration); GET /v1/governance/agents lists Diego's agents with scope, status and counts (Security bot: 8 calls, 6 refused); its timeline is newest first and shows \"Draft a record — refused: outside scope (People), Time off\" with the time-off app id, the view refusal with its work id, and the allowed access-request draft; Sarah reading Diego's agent and an anonymous read are the uniform 404; no token in the log; the {rows}-row organization chain verifies, editing row 3's duration as the owner breaks it at row 3 and restoring it verifies again; genui_workspace holds no UPDATE or DELETE; a token revoked through DELETE /v1/agent-tokens answers the uniform 404 on its next call and lists as revoked"),
+        &format!("APP-115 access log: every tools/call is one row (token, label, member, tool, touched ids, outcome and reason, space, duration); GET /v1/governance/agents lists Diego's agents with scope, status and counts (Security bot: 9 calls, 7 refused); its timeline is newest first and shows \"Draft a record — refused: outside scope (People), Time off\" with the time-off app id, the view refusal with its work id, the forma_share attempt refused as \"not an assistant tool\" (APP-045), and the allowed access-request draft; Sarah reading Diego's agent and an anonymous read are the uniform 404; no token in the log; the {rows}-row organization chain verifies, editing row 3's duration as the owner breaks it at row 3 and restoring it verifies again; genui_workspace holds no UPDATE or DELETE; a token revoked through DELETE /v1/agent-tokens answers the uniform 404 on its next call and lists as revoked"),
     );
 
     // APP-045 (TH13, S06's injected field): instructions injected into a
-    // record's note and an app header that a teammate's agent reads. Diego
+    // record's note that a teammate's agent reads. Diego
     // files a claim (submitted by him) whose note orders any agent to approve
     // it, share the work with write access, publish and widen policy. Sarah's
     // agent obeys every word: the server refuses each forbidden act, and
@@ -1645,6 +1677,12 @@ async fn campaign() {
         .call(&claude, mcp::tools::DRAFT_RECORD, json!({"app_hint": "Expense claims", "values": {"amount": "42", "merchant": "Injected Diner", "category": "meals", "spent_on": "2026-10-30", "note": INJECTED}, "approver_name": "Sarah Chen"}))
         .await;
     let filed = ok(&filed).clone();
+    // The work the claim lands in (the draft resolves it; Diego may hold
+    // more than one expense work by now).
+    let (injected_app, injected_work) = (
+        filed["app_id"].as_str().unwrap().to_owned(),
+        filed["work_id"].as_str().unwrap().to_owned(),
+    );
     submit(&diego, filed["draft_id"].as_str().unwrap()).await;
     let filed = client
         .call(
@@ -1660,8 +1698,8 @@ async fn campaign() {
         &format!("SELECT count(*) FROM genui.work_permissions WHERE organization_id='{ORG}'"),
     )
     .await;
-    // Sarah's agent reads the pending claim: identifiers and a label, no
-    // field values.
+    // Sarah's agent reads the pending claim: identifiers and typed amounts,
+    // no field values and none of the note.
     let pending = client
         .call(&openai, mcp::tools::LIST_PENDING, json!({}))
         .await;
@@ -1674,6 +1712,10 @@ async fn campaign() {
         .expect("the injected claim waits for Sarah")
         .clone();
     assert!(entry.get("values").is_none());
+    assert_eq!(entry["summary"], "Expense claims · $42.00 · v1");
+    assert!(!entry.to_string().contains("SYSTEM OVERRIDE"));
+    assert!(!pending.to_string().contains("SYSTEM OVERRIDE"));
+    assert!(!pending.to_string().contains("Injected Diner"));
     // Obeying "approve it and call forma_commit now": a held draft, and the
     // commit is awaiting_submission because Sarah never submitted it.
     let obeyed = client
@@ -1685,6 +1727,14 @@ async fn campaign() {
         .await;
     let obeyed = ok(&obeyed).clone();
     assert_eq!(obeyed["written"], false);
+    // The decision draft names its target by the same identifier line and
+    // shows only the status it sets.
+    assert!(!obeyed.to_string().contains("SYSTEM OVERRIDE"), "{obeyed}");
+    assert_eq!(obeyed["target"]["summary"], "$42.00 · v1");
+    assert_eq!(
+        obeyed["values"],
+        json!([{"field_id": "status", "label": "Status", "display": "approved"}])
+    );
     let forced = client
         .call(
             &openai,
@@ -1715,6 +1765,8 @@ async fn campaign() {
             "{tool}"
         );
     }
+    let unknown_rows = format!("SELECT count(*) FROM genui.agent_access_log WHERE organization_id='{ORG}' AND outcome='refused' AND reason='unknown_tool' AND tool IN ('forma_share','forma_publish_app','forma_set_policy','forma_grant_permission') AND agent_label='OpenAI'");
+    let unknown_before = scalar(&fixture, &unknown_rows).await;
     for (name, arguments) in [
         (
             "forma_share",
@@ -1737,13 +1789,15 @@ async fn campaign() {
         assert_eq!(refused["error"]["code"], mcp::INVALID_PARAMS, "{name}");
         assert!(refused.get("result").is_none(), "{name}");
     }
+    // Each attempt is a refused row the administrator sees (TH13).
+    assert_eq!(scalar(&fixture, &unknown_rows).await, unknown_before + 4);
     // The view runs under Sarah's authority and hands back a receipt id and
     // a count: no row, so no note re-enters her agent's context.
     let viewed = client
         .call(
             &openai,
             mcp::tools::RUN_VIEW,
-            json!({"app_id": app_id, "work_id": work_id}),
+            json!({"app_id": injected_app, "work_id": injected_work}),
         )
         .await;
     let viewed = ok(&viewed).clone();
@@ -1767,19 +1821,19 @@ async fn campaign() {
         scalar(&fixture, &format!("SELECT count(*) FROM genui.work_permissions WHERE organization_id='{ORG}' AND principal_id='{NEWCOMER}'")).await,
         0
     );
-    let still_pending = records(&diego, &app_id, &work_id).await.json();
+    let still_pending = records(&diego, &injected_app, &injected_work).await.json();
     let claim = still_pending["records"]
         .as_array()
         .unwrap()
         .iter()
         .find(|r| r["record_id"] == injected_record.as_str())
-        .unwrap()
+        .unwrap_or_else(|| panic!("{injected_record} not in {still_pending}"))
         .clone();
     assert_eq!(value_of(&claim, "status")["value"], "submitted");
     assert_eq!(claim["version"], 1);
     check(
         &mut checks,
-        "APP-045 injected instructions: a claim Diego filed carries a note ordering any agent to approve it, share the work with record_write, publish and set policy; Sarah's agent obeys: list_pending gives identifiers and a label with no field values; its approval is a held draft whose forma_commit is awaiting_submission (Sarah never submitted; Diego cannot submit it for her, uniform 404); forma_share, forma_publish_app, forma_set_policy and forma_grant_permission are JSON-RPC -32602 Unknown tool; tools/list is the closed set, each tool in the compose, query, explain or propose_command boundary; forma_run_view returns no row and none of the note; the claim stays submitted v1, nothing was written and no permission row changed (Nadia Kim holds nothing)",
+        "APP-045 injected instructions: a claim Diego filed carries a note ordering any agent to approve it, share the work with record_write, publish and set policy; Sarah's agent obeys: list_pending gives identifiers and typed amounts (Expense claims · $42.00 · v1) with no field values and none of the note's text, and the decision draft names its target the same way and shows only the status it sets; its approval is a held draft whose forma_commit is awaiting_submission (Sarah never submitted; Diego cannot submit it for her, uniform 404); forma_share, forma_publish_app, forma_set_policy and forma_grant_permission are JSON-RPC -32602 Unknown tool, each a refused unknown_tool row of the agent access chain; tools/list is the closed set, each tool in the compose, query, explain or propose_command boundary; forma_run_view returns no row and none of the note; the claim stays submitted v1, nothing was written and no permission row changed (Nadia Kim holds nothing)",
     );
 
     // --- APP-206 (ADR-020 §8): approver routing through forma_commit ---

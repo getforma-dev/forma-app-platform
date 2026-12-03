@@ -55,7 +55,10 @@ pub fn unreachable_note(label: &str) -> String {
 pub struct Target {
     pub record_id: String,
     pub version: i64,
+    /// The record as one line for the member (`summarize`).
     pub summary: String,
+    /// The record as an assistant may read it (`agent_label`).
+    pub label: String,
 }
 /// A confirmation card: the typed command storage would accept, and what the
 /// member sees before confirming.
@@ -373,6 +376,23 @@ pub fn summarize(record: &RecordRow) -> String {
             (kind != "null" && kind != "enum").then(|| display(value))
         })
         .collect();
+    parts.join(" · ")
+}
+
+/// A record as an assistant may read it (APP-045 D-045-3, SR4): its typed
+/// amounts and its version, never its text. Money is stored as digits, so a
+/// note, a merchant or a reason cannot ride into an agent's context.
+pub fn agent_label(record: &RecordRow) -> String {
+    let mut parts: Vec<String> = record
+        .values
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item.get("value"))
+        .filter(|value| value.get("type").and_then(Value::as_str) == Some("money"))
+        .map(display)
+        .collect();
+    parts.push(format!("v{}", record.version));
     parts.join(" · ")
 }
 
@@ -1047,6 +1067,7 @@ async fn decide_draft(
         record_id: record.record_id.clone(),
         version: record.version,
         summary: summarize(record),
+        label: agent_label(record),
     };
     let request = CommandRequest {
         app: listing.app.clone(),

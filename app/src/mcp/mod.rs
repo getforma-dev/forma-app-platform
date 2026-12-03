@@ -445,6 +445,48 @@ async fn record_access(
     }
 }
 
+/// The access log's name for a tool outside the closed set: the requested
+/// name when it has the stored shape (`forma_` and 1-40 lowercase letters or
+/// underscores, the 0013 CHECK), else `forma_unknown`. Anything else an
+/// agent sent is never stored.
+pub(crate) fn unknown_tool_name(name: &str) -> &str {
+    let shaped = name.strip_prefix("forma_").is_some_and(|rest| {
+        let bytes = rest.as_bytes();
+        (1..=40).contains(&bytes.len())
+            && bytes[0].is_ascii_lowercase()
+            && bytes.iter().all(|c| c.is_ascii_lowercase() || *c == b'_')
+    });
+    if shaped {
+        name
+    } else {
+        "forma_unknown"
+    }
+}
+
+/// APP-045 (TH13): a call to a tool outside the closed set (`forma_share`,
+/// `forma_publish_app`, an injected name) is a refused row of the agent
+/// access chain with the reason `unknown_tool`, so the administrator sees
+/// the attempt. Nothing it carried besides the shaped name is stored.
+async fn record_unknown_tool(auth: &Auth, caller: &AgentCaller, name: &str, started: Instant) {
+    let Some(stores) = auth.stores.as_ref() else {
+        return;
+    };
+    let entry = AccessEntry {
+        tool: unknown_tool_name(name).to_owned(),
+        refused: Some("unknown_tool".to_owned()),
+        duration_ms: i32::try_from(started.elapsed().as_millis()).unwrap_or(i32::MAX),
+        ..AccessEntry::default()
+    };
+    if let Err(error) = stores.workspace.record_agent_access(caller, &entry).await {
+        tracing::warn!(
+            event = "mcp.access_log_failed",
+            token_id = caller.token_id,
+            error = %error,
+            "agent access not logged"
+        );
+    }
+}
+
 /// The rate keys of a call: its token, and its member across all tokens.
 pub(crate) fn keys(caller: &AgentCaller) -> (String, String) {
     let organization = caller.request.organization();
@@ -518,6 +560,7 @@ async fn handle(State(state): State<Arc<Mcp>>, request: Request) -> Response {
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
             if !tools::NAMES.contains(&name) {
                 log(&caller, &method, "", "unknown_tool", started);
+                record_unknown_tool(&auth, &caller, name, started).await;
                 return json_response(
                     StatusCode::OK,
                     &rpc_error(&id, INVALID_PARAMS, "Unknown tool"),

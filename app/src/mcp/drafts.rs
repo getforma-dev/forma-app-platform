@@ -18,6 +18,9 @@
 //! ([`router`]); the agent's word that "the user confirmed" is never enough.
 //! Until then the commit answers `awaiting_submission` and writes nothing. A
 //! declined draft is gone: its id is the same refusal as an unknown one.
+//! Submit is final: a submitted draft cannot be declined (the canvas lists
+//! only unsubmitted drafts), so a commit that read `submitted` never races a
+//! withdrawal.
 //!
 //! - `GET /v1/agent-drafts`: `{"drafts": [...]}`, the session member's live
 //!   drafts not yet submitted, newest first, each the tool's draft document
@@ -214,8 +217,9 @@ impl Drafts {
 
     /// APP-045: the member declines the live draft `id`: it is dropped, so a
     /// later `forma_commit` of it is the unknown-draft refusal. False for an
-    /// expired, unknown or another member's id, and for a draft already
-    /// committed (its record exists; declining cannot undo it).
+    /// expired, unknown or another member's id, for a draft already
+    /// submitted (Submit is final) and for one already committed (its record
+    /// exists; declining cannot undo it).
     pub fn decline(&self, organization: &str, principal: &str, id: &str) -> bool {
         if !draft_id_shaped(id) {
             return false;
@@ -225,7 +229,10 @@ impl Drafts {
         };
         Self::prune(&mut entries, Instant::now());
         let own = entries.get(id).is_some_and(|entry| {
-            entry.organization == organization && entry.principal == principal && !entry.held.spent
+            entry.organization == organization
+                && entry.principal == principal
+                && !entry.held.submitted
+                && !entry.held.spent
         });
         own && entries.remove(id).is_some()
     }

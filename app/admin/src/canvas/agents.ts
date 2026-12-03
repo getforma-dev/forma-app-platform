@@ -28,7 +28,8 @@ export type WaitingDraft = {
   action: string;
   values: { label: string; display: string }[];
   target: { summary: string } | null;
-  approvers: { label: string }[];
+  /** `standing` is the server's APP-206 word: reviewer, shareable or unreachable. */
+  approvers: { label: string; standing: string }[];
 };
 
 /** The server's waiting drafts, keeping only well-formed entries. */
@@ -45,17 +46,27 @@ export function waitingDrafts(body: unknown): WaitingDraft[] {
     const target = d.target && typeof (d.target as Record<string, unknown>).summary === 'string'
       ? { summary: String((d.target as Record<string, unknown>).summary) } : null;
     const approvers = Array.isArray(d.approvers)
-      ? (d.approvers as Record<string, unknown>[]).filter((a) => typeof a.label === 'string').map((a) => ({ label: String(a.label) }))
+      ? (d.approvers as Record<string, unknown>[]).filter((a) => typeof a.label === 'string')
+        .map((a) => ({ label: String(a.label), standing: typeof a.standing === 'string' ? a.standing : '' }))
       : [];
     return [{ draft_id: d.draft_id, agent: typeof d.agent === 'string' ? d.agent : 'An agent', title: d.title, action: typeof d.action === 'string' ? d.action : '', values, target, approvers }];
   });
 }
 
+/** What submitting means for one approver (APP-045 D-045-2): a `shareable`
+ * approver is given access to this work when the member submits. */
+const STANDING_NOTE: Record<string, string> = {
+  shareable: 'gets access to this work',
+  reviewer: 'already reviews this app',
+  unreachable: 'not a reviewer of this app',
+};
+
 /** One line saying what the draft would do: `Expense claims: Amount $86.00 · Merchant Nobu`. */
 export function draftLine(draft: WaitingDraft): string {
   const parts = draft.values.map((v) => `${v.label} ${v.display}`);
   const what = draft.target ? `${draft.action === 'decide' ? 'Decide' : 'Change'} ${draft.target.summary}` : '';
-  const approver = draft.approvers.length ? `Approver: ${draft.approvers.map((a) => a.label).join(', ')}` : '';
+  const named = draft.approvers.map((a) => (STANDING_NOTE[a.standing] ? `${a.label} (${STANDING_NOTE[a.standing]})` : a.label));
+  const approver = named.length ? `Approver: ${named.join(', ')}` : '';
   return [`${draft.title}:`, [what, ...parts].filter(Boolean).join(' · '), approver].filter(Boolean).join(' ');
 }
 
@@ -166,7 +177,7 @@ function buildPanel(document_: Document): HTMLDialogElement {
   const dialog = el(document_, 'dialog', { class: 'cv-agent-panel', 'aria-labelledby': 'cv-agent-title' },
     el(document_, 'header', { class: 'cv-agent-head' }, el(document_, 'h2', { id: 'cv-agent-title' }, 'Connect an agent'), activityButton(document_), close),
     el(document_, 'p', { class: 'cv-agent-copy-text' },
-      'Any MCP client — Claude, OpenAI, Cursor or your own agent — acts through Forma as you: your permissions, receipts on every number, every write an audited command that asks you to confirm.'),
+      'Any MCP client — Claude, OpenAI, Cursor or your own agent — acts through Forma as you: your permissions, receipts on every number, every write waits until you submit it here.'),
     el(document_, 'h3', {}, 'Waiting for you'), waiting,
     form, status, minted,
     el(document_, 'h3', {}, 'Set it up'), snippets,

@@ -85,6 +85,8 @@ pub fn reason_title(reason: &str) -> &'static str {
         "conflict" => "changed since the draft",
         "too_many_requests" | "too_many_drafts" => "rate limited",
         "unavailable" | "busy" => "unavailable",
+        // APP-045: a tool outside the assistant's closed set.
+        "unknown_tool" => "not an assistant tool",
         _ => "refused",
     }
 }

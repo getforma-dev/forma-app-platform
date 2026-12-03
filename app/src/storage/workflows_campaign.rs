@@ -885,11 +885,11 @@ async fn campaign() {
     share(&diego, &pto2).await;
     let pending = rpc("forma_list_pending", json!({})).await;
     assert_eq!(pending["isError"], false, "{pending}");
+    // APP-045 D-045-3: the listing names the app and the version, never the
+    // request's text ("holidays" stays on the canvas).
+    let listed = pending["content"][0]["text"].as_str().unwrap();
     assert!(
-        pending["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("holidays"),
+        listed.contains("Time off") && !listed.contains("holidays"),
         "{pending}"
     );
     let started = Instant::now();
@@ -925,7 +925,7 @@ async fn campaign() {
     assert_eq!(decided["via"], "Haiku");
     check(
         &mut checks,
-        &format!("MCP: Sarah's agent token \"Haiku\" lists the pending holidays time off (forma_list_pending), drafts the decision across her decidable works (forma_draft_decision, no app named) and commits it (forma_commit) in {} ms; Diego's listing shows approved, via Haiku", timings["mcp_decide_ms"]),
+        &format!("MCP: Sarah's agent token \"Haiku\" lists the pending time off by app and version, without its text (forma_list_pending), drafts the decision across her decidable works (forma_draft_decision, no app named) and commits it (forma_commit) in {} ms; Diego's listing shows approved, via Haiku", timings["mcp_decide_ms"]),
     );
 
     // --- The Slack leg: each app filed with /forma, decided from the approver's DM ---

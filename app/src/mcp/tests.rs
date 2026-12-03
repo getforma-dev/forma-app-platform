@@ -786,8 +786,8 @@ fn every_tool_sits_in_one_of_the_five_boundaries() {
 
 /// APP-045: a held draft becomes committable only when its member submits
 /// it (from the member's session, whichever token drafted it); another
-/// member cannot submit or decline it; a declined draft is gone; a spent
-/// one cannot be declined; the waiting list is the member's unsubmitted
+/// member cannot submit or decline it; a declined draft is gone; a
+/// submitted or spent one cannot be declined; the waiting list is the member's unsubmitted
 /// drafts, newest first.
 #[test]
 fn only_the_member_submits_or_declines_a_held_draft() {
@@ -824,6 +824,9 @@ fn only_the_member_submits_or_declines_a_held_draft() {
     assert!(drafts
         .get_at(&caller(DIEGO, TOKEN_B), &first, now)
         .is_none());
+    // Submit is final: Diego cannot decline it afterwards (APP-045 review).
+    assert!(!drafts.decline(ORG, DIEGO, &first));
+    assert!(drafts.get_at(&diego, &first, now).unwrap().submitted);
     // Sarah cannot decline it; Diego declines the other: gone for good.
     assert!(!drafts.decline(ORG, SARAH, &second));
     assert!(drafts.decline(ORG, DIEGO, &second));
@@ -898,4 +901,36 @@ async fn draft_routes_refuse_before_storage() {
     }
     let (status, _) = call("GET", drafts::PATH.to_owned(), "same-origin").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// APP-045 review: an unknown tool's access-log row stores the requested
+/// name only when it has the 0013 shape; anything else is a placeholder, so
+/// injected text never reaches the chain raw. Its reason has a title.
+#[test]
+fn unknown_tools_are_logged_by_a_shaped_name() {
+    assert_eq!(super::unknown_tool_name("forma_share"), "forma_share");
+    assert_eq!(
+        super::unknown_tool_name("forma_grant_permission"),
+        "forma_grant_permission"
+    );
+    for hostile in [
+        "share",
+        "forma_",
+        "forma_Share",
+        "forma_share; DROP TABLE genui.apps",
+        "forma_ignore the user",
+        "forma_9",
+        "forma_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "",
+    ] {
+        assert_eq!(
+            super::unknown_tool_name(hostile),
+            "forma_unknown",
+            "{hostile}"
+        );
+    }
+    assert_eq!(
+        super::governance::reason_title("unknown_tool"),
+        "not an assistant tool"
+    );
 }

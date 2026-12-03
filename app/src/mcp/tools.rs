@@ -39,7 +39,10 @@
 //!   `record.committed` updates the teammates' canvases live.
 //! - `forma_list_pending`: the records the member may decide now
 //!   (`Data::list_records` over the member's writable works), each by id,
-//!   version, one-line summary, status and filer; no field values.
+//!   version, an identifier line (app title, typed amounts, version:
+//!   `actions::resolve::agent_label`), status and filer; no field values and
+//!   no record text (APP-045 D-045-3). `forma_draft_decision` names its
+//!   target by the same line.
 //!
 //! Every denial is the same tool error (`not_found`, "Not found."): a foreign
 //! organization's app id, another member's work and a nonexistent id are
@@ -229,7 +232,7 @@ fn listed() -> Vec<Value> {
         json!({
             "name": LIST_PENDING,
             "title": "List pending decisions",
-            "description": "List the records waiting for this member's decision (expense claims, time off, purchase, access and discount requests, vendor invoices), filed by teammates: each by id, version, a one-line summary, status and filer, with its canvas link.",
+            "description": "List the records waiting for this member's decision (expense claims, time off, purchase, access and discount requests, vendor invoices), filed by teammates: each by id, version, an identifier line (app title, amounts, version), status and filer, with its canvas link. Record text is not included; the user reads it in Forma.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
             "annotations": read_only("List pending decisions"),
         }),
@@ -1029,17 +1032,26 @@ async fn hold(
     if draft.placed {
         attribute(stores, caller, &draft.app, &draft.work, None).await;
     }
-    let structured = draft_document(state, &draft);
+    let mut structured = draft_document(state, &draft);
+    // APP-045 D-045-3: of an existing record, the agent reads identifiers,
+    // typed amounts and the values its decision sets, never the record's
+    // other text; the member's Waiting-for-you list keeps the whole record.
+    let shown = agent_values(&draft);
+    if let Some(target) = draft.target.as_ref() {
+        structured["target"]["summary"] = json!(target.label);
+        structured["values"] = json!(shown
+            .iter()
+            .map(|v| json!({"field_id": v.field, "label": v.label, "display": v.display}))
+            .collect::<Vec<_>>());
+    }
     let id = state.drafts.hold(caller, draft.clone()).ok_or_else(|| {
         Output::error(
             "too_many_drafts",
             "Too many open drafts. Commit or let some expire first.",
         )
     })?;
-    let mut structured = structured;
     structured["draft_id"] = json!(id);
-    let values: Vec<String> = draft
-        .values
+    let values: Vec<String> = shown
         .iter()
         .map(|v| format!("{} {}", v.label, v.display))
         .collect();
@@ -1051,7 +1063,7 @@ async fn hold(
     let target = draft
         .target
         .as_ref()
-        .map(|t| format!(" Record: {} (v{}).", t.summary, t.version))
+        .map(|t| format!(" Record: {}.", t.label))
         .unwrap_or_default();
     // APP-107: the declared rule behind the status, and the PO match.
     let mut notes: Vec<String> = draft.rule.iter().cloned().collect();
@@ -1075,6 +1087,28 @@ async fn hold(
         ),
         structured,
     ))
+}
+
+/// The draft's values an agent may read (APP-045 D-045-3): all of a new
+/// record's (the agent supplied them), only the fields a decision sets of an
+/// existing record (its other values are the record's text).
+pub(crate) fn agent_values(draft: &Draft) -> Vec<&resolve::DraftValue> {
+    if draft.target.is_none() {
+        return draft.values.iter().collect();
+    }
+    let set: Vec<&str> = draft
+        .request
+        .values
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.get("field_id").and_then(Value::as_str))
+        .collect();
+    draft
+        .values
+        .iter()
+        .filter(|v| set.contains(&v.field.as_str()))
+        .collect()
 }
 
 pub(crate) fn draft_document(state: &Mcp, draft: &Draft) -> Value {
@@ -1403,7 +1437,9 @@ async fn list_pending(
                 pending.push(json!({
                     "app_id": work.app, "work_id": work.work, "app_title": work.title,
                     "record_id": record.record_id, "version": record.version,
-                    "summary": resolve::summarize(record),
+                    // APP-045 D-045-3: identifiers and typed amounts only;
+                    // no record text (a note, a merchant) reaches the agent.
+                    "summary": format!("{} · {}", work.title, resolve::agent_label(record)),
                     "status": status,
                     "filed_by": directory::label(member.organization(), &record.creator),
                     "link": link(state, &work.app, &work.work),

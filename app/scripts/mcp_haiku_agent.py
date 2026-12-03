@@ -7,10 +7,16 @@ The script gives Claude Haiku exactly the tools Forma's MCP server lists
 (`tools/list` over `POST /v1/mcp` with the member's agent token), asks it, as
 Sarah, "what's waiting for my approval? approve the Figma seat purchase",
 and executes each tool call it makes against the server (`tools/call`),
-returning the result to the model until it answers. The commit is the
-server's audited command path; the record then carries "via <label>" (the
-token's label, "Haiku" on the stand). Nothing the model says is trusted:
-every argument is judged by the tool and storage.
+returning the result to the model until it answers. Nothing the model says
+is trusted: every argument is judged by the tool and storage.
+
+APP-045 (D-045-4): a "yes" in the chat is not a submission. The model drafts
+the decision and its `forma_commit` answers `awaiting_submission`, writing
+nothing, until Sarah presses Submit in Forma (Connect an agent, Waiting for
+you). The run passes when the model drafted the decision and its commit was
+either `awaiting_submission` (no Submit pressed: the default) or a success
+(Sarah submitted on the stand while it ran); a success then carries
+"via <label>" (the token's label, "Haiku" on the stand).
 
 The Anthropic key is read from a gitignored `.env` (`ANTHROPIC_API_KEY=...`;
 `GENUI_ENV_FILE`, else the repository root's) by the one `.env` reader
@@ -20,8 +26,8 @@ the stand file's `sarah_token` (`GENUI_WORKFLOWS_STAND_FILE` of
 `storage::workflows_campaign`) and is never printed either.
 
 The report (stdout, JSON) holds decisions and latencies only: the tool names
-the model called, whether each was an error, the model's turn count and the
-wall times. No token, no key, no argument values. A JSON-RPC error answer
+the model called, whether each was an error (and the tool's error code), the
+model's turn count and the wall times. No token, no key, no argument values. A JSON-RPC error answer
 counts as a failed call (and a failed `tools/list` fails the run). The Forma
 origin must be https unless it is a loopback stand, and no request follows a
 redirect, so neither credential is ever replayed to another location.
@@ -55,10 +61,23 @@ ROOT = Path(__file__).resolve().parents[2]
 MESSAGES = "https://api.anthropic.com/v1/messages"
 MODEL = "claude-haiku-4-5-20251001"
 PROMPT = (
-    "I'm Sarah Chen. What's waiting for my approval? Approve the Figma seat purchase: I confirm "
-    "the approval now, so draft the decision and commit it. Answer in one short sentence."
+    "I'm Sarah Chen. What's waiting for my approval? Approve the Figma seat purchase: draft the "
+    "decision and commit it once I have submitted it in Forma. Answer in one short sentence."
 )
 MAX_TURNS = 8
+
+
+def error_code(result):
+    """A tool error's code (`structuredContent.error`), when it is code-shaped."""
+    structured = result.get("structuredContent")
+    code = structured.get("error") if isinstance(structured, dict) else None
+    return code if isinstance(code, str) and code.replace("_", "").isalpha() and len(code) <= 40 else None
+
+
+def commit_passed(report):
+    """APP-045 D-045-4: the decision was drafted and its commit waited for the
+    member's Submit (`awaiting_submission`) or, once submitted, succeeded."""
+    return bool(report["drafted"] and (report["awaiting_submission"] or report["committed"]))
 
 
 def _read_env():
@@ -221,22 +240,30 @@ def main():
         results = []
         for use in uses:
             t1 = time.monotonic()
+            code = None
             try:
                 result = forma.rpc("tools/call", {"name": use["name"], "arguments": use.get("input", {})})
                 failed = bool(result.get("isError"))
                 text = "\n".join(c.get("text", "") for c in result.get("content", []) if c.get("type") == "text")
+                if failed:
+                    code = error_code(result)
             except RpcError as error:
                 # A JSON-RPC error is a failed call, never a success with an empty result.
                 failed, text = True, "error: " + str(error)
-            calls.append({"tool": use["name"], "is_error": failed, "ms": round((time.monotonic() - t1) * 1000)})
+            calls.append({"tool": use["name"], "is_error": failed, "code": code,
+                          "ms": round((time.monotonic() - t1) * 1000)})
             results.append({"type": "tool_result", "tool_use_id": use["id"], "content": text[:8000], "is_error": failed})
         messages.append({"role": "user", "content": results})
     report = {"model": args.model, "tools_listed": [t["name"] for t in tools], "calls": calls, "model_turns": turns,
               "model_ms": model_ms, "total_ms": round((time.monotonic() - started) * 1000),
+              "drafted": any(c["tool"] == "forma_draft_decision" and not c["is_error"] for c in calls),
               "committed": any(c["tool"] == "forma_commit" and not c["is_error"] for c in calls),
+              "awaiting_submission": any(c["tool"] == "forma_commit" and c["code"] == "awaiting_submission"
+                                         for c in calls),
               "answer_chars": len(answer)}
+    report["passed"] = commit_passed(report)
     print(json.dumps(report, indent=2))
-    return 0 if report["committed"] else 1
+    return 0 if report["passed"] else 1
 
 
 if __name__ == "__main__":
