@@ -42,6 +42,9 @@ tower = { version = "=0.5.3", features = ["util"], optional = true }
 
 [dev-dependencies]
 tower = { version = "=0.5.3", features = ["util"] }
+# APP-233: paused tokio time for the readiness re-check tests; the workspace
+# already builds this feature for spikes/APP-006, so the lock is unchanged.
+tokio = { version = "1", features = ["test-util"] }
 # APP-009: the same reviewed verifier against the cfg(test) loopback issuer;
 # a dev-dependency feature, so release builds never contain the constructor.
 genui-auth-verifier = { path = "../spikes/APP-006", features = ["loopback-http"] }

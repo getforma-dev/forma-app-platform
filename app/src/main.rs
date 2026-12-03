@@ -438,12 +438,10 @@ fn site(state: Arc<AppState>) -> Router {
         .route("/health/live", get(|| async { StatusCode::OK }))
         .route(
             "/health/ready",
+            // APP-233: waits briefly for the re-check of refreshed
+            // credentials; a 503 here is not logged as a server error.
             get(|State(state): State<Arc<AppState>>| async move {
-                if state.readiness.ready() {
-                    StatusCode::OK
-                } else {
-                    StatusCode::SERVICE_UNAVAILABLE
-                }
+                genui::http::readiness(state.readiness.answer().await)
             }),
         )
         .route("/about", get(about))

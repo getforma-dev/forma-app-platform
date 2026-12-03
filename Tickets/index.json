@@ -424,8 +424,7 @@
     "APP-171",
     "APP-176",
     "APP-201",
-    "APP-221",
-    "APP-233"
+    "APP-221"
   ],
   "tickets": [
     {
@@ -7186,11 +7185,11 @@
     {
       "id": "APP-233",
       "title": "Readiness answers 503 for up to 15 s after every credential refresh",
-      "path": "0-backlog/APP-233.md",
+      "path": "3-in-review/APP-233.md",
       "Field": "Value",
       "---": "---",
       "Epic": "OPS",
-      "Status": "Backlog",
+      "Status": "In review",
       "Priority": "P2",
       "Type": "Bug",
       "Sprint": "S15",
@@ -7203,7 +7202,7 @@
       "Depends on": "None",
       "External dependencies": "None",
       "Assignee": "Claude \u2014 GenUI",
-      "Branch / PR": "Not started",
+      "Branch / PR": "`fix/app-233-readiness-rotation` (PR pending at commit time; see Log)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
