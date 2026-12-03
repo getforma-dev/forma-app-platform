@@ -318,4 +318,349 @@ mod tests {
         v["owner"] = json!("me");
         assert!(edit_body(&serde_json::to_vec(&v).unwrap()).is_none());
     }
+
+    // The tests below are the focused checks of the 2026-12-03 composed-app
+    // closure (APP-155 box 2, APP-156 boxes 2, 3 and 7, APP-157 boxes 2 and 5).
+    // They run the real admission and the real projection over the catalog's
+    // templates; nothing here is a fixture of one app.
+    const ORG: &str = "00000000-0000-4000-8000-000000000001";
+    const APP: &str = "00000000-0000-4000-8000-000000000011";
+    fn template(id: &str) -> Value {
+        crate::composer::templates::find(id).unwrap().content()
+    }
+    fn admits(content: &Value) -> bool {
+        crate::composer::plan::admit(content, ORG, APP).is_ok()
+    }
+    fn stored(content: &Value) -> Value {
+        let admitted = crate::composer::plan::admit(content, ORG, APP).unwrap();
+        crate::admission::decode(&admitted.canonical).unwrap()
+    }
+    fn with(content: &Value, pointer: &str, value: Value) -> Value {
+        let mut changed = content.clone();
+        *changed.pointer_mut(pointer).unwrap() = value;
+        changed
+    }
+    fn view_ids(content: &Value) -> BTreeSet<String> {
+        content["views"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|view| view["id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+    fn action(id: &str, label: &str, behavior: &str, target: &str) -> Value {
+        json!({"id": id, "label": label, "behavior": behavior, "target": target})
+    }
+
+    #[test]
+    fn presentation_admission_refuses_unknown_versions_keys_tokens_and_excess_as_a_whole() {
+        let dining = template("dining-tracker");
+        assert!(admits(&dining));
+        // An unknown version, a raw style, a URL or an unlisted token in a
+        // closed slot refuses the whole definition.
+        for (pointer, value) in [
+            ("/presentation/version", json!(2)),
+            ("/presentation/version", json!("1")),
+            ("/presentation/theme/mode", json!("sepia")),
+            ("/presentation/theme/accent", json!("#00ff00")),
+            (
+                "/presentation/theme/accent",
+                json!("url(https://example.invalid/a.css)"),
+            ),
+            ("/presentation/theme/density", json!("12px")),
+            (
+                "/presentation/theme/font",
+                json!("https://fonts.example.invalid/a.woff2"),
+            ),
+            ("/presentation/theme", json!("body{display:none}")),
+            ("/presentation/description", json!({"html": "<b>x</b>"})),
+            (
+                "/presentation/actions/0/behavior",
+                json!("javascript:alert(1)"),
+            ),
+            (
+                "/presentation/actions/0/target",
+                json!("https://example.invalid/add"),
+            ),
+            (
+                "/presentation/actions/0/target",
+                json!("11111111-1111-4111-8111-111111111111/add"),
+            ),
+        ] {
+            assert!(
+                !admits(&with(&dining, pointer, value.clone())),
+                "accepted {pointer} = {value}"
+            );
+        }
+        // An unknown key at any level refuses, whatever it is called.
+        for (pointer, key) in [
+            ("/presentation", "css"),
+            ("/presentation", "renderer_version"),
+            ("/presentation/theme", "background"),
+            ("/presentation/sections/0", "style"),
+            ("/presentation/actions/0", "url"),
+            ("/presentation/actions/0", "command_id"),
+            ("/presentation/actions/0", "work_id"),
+        ] {
+            let mut changed = dining.clone();
+            changed.pointer_mut(pointer).unwrap()[key] = json!("x");
+            assert!(!admits(&changed), "accepted unknown key {pointer}/{key}");
+        }
+        let mut unversioned = dining.clone();
+        unversioned["presentation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("version");
+        assert!(!admits(&unversioned));
+        // Text bounds count characters: the bound admits, one more refuses.
+        for (pointer, bound) in [
+            ("/presentation/description", 1000),
+            ("/presentation/actions/0/label", 80),
+            ("/presentation/sections/1/title", 120),
+        ] {
+            assert!(
+                admits(&with(&dining, pointer, json!("é".repeat(bound)))),
+                "{pointer} at its bound"
+            );
+            assert!(
+                !admits(&with(&dining, pointer, json!("é".repeat(bound + 1)))),
+                "{pointer} over its bound"
+            );
+        }
+        // Eight actions admit and a ninth refuses; every one is otherwise valid.
+        let views = view_ids(&dining);
+        let placed: Vec<String> = dining["presentation"]["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|section| section["components"].as_array().unwrap())
+            .map(|id| id.as_str().unwrap().to_owned())
+            .collect();
+        let mut candidates: Vec<Value> = views
+            .iter()
+            .enumerate()
+            .map(|(i, target)| action(&format!("open_{i}"), "Open", "dialog", target))
+            .collect();
+        candidates.extend(
+            placed
+                .iter()
+                .enumerate()
+                .map(|(i, target)| action(&format!("go_{i}"), "Go", "navigate", target)),
+        );
+        assert!(candidates.len() >= 9);
+        assert!(admits(&with(
+            &dining,
+            "/presentation/actions",
+            json!(candidates[..8])
+        )));
+        assert!(!admits(&with(
+            &dining,
+            "/presentation/actions",
+            json!(candidates[..9])
+        )));
+        // Two actions under two ids admit; the same two under one id refuse,
+        // and so do two actions of one behavior on one target.
+        let pair = |first: &str, second: &str| {
+            json!([
+                action(first, "Add", "dialog", "add"),
+                action(second, "Guide", "navigate", "guide")
+            ])
+        };
+        assert!(admits(&with(
+            &dining,
+            "/presentation/actions",
+            pair("a", "b")
+        )));
+        assert!(!admits(&with(
+            &dining,
+            "/presentation/actions",
+            pair("a", "a")
+        )));
+        assert!(!admits(&with(
+            &dining,
+            "/presentation/actions",
+            json!([
+                action("a", "Add", "dialog", "add"),
+                action("b", "Add again", "dialog", "add")
+            ])
+        )));
+        // Two sections may not share an id.
+        let sections = |first: &str, second: &str| {
+            json!([
+                {"id": first, "components": ["guide", "total", "budget"]},
+                {"id": second, "components": ["monthly", "restaurants", "ledger"]}
+            ])
+        };
+        assert!(admits(&with(
+            &dining,
+            "/presentation/sections",
+            sections("a", "b")
+        )));
+        assert!(!admits(&with(
+            &dining,
+            "/presentation/sections",
+            sections("a", "a")
+        )));
+        // Markup in a text slot is admitted as text and stays one string.
+        let hostile = "<script>alert(1)</script><style>*{display:none}</style>";
+        let kept = stored(&with(&dining, "/presentation/description", json!(hostile)));
+        assert_eq!(
+            project(kept.get("presentation"), &views).description,
+            hostile
+        );
+    }
+
+    #[test]
+    fn a_definition_without_presentation_admits_and_keeps_every_part_in_the_default_rendering() {
+        for template in crate::composer::templates::CATALOG {
+            let mut content = template.content();
+            content.as_object_mut().unwrap().remove("presentation");
+            let kept = stored(&content);
+            assert!(kept.get("presentation").is_none(), "{}", template.id);
+            // The fallback is the admitted layout, and it names every view.
+            let laid: BTreeSet<String> = kept["default_layout"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|slot| slot["view_id"].as_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(laid, view_ids(&kept), "{}", template.id);
+            let props = project(kept.get("presentation"), &view_ids(&kept));
+            assert_eq!(props, PresentationProps::default(), "{}", template.id);
+            assert!(props.actions.is_empty() && !props.has_description);
+            assert_eq!(
+                (
+                    props.mode.as_str(),
+                    props.accent.as_str(),
+                    props.density.as_str(),
+                    props.font.as_str(),
+                    props.json.as_str()
+                ),
+                ("default", "default", "default", "default", "{}")
+            );
+        }
+    }
+
+    #[test]
+    fn two_unrelated_apps_take_relabelled_and_retargeted_actions_through_one_path() {
+        for (id, label) in [
+            ("dining-tracker", "Log a meal"),
+            ("equipment-requests", "Ask for a laptop"),
+        ] {
+            let mut content = template(id);
+            content["presentation"]["actions"] = json!([
+                action("open_form", label, "dialog", "add"),
+                action("read_guide", "How this works", "navigate", "guide")
+            ]);
+            let kept = stored(&content);
+            assert_eq!(stored(&kept), kept, "{id} round trip");
+            let all = view_ids(&kept);
+            let props =
+                |id: &str, label: &str, behavior: &str, target: &str| PresentationActionProps {
+                    id: id.into(),
+                    label: label.into(),
+                    behavior: behavior.into(),
+                    target: target.into(),
+                };
+            assert_eq!(
+                project(kept.get("presentation"), &all).actions,
+                vec![
+                    props("open_form", label, "dialog", "add"),
+                    props("read_guide", "How this works", "navigate", "guide")
+                ],
+                "{id}"
+            );
+            // A reader who is not released the form keeps only read navigation;
+            // the form's action leaves no label, id or target behind.
+            let mut readable = all.clone();
+            readable.remove("add");
+            let reader = project(kept.get("presentation"), &readable);
+            assert_eq!(
+                reader.actions,
+                vec![props("read_guide", "How this works", "navigate", "guide")],
+                "{id}"
+            );
+            assert!(
+                !reader.json.contains("open_form") && !reader.json.contains(label),
+                "{id}"
+            );
+            // Each button is relabelled and retargeted on its own: the two
+            // swap targets here, and each keeps its id.
+            content["presentation"]["actions"] = json!([
+                action("open_form", "Read the guide", "dialog", "guide"),
+                action("read_guide", "Add one", "dialog", "add")
+            ]);
+            let retargeted = stored(&content);
+            assert_eq!(
+                project(retargeted.get("presentation"), &all).actions,
+                vec![
+                    props("open_form", "Read the guide", "dialog", "guide"),
+                    props("read_guide", "Add one", "dialog", "add")
+                ],
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn appearance_tokens_change_no_action_section_or_data_content() {
+        let base = template("dining-tracker");
+        let admitted = stored(&base);
+        let all = view_ids(&admitted);
+        let mut guest = all.clone();
+        guest.remove("add");
+        let data = |mut value: Value| {
+            value.as_object_mut().unwrap().remove("presentation");
+            value
+        };
+        // Everything a projection carries apart from the four tokens.
+        let rest = |props: &PresentationProps| {
+            let mut json: Value = serde_json::from_str(&props.json).unwrap();
+            json.as_object_mut().unwrap().remove("theme");
+            (props.actions.clone(), props.description.clone(), json)
+        };
+        let member_rest = rest(&project(admitted.get("presentation"), &all));
+        let guest_rest = rest(&project(admitted.get("presentation"), &guest));
+        assert_eq!(member_rest.0.len(), 1);
+        assert!(guest_rest.0.is_empty());
+        let mut combinations = 0;
+        for mode in ["default", "light", "dark"] {
+            for accent in [
+                "default", "green", "crimson", "amber", "cyan", "violet", "rose", "ice", "slate",
+            ] {
+                for density in ["default", "compact", "comfortable", "spacious"] {
+                    for font in [None, Some("default"), Some("mono")] {
+                        let mut theme = json!({"mode": mode, "accent": accent, "density": density});
+                        if let Some(font) = font {
+                            theme["font"] = json!(font);
+                        }
+                        let kept = stored(&with(&base, "/presentation/theme", theme));
+                        assert_eq!(data(kept.clone()), data(admitted.clone()));
+                        let member = project(kept.get("presentation"), &all);
+                        assert_eq!(
+                            (
+                                member.mode.as_str(),
+                                member.accent.as_str(),
+                                member.density.as_str(),
+                                member.font.as_str()
+                            ),
+                            (mode, accent, density, font.unwrap_or("default"))
+                        );
+                        assert_eq!(rest(&member), member_rest);
+                        let reader = project(kept.get("presentation"), &guest);
+                        assert_eq!(rest(&reader), guest_rest);
+                        let nobody = project(kept.get("presentation"), &BTreeSet::new());
+                        let json: Value = serde_json::from_str(&nobody.json).unwrap();
+                        assert!(nobody.actions.is_empty());
+                        assert_eq!(json["sections"], json!([]));
+                        assert_eq!(json["actions"], json!([]));
+                        combinations += 1;
+                    }
+                }
+            }
+        }
+        // 324 theme objects: 216 distinct token combinations (3 modes, 9
+        // accents, 4 densities, 2 fonts), each also run with the font left out.
+        assert_eq!(combinations, 3 * 9 * 4 * 3);
+    }
 }
