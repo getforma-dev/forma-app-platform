@@ -70,14 +70,15 @@ class RecordQueryTests(unittest.TestCase):
         # The operand is a sum over an integer field (review: a decimal or money sum is no operand).
         counted = [{"id": "amount", "value_type": {"type": "integer", "unit": "count"}, "nullable": False}] + FIELDS[1:]
         run = lambda rows, operations: self.run_query(rows, operations, counted)  # noqa: E731
-        def ratio(numerator, denominator):
+        def ratio(numerator, denominator, unit="count_per_row"):
+            # APP-021: the declared unit is `<numerator unit>_per_<denominator unit>`; a count's side is free.
             return {"type": "ratio", "numerator": numerator, "denominator": denominator, "output_field": "share",
-                    "output_unit": "count_per_row", "zero_denominator": "error", "rounding": "exact_rational"}
+                    "output_unit": unit, "zero_denominator": "error", "rounding": "exact_rational"}
         name = {"input_id": "app_data", "field_id": "name"}
         measures = {"type": "aggregate", "group_by": [], "measures": [
             {"id": "total", "operation": "sum", "field": REF}, {"id": "rows", "operation": "count", "field": REF},
             {"id": "named", "operation": "count", "field": name}]}
-        by_rows, by_constant = ratio("total", {"type": "measure", "id": "rows"}), ratio("total", {"type": "constant", "value": "100", "unit": "count"})
+        by_rows, by_constant = ratio("total", {"type": "measure", "id": "rows"}), ratio("total", {"type": "constant", "value": "100", "unit": "count"}, "count_per_count")
         rows = [{"amount": "9007199254740993", "name": "a", "active": True}, {"amount": "9007199254740993", "name": None, "active": True},
                 {"amount": "-25", "name": "c", "active": False}]
         result = run(rows, [measures, by_rows])
@@ -85,7 +86,7 @@ class RecordQueryTests(unittest.TestCase):
                          (["total", "rows", "named", "share"], [["18014398509481961", "3", "2", "18014398509481961/3"]]))
         self.assertEqual(run(rows, [measures, by_constant])["rows"][0][3], "18014398509481961/100")
         # Over this file's decimal `amount` (scale 2) the sum is a scaled coefficient: no operand.
-        for operation in (by_rows, by_constant, ratio("rows", {"type": "measure", "id": "total"})):
+        for operation in (by_rows, by_constant, ratio("rows", {"type": "measure", "id": "total"}, "row_per_count")):
             with self.assertRaises(engine.Refused) as refusal:
                 self.run_query(rows, [measures, operation])
             self.assertEqual(str(refusal.exception), "ratio_refused")
@@ -106,7 +107,7 @@ class RecordQueryTests(unittest.TestCase):
             {"id": "total", "operation": "sum", "field": REF}, {"id": "rows", "operation": "count", "field": REF}]}
 
         def page(direction):
-            return [per_group, ratio("rows", {"type": "measure", "id": "total"}),
+            return [per_group, ratio("rows", {"type": "measure", "id": "total"}, "row_per_count"),
                     {"type": "sort", "fields": [{"field": name, "direction": direction}], "stable_tiebreak": name}, {"type": "limit", "rows": 1}]
         first = run(groups, page("desc"))
         self.assertEqual((first["rows"], first["truncated_page"]), ([["b", "5", "1", "1/5"]], True))

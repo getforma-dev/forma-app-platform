@@ -276,6 +276,23 @@ async fn refusal_mapping_matches_design_section_nine() {
             422,
             "query_refused",
         ),
+        // APP-021: a definition refusal stays uniform; the two conditions of
+        // the data keep their own code.
+        (
+            engine_refusal(&QueryError::Refused("unit_refused".into())),
+            422,
+            "query_refused",
+        ),
+        (
+            engine_refusal(&QueryError::Refused("unknown_value_in_aggregate".into())),
+            422,
+            "unknown_value_in_aggregate",
+        ),
+        (
+            engine_refusal(&QueryError::Refused("ratio_zero_denominator".into())),
+            422,
+            "ratio_zero_denominator",
+        ),
         (
             engine_refusal(&QueryError::SourceUnavailable),
             503,
@@ -715,6 +732,8 @@ fn view_states_loading_empty_failed_denied_never_zero() {
         Reason::Engine,
         Reason::SourceUnavailable,
         Reason::NotQualified,
+        Reason::UnknownValue,
+        Reason::ZeroDenominator,
         Reason::NarrowTheQuery,
         Reason::Store,
     ] {
@@ -722,6 +741,31 @@ fn view_states_loading_empty_failed_denied_never_zero() {
         assert_eq!(failed.state, "failed");
         assert!(failed.failed && shows_no_number(&failed) && !failed.has_receipt);
         assert!(failed.message.contains("No number is shown"), "{reason:?}");
+    }
+    // APP-021: a condition of the data has its own sentence; it is never
+    // called an operation that is not qualified. Every other engine code is.
+    assert_eq!(
+        Reason::refused("unknown_value_in_aggregate"),
+        Reason::UnknownValue
+    );
+    assert_eq!(
+        Reason::refused("ratio_zero_denominator"),
+        Reason::ZeroDenominator
+    );
+    for code in [
+        "unit_refused",
+        "currency_refused",
+        "ratio_refused",
+        "operator_not_qualified",
+    ] {
+        assert_eq!(Reason::refused(code), Reason::NotQualified, "{code}");
+    }
+    let unknown = card(&total, Outcome::Failed(Reason::UnknownValue));
+    assert!(unknown.message.contains("is empty in the data"));
+    let zero = card(&total, Outcome::Failed(Reason::ZeroDenominator));
+    assert!(zero.message.contains("divide by zero"));
+    for card in [&unknown, &zero] {
+        assert!(!card.message.contains("not qualified"));
     }
     // An aggregate over no matching input answers one unknown cell: empty,
     // with its receipt, and never a zero.

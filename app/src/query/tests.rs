@@ -1350,6 +1350,50 @@ async fn child_campaign() {
     assert_eq!(left.result_digest, right.result_digest);
     assert!(left.rows[0][0].is_string(), "some event is in range");
 
+    // APP-021 clause 1 (S02), through the real child and the Rust parent,
+    // recomputed from the six-event revision: five events and 1,140,000 bytes
+    // in [10:00, 10:10) are exactly 114,000 bytes a minute. E6 sits on the
+    // window's end and is left out; one more minute takes it in. The
+    // unmatched destination is 900,000 bytes, 90,000 a minute.
+    let counted = json!({"operator_version": 1, "inputs": ["events"], "null_policy": "unknown", "operations": [
+        {"type": "aggregate", "group_by": [], "measures": [
+            {"id": "events", "operation": "count", "field": events("time")},
+            {"id": "total_bytes", "operation": "sum", "field": events("bytes")}]},
+        {"type": "ratio", "numerator": "total_bytes", "denominator": {"type": "window_minutes"},
+            "output_field": "bytes_per_minute", "output_unit": "byte_per_minute",
+            "zero_denominator": "error", "rounding": "exact_rational"}]});
+    let over = |parameters: Value| {
+        let run = custom("rate", counted.clone(), parameters);
+        let engine = &engine;
+        async move { engine.execute(&run, deadline).await }
+    };
+    assert_eq!(
+        over(window()).await.unwrap().rows,
+        vec![vec![json!("5"), json!("1140000"), json!("114000/1")]]
+    );
+    let mut later = window();
+    later["window"]["end"] = json!("2026-10-22T10:11:00Z");
+    assert_eq!(
+        over(later).await.unwrap().rows,
+        vec![vec![json!("6"), json!("2040000"), json!("2040000/11")]]
+    );
+    let mut unmatched = window();
+    unmatched["destination"] = json!("198.51.100.7");
+    assert_eq!(
+        over(unmatched).await.unwrap().rows,
+        vec![vec![json!("2"), json!("900000"), json!("90000/1")]]
+    );
+    // APP-021 clause 2: a unit that is not derived from the operands is
+    // refused by the engine with its own code (bytes are never relabelled).
+    let mut relabelled = counted.clone();
+    relabelled["operations"][1]["output_unit"] = json!("bit_per_minute");
+    assert_eq!(
+        engine
+            .execute(&custom("rate", relabelled, window()), deadline)
+            .await,
+        Err(QueryError::Refused("unit_refused".into()))
+    );
+
     // The lookup view stays refused; a deadline the engine cannot meet fails
     // (expired before launch, or interrupted by the child) and never shows rows.
     assert!(matches!(

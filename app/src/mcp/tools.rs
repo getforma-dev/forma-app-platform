@@ -568,7 +568,18 @@ fn engine_output(error: &QueryError) -> Output {
             "narrow_the_query",
             "The query is too large for its budget; narrow the window.",
         ),
-        QueryError::Refused(_) => Output::error("query_refused", "The view could not be run."),
+        // APP-021: the two conditions of the data say what they are.
+        QueryError::Refused(code) => match crate::query::worker::refused_problem(code) {
+            "unknown_value_in_aggregate" => Output::error(
+                "unknown_value_in_aggregate",
+                "The view adds up a value that is empty in the data. No number is shown.",
+            ),
+            "ratio_zero_denominator" => Output::error(
+                "ratio_zero_denominator",
+                "The view would divide by zero. No number is shown.",
+            ),
+            _ => Output::error("query_refused", "The view could not be run."),
+        },
         QueryError::SourceUnavailable => Output::error(
             "source_unavailable",
             "The view's data source is unavailable right now.",
@@ -1684,5 +1695,30 @@ fn folder_refused(
             Output::error("daily_limit", composer::model::daily_limit_text_for(caller))
         }
         _ => Output::unavailable(),
+    }
+}
+
+#[cfg(test)]
+mod engine_output_tests {
+    use super::{engine_output, QueryError};
+
+    /// APP-021: an unknown value under a total and a zero denominator are
+    /// conditions of the data. Each keeps its own code and says what it is;
+    /// every other engine refusal stays the uniform `query_refused`.
+    #[test]
+    fn a_condition_of_the_data_keeps_its_own_code_and_sentence() {
+        let refused = |code: &str| engine_output(&QueryError::Refused(code.into()));
+        let unknown = refused("unknown_value_in_aggregate");
+        assert_eq!(unknown.code, "unknown_value_in_aggregate");
+        assert!(unknown.text.contains("empty in the data"));
+        let zero = refused("ratio_zero_denominator");
+        assert_eq!(zero.code, "ratio_zero_denominator");
+        assert!(zero.text.contains("divide by zero"));
+        for output in [&unknown, &zero] {
+            assert!(output.text.ends_with("No number is shown."));
+        }
+        for code in ["unit_refused", "currency_refused", "operator_not_qualified"] {
+            assert_eq!(refused(code).code, "query_refused", "{code}");
+        }
     }
 }
