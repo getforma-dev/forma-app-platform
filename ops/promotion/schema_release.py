@@ -38,24 +38,24 @@ from .state import Refused, no_duplicates, require
 SPEC = Path(__file__).with_name('schema-release.json')
 # Changing any of these needs a reviewed source change, not a JSON edit. The
 # JSON must equal it exactly; see the evidence record for how each digest was
-# computed. Release F (APP-225, APP-226): a schema release 24 -> 25 (migration
-# 0025, organization roles), from release E's live baseline
-# (evidence/APP-223/release-2026-11-15.md, candidate 4360a404, contract 79263fbb,
-# schema manifest 176d68cb). The CDK source is unchanged. It replaces release
-# E's spent pin. The expiry falls before the codes (2026-11-28) and the class
-# (2026-11-29), so no schema change can promote during the class. Release F
-# went live on 2026-11-15 (evidence/APP-225/release-2026-11-15.md) and its file
-# was removed: this pin is now an inert record, read only together with a
-# committed file, until the next release's values replace it.
+# computed. Release H (APP-229, APP-230): a schema release 25 -> 26 (migration
+# 0026, member lifecycle: extend-entitlement and erase-member), from release G's
+# live baseline (evidence/APP-227/release-2026-11-16.md, candidate 7e6ff359,
+# contract bd3c6437, schema manifest 8e1e43b5; release G was a normal promotion,
+# so both digests are release F's `to`). The CDK source is unchanged. It
+# replaces release F's spent pin. The expiry is the checklist's own limit
+# (docs/operations/RELEASE-H-CHECKLIST.md section 0.1): release H executes at
+# least 24 hours before the live stop of 2026-12-11T02:00:00Z, so the record
+# admits nothing inside those last 24 hours.
 REVIEWED_SCHEMA_RELEASE = {
-    'evidence': 'evidence/APP-225/SCHEMA-RELEASE.md',
-    'expires_at_utc': '2026-11-27T00:00:00Z',
-    'from': {'database_version': 24,
-             'schema_manifest_sha256': '176d68cbc363a822a32b747b3a52f6a45809a946bed2649e93bd65f7d84208f1',
-             'deployment_contract_sha256': '79263fbbdbf4c59ced39902f76b2a352f443c3a35dfad6a926b7e23912f081b1'},
-    'to': {'database_version': 25,
-           'schema_manifest_sha256': '8e1e43b57e1bb41e4f3e5e4dfe54ef49bda51e7b7dcedb8172b74c7676d0eb9e',
-           'deployment_contract_sha256': 'bd3c6437682bcc295260b476e069fd6c49f21956ae383ea5acbe539df2c38d44'},
+    'evidence': 'evidence/APP-229/SCHEMA-RELEASE.md',
+    'expires_at_utc': '2026-12-10T02:00:00Z',
+    'from': {'database_version': 25,
+             'schema_manifest_sha256': '8e1e43b57e1bb41e4f3e5e4dfe54ef49bda51e7b7dcedb8172b74c7676d0eb9e',
+             'deployment_contract_sha256': 'bd3c6437682bcc295260b476e069fd6c49f21956ae383ea5acbe539df2c38d44'},
+    'to': {'database_version': 26,
+           'schema_manifest_sha256': '6f57831457bc0266c22314ca8ecb452ffcd0a1638a5d1997a114ed48daad9521',
+           'deployment_contract_sha256': 'cb750f7ff2417b4f335c573b86629aac33906205827b9988c5545728af54c850'},
     'infrastructure_sha256': 'e74b620e4d9749b5eb47819a1546be1adc00765008f042abbb0b747d9e549da1',
 }
 FIELDS = frozenset({'schema_version', 'evidence', 'from', 'to', 'infrastructure_sha256', 'expires_at_utc'})
