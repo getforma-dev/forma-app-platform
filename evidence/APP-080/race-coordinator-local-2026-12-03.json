@@ -1,0 +1,1281 @@
+{
+  "cases": [
+    {
+      "application": {
+        "aborted": null,
+        "actor": "application",
+        "case": "revocation_application_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the timed transaction began",
+            "observed": {
+              "application_transports": 5,
+              "armed_wait_ms": 1,
+              "by_role": [
+                1,
+                1,
+                2,
+                1
+              ],
+              "coordination_role": "genui_workspace",
+              "transport_cap": 8
+            }
+          },
+          {
+            "name": "application first: the command stayed paused under its held fences until the operator's observer reported the writer blocked, then committed inside its own transaction deadline",
+            "observed": {
+              "held_under_fence_ms": 11,
+              "record_version": 1,
+              "result": "committed",
+              "transaction_deadline_ms": 3000,
+              "transaction_ms": 55,
+              "work_version": 1
+            }
+          },
+          {
+            "name": "after the writer committed, a new command on the old premise is refused",
+            "observed": {
+              "result": "denied"
+            }
+          },
+          {
+            "name": "after restoration the application commits on the advanced premise",
+            "observed": {
+              "epoch_advanced_by": 2,
+              "old_epoch": "denied",
+              "result": "committed"
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 1,
+        "passed": true,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      },
+      "backend_identities": {
+        "each_actor_named_the_others_coordination_backend": true,
+        "five_distinct_backends": true,
+        "the_contended_backend_is_one_of_the_applications_data_backends": true
+      },
+      "case": "revocation_application_first",
+      "database": {
+        "after": {
+          "member": "active",
+          "membership_epoch": 3,
+          "organization": "active",
+          "work_version": 1
+        },
+        "before": {
+          "member": "active",
+          "membership_epoch": 1,
+          "organization": "active",
+          "work_version": 1
+        },
+        "record_revisions_outcomes_events": [
+          [
+            1,
+            1,
+            1
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            1
+          ]
+        ]
+      },
+      "elapsed_ms": 1220,
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "number": 1,
+      "operator": {
+        "aborted": null,
+        "actor": "operator",
+        "case": "revocation_application_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
+            "observed": {
+              "armed_wait_ms": 604,
+              "coordination_role": "genui_migration",
+              "operator_connections": 2,
+              "premise": {
+                "member": "active",
+                "membership_epoch": 1,
+                "organization": "active",
+                "work_version": 1
+              },
+              "tls": true
+            }
+          },
+          {
+            "name": "the observer saw the real blocking relationship in pg_locks and pg_blocking_pids before the writer's commit",
+            "observed": {
+              "blocker": "the application's data backend",
+              "blocker_roles": [
+                "genui_data"
+              ],
+              "blocker_writes": [
+                "genui.command_claims"
+              ],
+              "every_blocker_holds_the_waited_object": true,
+              "locktype": "transactionid",
+              "wait_event_visible_to_the_observer": true,
+              "waiter": "the operator's writer",
+              "waiter_role": "genui_migration",
+              "waiter_tuple_locks": [
+                "genui.memberships"
+              ]
+            }
+          },
+          {
+            "name": "operator mutations advance epochs and versions and never reset them: before, after the writer, after restoration",
+            "observed": {
+              "after_writer": {
+                "member": "revoked",
+                "membership_epoch": 2,
+                "organization": "active",
+                "work_version": 1
+              },
+              "before": {
+                "member": "active",
+                "membership_epoch": 1,
+                "organization": "active",
+                "work_version": 1
+              },
+              "restored": {
+                "member": "active",
+                "membership_epoch": 3,
+                "organization": "active",
+                "work_version": 1
+              }
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 1,
+        "passed": true,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    },
+    {
+      "application": {
+        "aborted": null,
+        "actor": "application",
+        "case": "revocation_writer_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the timed transaction began",
+            "observed": {
+              "application_transports": 5,
+              "armed_wait_ms": 1,
+              "by_role": [
+                1,
+                1,
+                2,
+                1
+              ],
+              "coordination_role": "genui_workspace",
+              "transport_cap": 8
+            }
+          },
+          {
+            "name": "writer first: the command waited on the writer's lock, the writer committed during the wait, and the command was refused on current state",
+            "observed": {
+              "result": "denied",
+              "transaction_deadline_ms": 3000,
+              "transaction_ms": 28
+            }
+          },
+          {
+            "name": "after restoration the application commits on the advanced premise",
+            "observed": {
+              "epoch_advanced_by": 2,
+              "old_epoch": "denied",
+              "result": "committed"
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 2,
+        "passed": true,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      },
+      "backend_identities": {
+        "each_actor_named_the_others_coordination_backend": true,
+        "five_distinct_backends": true,
+        "the_contended_backend_is_one_of_the_applications_data_backends": true
+      },
+      "case": "revocation_writer_first",
+      "database": {
+        "after": {
+          "member": "active",
+          "membership_epoch": 5,
+          "organization": "active",
+          "work_version": 1
+        },
+        "before": {
+          "member": "active",
+          "membership_epoch": 3,
+          "organization": "active",
+          "work_version": 1
+        },
+        "record_revisions_outcomes_events": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            1
+          ]
+        ]
+      },
+      "elapsed_ms": 1138,
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "number": 2,
+      "operator": {
+        "aborted": null,
+        "actor": "operator",
+        "case": "revocation_writer_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
+            "observed": {
+              "armed_wait_ms": 556,
+              "coordination_role": "genui_migration",
+              "operator_connections": 2,
+              "premise": {
+                "member": "active",
+                "membership_epoch": 3,
+                "organization": "active",
+                "work_version": 1
+              },
+              "tls": true
+            }
+          },
+          {
+            "name": "the observer saw the real blocking relationship in pg_locks and pg_blocking_pids before the writer's commit",
+            "observed": {
+              "blocker": "the operator's writer",
+              "blocker_roles": [
+                "genui_migration"
+              ],
+              "blocker_writes": [
+                "genui.memberships"
+              ],
+              "every_blocker_holds_the_waited_object": true,
+              "locktype": "transactionid",
+              "wait_event_visible_to_the_observer": false,
+              "waiter": "the application's data backend",
+              "waiter_role": "genui_data",
+              "waiter_tuple_locks": [
+                "genui.memberships"
+              ]
+            }
+          },
+          {
+            "name": "operator mutations advance epochs and versions and never reset them: before, after the writer, after restoration",
+            "observed": {
+              "after_writer": {
+                "member": "revoked",
+                "membership_epoch": 4,
+                "organization": "active",
+                "work_version": 1
+              },
+              "before": {
+                "member": "active",
+                "membership_epoch": 3,
+                "organization": "active",
+                "work_version": 1
+              },
+              "restored": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 1
+              }
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 2,
+        "passed": true,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    },
+    {
+      "application": {
+        "aborted": null,
+        "actor": "application",
+        "case": "suspension_application_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the timed transaction began",
+            "observed": {
+              "application_transports": 5,
+              "armed_wait_ms": 1,
+              "by_role": [
+                1,
+                1,
+                2,
+                1
+              ],
+              "coordination_role": "genui_workspace",
+              "transport_cap": 8
+            }
+          },
+          {
+            "name": "application first: the command stayed paused under its held fences until the operator's observer reported the writer blocked, then committed inside its own transaction deadline",
+            "observed": {
+              "held_under_fence_ms": 11,
+              "record_version": 1,
+              "result": "committed",
+              "transaction_deadline_ms": 3000,
+              "transaction_ms": 51,
+              "work_version": 1
+            }
+          },
+          {
+            "name": "after the writer committed, a new command on the old premise is refused",
+            "observed": {
+              "result": "denied"
+            }
+          },
+          {
+            "name": "after restoration the application commits on the advanced premise",
+            "observed": {
+              "epoch_advanced_by": 0,
+              "result": "committed"
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 3,
+        "passed": true,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      },
+      "backend_identities": {
+        "each_actor_named_the_others_coordination_backend": true,
+        "five_distinct_backends": true,
+        "the_contended_backend_is_one_of_the_applications_data_backends": true
+      },
+      "case": "suspension_application_first",
+      "database": {
+        "after": {
+          "member": "active",
+          "membership_epoch": 5,
+          "organization": "active",
+          "work_version": 1
+        },
+        "before": {
+          "member": "active",
+          "membership_epoch": 5,
+          "organization": "active",
+          "work_version": 1
+        },
+        "record_revisions_outcomes_events": [
+          [
+            1,
+            1,
+            1
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            1
+          ]
+        ]
+      },
+      "elapsed_ms": 1184,
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "number": 3,
+      "operator": {
+        "aborted": null,
+        "actor": "operator",
+        "case": "suspension_application_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
+            "observed": {
+              "armed_wait_ms": 580,
+              "coordination_role": "genui_migration",
+              "operator_connections": 2,
+              "premise": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 1
+              },
+              "tls": true
+            }
+          },
+          {
+            "name": "the observer saw the real blocking relationship in pg_locks and pg_blocking_pids before the writer's commit",
+            "observed": {
+              "blocker": "the application's data backend",
+              "blocker_roles": [
+                "genui_data"
+              ],
+              "blocker_writes": [
+                "genui.command_claims"
+              ],
+              "every_blocker_holds_the_waited_object": true,
+              "locktype": "transactionid",
+              "wait_event_visible_to_the_observer": true,
+              "waiter": "the operator's writer",
+              "waiter_role": "genui_migration",
+              "waiter_tuple_locks": [
+                "genui.organizations"
+              ]
+            }
+          },
+          {
+            "name": "operator mutations advance epochs and versions and never reset them: before, after the writer, after restoration",
+            "observed": {
+              "after_writer": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "suspended",
+                "work_version": 1
+              },
+              "before": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 1
+              },
+              "restored": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 1
+              }
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 3,
+        "passed": true,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    },
+    {
+      "application": {
+        "aborted": null,
+        "actor": "application",
+        "case": "suspension_writer_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the timed transaction began",
+            "observed": {
+              "application_transports": 5,
+              "armed_wait_ms": 1,
+              "by_role": [
+                1,
+                1,
+                2,
+                1
+              ],
+              "coordination_role": "genui_workspace",
+              "transport_cap": 8
+            }
+          },
+          {
+            "name": "writer first: the command waited on the writer's lock, the writer committed during the wait, and the command was refused on current state",
+            "observed": {
+              "result": "denied",
+              "transaction_deadline_ms": 3000,
+              "transaction_ms": 28
+            }
+          },
+          {
+            "name": "after restoration the application commits on the advanced premise",
+            "observed": {
+              "epoch_advanced_by": 0,
+              "result": "committed"
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 4,
+        "passed": true,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      },
+      "backend_identities": {
+        "each_actor_named_the_others_coordination_backend": true,
+        "five_distinct_backends": true,
+        "the_contended_backend_is_one_of_the_applications_data_backends": true
+      },
+      "case": "suspension_writer_first",
+      "database": {
+        "after": {
+          "member": "active",
+          "membership_epoch": 5,
+          "organization": "active",
+          "work_version": 1
+        },
+        "before": {
+          "member": "active",
+          "membership_epoch": 5,
+          "organization": "active",
+          "work_version": 1
+        },
+        "record_revisions_outcomes_events": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            1
+          ]
+        ]
+      },
+      "elapsed_ms": 1147,
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "number": 4,
+      "operator": {
+        "aborted": null,
+        "actor": "operator",
+        "case": "suspension_writer_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
+            "observed": {
+              "armed_wait_ms": 601,
+              "coordination_role": "genui_migration",
+              "operator_connections": 2,
+              "premise": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 1
+              },
+              "tls": true
+            }
+          },
+          {
+            "name": "the observer saw the real blocking relationship in pg_locks and pg_blocking_pids before the writer's commit",
+            "observed": {
+              "blocker": "the operator's writer",
+              "blocker_roles": [
+                "genui_migration"
+              ],
+              "blocker_writes": [
+                "genui.organizations"
+              ],
+              "every_blocker_holds_the_waited_object": true,
+              "locktype": "transactionid",
+              "wait_event_visible_to_the_observer": false,
+              "waiter": "the application's data backend",
+              "waiter_role": "genui_data",
+              "waiter_tuple_locks": [
+                "genui.organizations"
+              ]
+            }
+          },
+          {
+            "name": "operator mutations advance epochs and versions and never reset them: before, after the writer, after restoration",
+            "observed": {
+              "after_writer": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "suspended",
+                "work_version": 1
+              },
+              "before": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 1
+              },
+              "restored": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 1
+              }
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 4,
+        "passed": true,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    },
+    {
+      "application": {
+        "aborted": null,
+        "actor": "application",
+        "case": "work_version_application_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the timed transaction began",
+            "observed": {
+              "application_transports": 5,
+              "armed_wait_ms": 1,
+              "by_role": [
+                1,
+                1,
+                2,
+                1
+              ],
+              "coordination_role": "genui_workspace",
+              "transport_cap": 8
+            }
+          },
+          {
+            "name": "application first: the command stayed paused under its held fences until the operator's observer reported the writer blocked, then committed inside its own transaction deadline",
+            "observed": {
+              "held_under_fence_ms": 12,
+              "record_version": 1,
+              "result": "committed",
+              "transaction_deadline_ms": 3000,
+              "transaction_ms": 52,
+              "work_version": 1
+            }
+          },
+          {
+            "name": "after the writer committed, a new command on the old premise is refused",
+            "observed": {
+              "result": "stale"
+            }
+          },
+          {
+            "name": "after restoration the application commits on the advanced premise",
+            "observed": {
+              "result": "committed",
+              "work_version_advanced_by": 1
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 5,
+        "passed": true,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      },
+      "backend_identities": {
+        "each_actor_named_the_others_coordination_backend": true,
+        "five_distinct_backends": true,
+        "the_contended_backend_is_one_of_the_applications_data_backends": true
+      },
+      "case": "work_version_application_first",
+      "database": {
+        "after": {
+          "member": "active",
+          "membership_epoch": 5,
+          "organization": "active",
+          "work_version": 2
+        },
+        "before": {
+          "member": "active",
+          "membership_epoch": 5,
+          "organization": "active",
+          "work_version": 1
+        },
+        "record_revisions_outcomes_events": [
+          [
+            1,
+            1,
+            1
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            1
+          ]
+        ]
+      },
+      "elapsed_ms": 1276,
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "number": 5,
+      "operator": {
+        "aborted": null,
+        "actor": "operator",
+        "case": "work_version_application_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
+            "observed": {
+              "armed_wait_ms": 630,
+              "coordination_role": "genui_migration",
+              "operator_connections": 2,
+              "premise": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 1
+              },
+              "tls": true
+            }
+          },
+          {
+            "name": "the observer saw the real blocking relationship in pg_locks and pg_blocking_pids before the writer's commit",
+            "observed": {
+              "blocker": "the application's data backend",
+              "blocker_roles": [
+                "genui_data"
+              ],
+              "blocker_writes": [
+                "genui.command_claims"
+              ],
+              "every_blocker_holds_the_waited_object": true,
+              "locktype": "transactionid",
+              "wait_event_visible_to_the_observer": true,
+              "waiter": "the operator's writer",
+              "waiter_role": "genui_migration",
+              "waiter_tuple_locks": [
+                "genui.saved_work"
+              ]
+            }
+          },
+          {
+            "name": "operator mutations advance epochs and versions and never reset them: before, after the writer, after restoration",
+            "observed": {
+              "after_writer": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 2
+              },
+              "before": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 1
+              },
+              "restored": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 2
+              }
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 5,
+        "passed": true,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    },
+    {
+      "application": {
+        "aborted": null,
+        "actor": "application",
+        "case": "work_version_writer_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the timed transaction began",
+            "observed": {
+              "application_transports": 5,
+              "armed_wait_ms": 1,
+              "by_role": [
+                1,
+                1,
+                2,
+                1
+              ],
+              "coordination_role": "genui_workspace",
+              "transport_cap": 8
+            }
+          },
+          {
+            "name": "writer first: the command waited on the writer's lock, the writer committed during the wait, and the command was refused on current state",
+            "observed": {
+              "result": "stale",
+              "transaction_deadline_ms": 3000,
+              "transaction_ms": 30
+            }
+          },
+          {
+            "name": "after restoration the application commits on the advanced premise",
+            "observed": {
+              "result": "committed",
+              "work_version_advanced_by": 1
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 6,
+        "passed": true,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      },
+      "backend_identities": {
+        "each_actor_named_the_others_coordination_backend": true,
+        "five_distinct_backends": true,
+        "the_contended_backend_is_one_of_the_applications_data_backends": true
+      },
+      "case": "work_version_writer_first",
+      "database": {
+        "after": {
+          "member": "active",
+          "membership_epoch": 5,
+          "organization": "active",
+          "work_version": 3
+        },
+        "before": {
+          "member": "active",
+          "membership_epoch": 5,
+          "organization": "active",
+          "work_version": 2
+        },
+        "record_revisions_outcomes_events": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            1
+          ]
+        ]
+      },
+      "elapsed_ms": 1167,
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "number": 6,
+      "operator": {
+        "aborted": null,
+        "actor": "operator",
+        "case": "work_version_writer_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
+            "observed": {
+              "armed_wait_ms": 583,
+              "coordination_role": "genui_migration",
+              "operator_connections": 2,
+              "premise": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 2
+              },
+              "tls": true
+            }
+          },
+          {
+            "name": "the observer saw the real blocking relationship in pg_locks and pg_blocking_pids before the writer's commit",
+            "observed": {
+              "blocker": "the operator's writer",
+              "blocker_roles": [
+                "genui_migration"
+              ],
+              "blocker_writes": [
+                "genui.saved_work"
+              ],
+              "every_blocker_holds_the_waited_object": true,
+              "locktype": "transactionid",
+              "wait_event_visible_to_the_observer": false,
+              "waiter": "the application's data backend",
+              "waiter_role": "genui_data",
+              "waiter_tuple_locks": [
+                "genui.saved_work"
+              ]
+            }
+          },
+          {
+            "name": "operator mutations advance epochs and versions and never reset them: before, after the writer, after restoration",
+            "observed": {
+              "after_writer": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 3
+              },
+              "before": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 2
+              },
+              "restored": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 3
+              }
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 6,
+        "passed": true,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    }
+  ],
+  "elapsed_ms": 23548,
+  "faults": [
+    {
+      "case": "revocation_application_first",
+      "database_unchanged": {
+        "member": "active",
+        "membership_epoch": 5,
+        "organization": "active",
+        "work_version": 3
+      },
+      "fault": "application_lost",
+      "injected": "the parent ended the application actor (SIGKILL) once the operator's Observed beacon was held; the actor was told to stop there (stall_after_entered)",
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "main_record_revisions_outcomes_events": [
+        0,
+        0,
+        0
+      ],
+      "number": 7,
+      "survivor": {
+        "aborted": "beacon_lost",
+        "actor": "operator",
+        "case": "revocation_application_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
+            "observed": {
+              "armed_wait_ms": 578,
+              "coordination_role": "genui_migration",
+              "operator_connections": 2,
+              "premise": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 3
+              },
+              "tls": true
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 7,
+        "passed": false,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    },
+    {
+      "case": "revocation_writer_first",
+      "database_unchanged": {
+        "member": "active",
+        "membership_epoch": 5,
+        "organization": "active",
+        "work_version": 3
+      },
+      "fault": "operator_lost",
+      "injected": "the parent ended the operator actor (SIGKILL) once the operator's Observed beacon was held; the actor was told to stop there (stall_after_observed)",
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "main_record_revisions_outcomes_events": [
+        1,
+        1,
+        1
+      ],
+      "number": 8,
+      "survivor": {
+        "aborted": "beacon_lost",
+        "actor": "application",
+        "case": "revocation_writer_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the timed transaction began",
+            "observed": {
+              "application_transports": 5,
+              "armed_wait_ms": 1,
+              "by_role": [
+                1,
+                1,
+                2,
+                1
+              ],
+              "coordination_role": "genui_workspace",
+              "transport_cap": 8
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": null,
+        "number": 8,
+        "passed": false,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    },
+    {
+      "actor": "application",
+      "database_unchanged": true,
+      "fault": "no_peer",
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "number": 9,
+      "result": {
+        "aborted": "timeout",
+        "actor": "application",
+        "case": "revocation_application_first",
+        "checks": [],
+        "cleanup": true,
+        "fault": null,
+        "number": 9,
+        "passed": false,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    },
+    {
+      "actor": "operator",
+      "database_unchanged": true,
+      "fault": "no_peer",
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "number": 10,
+      "result": {
+        "aborted": "timeout",
+        "actor": "operator",
+        "case": "revocation_application_first",
+        "checks": [],
+        "cleanup": true,
+        "fault": null,
+        "number": 10,
+        "passed": false,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    },
+    {
+      "actor": "application",
+      "database_unchanged": true,
+      "fault": "own_key_already_owned",
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "number": 11,
+      "result": {
+        "aborted": "conflicting_owner",
+        "actor": "application",
+        "case": "revocation_application_first",
+        "checks": [],
+        "cleanup": true,
+        "fault": null,
+        "number": 11,
+        "passed": false,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    },
+    {
+      "actor": "operator",
+      "database_unchanged": true,
+      "fault": "own_key_already_owned",
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "number": 12,
+      "result": {
+        "aborted": "conflicting_owner",
+        "actor": "operator",
+        "case": "revocation_application_first",
+        "checks": [],
+        "cleanup": true,
+        "fault": null,
+        "number": 12,
+        "passed": false,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    },
+    {
+      "actor": "application",
+      "database_unchanged": true,
+      "fault": "peer_key_owned_by_another_role",
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "number": 13,
+      "result": {
+        "aborted": "unexpected_owner",
+        "actor": "application",
+        "case": "revocation_application_first",
+        "checks": [],
+        "cleanup": true,
+        "fault": null,
+        "number": 13,
+        "passed": false,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    },
+    {
+      "actor": "operator",
+      "database_unchanged": true,
+      "fault": "peer_key_owned_by_another_role",
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "number": 14,
+      "result": {
+        "aborted": "unexpected_owner",
+        "actor": "operator",
+        "case": "revocation_application_first",
+        "checks": [],
+        "cleanup": true,
+        "fault": null,
+        "number": 14,
+        "passed": false,
+        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "schema_version": 1
+      }
+    }
+  ],
+  "final_state": {
+    "member": "active",
+    "membership_epoch": 5,
+    "organization": "active",
+    "work_version": 3
+  },
+  "limits": [
+    "Local Docker PostgreSQL with synthetic password authentication: not RDS, not IAM. This qualifies the coordinator and the code; it does not pass the managed race obligation (APP-080 boxes 2 to 5).",
+    "Lock and beacon visibility is what genui_migration and genui_workspace see locally. The approved RDS roles' visibility is unproven until the managed window.",
+    "Both actors are processes of one test executable on one host; the managed run uses two tasks with separate identities.",
+    "The pause under the held fence is the test executable's record_lock checkpoint. Peer loss is an injected stop plus SIGKILL, named as such.",
+    "The application operation is the S05 record command; organization suspension is fixture SQL in the operator channel's order, restored by fixture SQL."
+  ],
+  "managed_acceptance": false,
+  "passed": true,
+  "postgres_image": "postgres@sha256:5db6dac2ef5dcff512f4f00a009c3c332b9f2f28f24277175bf3e4a3d02ef83a",
+  "protocol": {
+    "aborts": [
+      "timeout",
+      "beacon_lost",
+      "unexpected_owner",
+      "unexpected_phase",
+      "conflicting_owner",
+      "connection_lost",
+      "unexpected_result",
+      "refused"
+    ],
+    "application_actor": "production Stores; one reserved workspace lease for coordination; the record command on its own data lease",
+    "beacons": "session advisory locks, pg_try_advisory_lock(class, key): class from SHA-256 of the canonical run UUID (31 bits), key = case number << 8 | actor << 4 | phase",
+    "deadlines_ms": {
+      "application_transaction": 3000,
+      "armed": 30000,
+      "between_transactions": 5000,
+      "inside_an_application_transaction": 2000,
+      "poll": 5
+    },
+    "observations": [
+      "pg_locks",
+      "pg_blocking_pids",
+      "pg_stat_activity.usename"
+    ],
+    "operator_actor": "two genui_migration connections over verified TLS: writer and observer"
+  },
+  "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+  "schema_version": 1,
+  "scope": "APP-080 box 1: two-process race coordinator on isolated local PostgreSQL with TLS",
+  "server_version": "16.15 (Debian 16.15-1.pgdg13+2)"
+}
