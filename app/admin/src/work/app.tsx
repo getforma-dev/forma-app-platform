@@ -17,6 +17,8 @@ import { startPresentationEditor } from '../presentation/editor';
 // fresh authorization: a reload restores the views without a re-submit.
 // `raw` is a result value's exact engine string (the hover title); the shown
 // text is formatted by the column's value type (APP-093 review M4).
+// APP-090: a ready or empty view's receipt starts expanded (`<details open>`),
+// its rows in their fixed order; its summary still folds it, without JS.
 type Pair = { id: string; label: string; value: string; raw: string };
 type Cell = { id: string; text: string; raw: string };
 type Row = { id: string; cells: Cell[] };
@@ -351,7 +353,7 @@ function Work(props: WorkProps) {
               </table>
             ))}
             {createShow(() => card.hasReceipt, () => (
-              <details class="receipt">
+              <details class="receipt" open>
                 <summary>
                   Receipt <code>{card.receiptDigest}</code>
                 </summary>

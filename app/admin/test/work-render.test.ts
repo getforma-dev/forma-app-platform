@@ -72,6 +72,14 @@ test('failed and denied views cannot display old values or receipts; empty resul
   const views = renderRegions(document, source).views as unknown as Element;
   assert.ok(!text(views).includes('$12.34'));
   assert.equal(text(elements(views).find(node => node.tag === 'pre')!), source.views[0]!.receipt_json);
+  // APP-090: the receipt of a ready or empty result starts expanded.
+  for (const state of ['ready', 'empty']) {
+    const shown = props();
+    shown.views[0]!.state = state;
+    const receipt = elements(renderRegions(document, shown).views as unknown as Element).find(node => node.tag === 'details');
+    assert.equal(receipt?.attributes.class, 'receipt', state);
+    assert.equal(receipt?.attributes.open, '', state);
+  }
 });
 
 test('forms cannot redirect a command to another work or execute a supplied URL', () => {

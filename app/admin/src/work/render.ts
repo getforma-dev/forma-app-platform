@@ -210,7 +210,8 @@ function viewSection(document: Document, card: View): HTMLElement {
     const list = element(document, 'dl');
     for (const item of card.receipt) list.append(element(document, 'div', {},
       element(document, 'dt', {}, item.label), element(document, 'dd', {}, element(document, 'code', {}, item.value))));
-    section.append(element(document, 'details', { class: 'receipt' },
+    // APP-090: the receipt starts expanded, as on the server-rendered page.
+    section.append(element(document, 'details', { class: 'receipt', open: '' },
       element(document, 'summary', {}, 'Receipt ', element(document, 'code', {}, card.receipt_digest)),
       list, element(document, 'pre', {}, card.receipt_json)));
   }

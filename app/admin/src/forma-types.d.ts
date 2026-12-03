@@ -14,5 +14,10 @@ declare global {
     interface IntrinsicElements {
       title: SVGAttributes;
     }
+    // APP-090: <details open> (the work page's receipt starts expanded). The
+    // native compiler renders the boolean attribute; 3.2's JSX table omits it.
+    interface HTMLAttributes<T extends EventTarget = HTMLElement> {
+      open?: boolean | (() => boolean);
+    }
   }
 }

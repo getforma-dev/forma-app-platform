@@ -904,34 +904,16 @@ pub fn form_card(work: &str, view: &commands::RecordView) -> Option<FormCardProp
             .map(|field| {
                 // APP-205: a reference picker's records (value = record id,
                 // label = its first text), else the declared enum values.
-                let choices: Vec<ChoiceProps> = if !field.choices.is_empty() {
-                    field
-                        .choices
-                        .iter()
-                        .enumerate()
-                        .map(|(index, choice)| ChoiceProps {
-                            id: format!("o{index}"),
-                            value: choice.value.clone(),
-                            label: choice.label.clone(),
-                            selected: choice.selected,
-                        })
-                        .collect()
-                } else if field.options.is_empty() {
-                    Vec::new()
-                } else {
-                    field
-                        .options
-                        .split(" | ")
-                        .enumerate()
-                        .map(|(index, value)| ChoiceProps {
-                            id: format!("o{index}"),
-                            value: value.to_owned(),
-                            label: value.to_owned(),
-                            selected: value == field.value
-                                || (field.value.is_empty() && index == 0),
-                        })
-                        .collect()
-                };
+                let choices: Vec<ChoiceProps> = commands::offered_choices(field)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, choice)| ChoiceProps {
+                        id: format!("o{index}"),
+                        value: choice.value,
+                        label: choice.label,
+                        selected: choice.selected,
+                    })
+                    .collect();
                 let no_choices = field.writable && field.nothing_to_choose;
                 // ADR-020 §9 (APP-208): a multi-select is checkboxes, never a
                 // select or a text box; its value stays the joined text.
