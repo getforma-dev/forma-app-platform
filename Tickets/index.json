@@ -1350,7 +1350,7 @@
       "Depends on": "APP-013, APP-014, APP-028, APP-029",
       "External dependencies": "None beyond listed local predecessors",
       "Assignee": "Claude \u2014 GenUI",
-      "Branch / PR": "`test/app-030-acceptance`, PR pending",
+      "Branch / PR": "`test/app-030-acceptance`, [PR #183](https://github.com/getforma-dev/forma-app-platform/pull/183), open; first commit `a97666d6`; CI not yet read",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
