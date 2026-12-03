@@ -159,3 +159,98 @@ test('preferences survive another member page/controller and storage events, but
  }
  a.dispose();b.dispose();assert.equal(first.root.querySelector('[data-component="summary"]')?.hidden,false,'disposing local presentation restores only its own hidden flags before view moves');
 })));
+
+// APP-170 (contract edition impl-2026-12-03.2): published hiding is part of the saved design. The server projects it
+// for what each response releases; the one controller applies it on every surface.
+import { publishedHiddenComponents } from '../src/presentation/presentation.ts';
+import { hiddenProblem, publishedHiddenMember } from '../src/presentation/editor.ts';
+// What the projection sends for a design that hides the form: it is out of the sections and has no button.
+const hidingForm={version:1,description:'Design',sections:[{id:'main',title:'Overview',components:['summary']}],actions:[{id:'overview',label:'Overview',behavior:'navigate',target:'summary'}],theme:{mode:'dark',accent:'green',density:'compact',font:'mono'},hidden:['form']};
+
+test('a design names hidden components as a bounded list of distinct IDs and nothing else',()=>{
+ assert.deepEqual(parsePresentation(JSON.stringify(hidingForm)),hidingForm);
+ assert.deepEqual([...publishedHiddenComponents(JSON.stringify(hidingForm))],['form']);
+ assert.deepEqual([...publishedHiddenComponents(JSON.stringify(source))],[]);
+ assert.deepEqual([...publishedHiddenComponents('not json')],[]);
+ for(const hidden of [[],['form','form'],['Form'],['https://foreign.test'],[{id:'form'}],'form',Array.from({length:24},(_,i)=>`part_${i}`)])
+  assert.deepEqual(parsePresentation({...source,hidden}),{},JSON.stringify(hidden));
+ assert.deepEqual(parsePresentation({...source,sections:[{id:'main',components:['summary'],hidden:true}]}),{});
+});
+
+test('published hiding applies on the member, shared and connected surfaces and keeps the hidden form and its unsent values',()=>dom(()=>{
+ for(const attribute of [null,'data-shared-page','data-connected-app']){
+  const{root,form,input,key}=memberFixture();if(attribute)root.setAttribute(attribute,'');
+  root.dataset.presentation=JSON.stringify(hidingForm);
+  const controller=presentationFor(root as unknown as HTMLElement);
+  assert.equal(form.hidden,true,String(attribute));assert.equal(form.dataset.appPublishedHidden,'true');assert.equal(form.dataset.appLocalHidden,undefined);
+  assert.equal(root.querySelector('[data-component="summary"]')?.hidden,false);
+  assert.equal(root.querySelector('[data-app-section]')?.hidden,false);
+  assert.equal(root.querySelector('[data-app-action="create"]'),null,'no button opens a hidden component');
+  assert.ok(root.querySelector('[data-app-action="overview"]'));
+  // Hidden is not removed: the same node, once, with its draft and its idempotency key.
+  assert.equal(root.querySelectorAll('[data-component="form"]').length,1);assert.equal(form.querySelector('input'),input);
+  assert.equal(input.value,'Unsent draft');assert.equal(key.value,'original-key');
+  // A later design shows it again: the same node comes back with what was typed.
+  controller.beforeRefresh();controller.afterRefresh(JSON.stringify(source));
+  assert.equal(form.hidden,false);assert.equal(form.dataset.appPublishedHidden,undefined);
+  assert.ok(root.querySelector('[data-app-action="create"]'));
+  assert.equal(root.querySelectorAll('[data-component="form"]').length,1);assert.equal(input.value,'Unsent draft');assert.equal(key.value,'original-key');
+  controller.dispose();
+ }
+}));
+
+test('hiding the open dialog component for everyone closes its dialog and keeps the form',()=>dom(()=>{
+ const{root,form,input}=memberFixture();const controller=presentationFor(root as unknown as HTMLElement);
+ root.emit('click',root.querySelector('[data-app-action="create"]')!);assert.ok(root.querySelector('dialog'));
+ controller.beforeRefresh();controller.afterRefresh(JSON.stringify(hidingForm));
+ assert.equal(root.querySelector('dialog'),null);assert.equal(form.hidden,true);assert.equal(input.value,'Unsent draft');
+ assert.equal(root.querySelectorAll('[data-component="form"]').length,1);controller.dispose();
+}));
+
+test('a personal preference adds to the saved design and never shows what the design hides',()=>dom(()=>localStorageFixture(storage=>{
+ const{d,root,form}=memberFixture();root.dataset.presentation=JSON.stringify(hidingForm);
+ const summary=root.querySelector('[data-component="summary"]')!;
+ const controller=presentationFor(root as unknown as HTMLElement);
+ assert.equal(saveHiddenAppComponents(APP,WORK,['summary'],d as unknown as Document,storage),true);
+ assert.equal(summary.hidden,true);assert.equal(summary.dataset.appLocalHidden,'true');assert.equal(form.hidden,true);
+ assert.equal(root.querySelector('[data-app-section]')?.hidden,true);
+ // Clearing the personal preference shows the member's own choice again, not the design's.
+ assert.equal(saveHiddenAppComponents(APP,WORK,[],d as unknown as Document,storage),true);
+ assert.equal(summary.hidden,false);assert.equal(form.hidden,true);assert.equal(form.dataset.appPublishedHidden,'true');
+ // A guest surface ignores the personal preference and still follows the design.
+ saveHiddenAppComponents(APP,WORK,['summary'],undefined,storage);
+ const guest=memberFixture();guest.root.setAttribute('data-shared-page','');guest.root.dataset.presentation=JSON.stringify(hidingForm);
+ const shared=presentationFor(guest.root as unknown as HTMLElement);
+ assert.equal(guest.root.querySelector('[data-component="summary"]')?.hidden,false);assert.equal(guest.form.hidden,true);
+ shared.dispose();controller.dispose();
+ assert.equal(form.hidden,false,'disposing restores only the flags this controller set');
+})));
+
+test('canvas views read the saved design of the exact app and work',()=>dom(()=>localStorageFixture(()=>{
+ const{d,root,form}=memberFixture();root.dataset.presentation=JSON.stringify(hidingForm);
+ const summary=root.querySelector('[data-component="summary"]')!;
+ (d as unknown as {querySelectorAll:(s:string)=>E[]}).querySelectorAll=(s:string)=>[...(d.root.matches(s)?[d.root]:[]),...d.root.querySelectorAll(s)];
+ assert.equal(appComponentVisible(APP,WORK,form as unknown as HTMLElement),false);
+ assert.equal(appComponentVisible(APP,WORK,summary as unknown as HTMLElement),true);
+ // Another work of the same app, or another app, has its own design.
+ assert.equal(appComponentVisible(APP,APP,form as unknown as HTMLElement),true);
+ assert.equal(appComponentVisible(WORK,WORK,form as unknown as HTMLElement),true);
+ root.dataset.presentation=JSON.stringify(source);
+ assert.equal(appComponentVisible(APP,WORK,form as unknown as HTMLElement),true);
+ // A bare card without a document is judged by the personal preference alone, as before.
+ assert.equal(appComponentVisible(APP,WORK,{dataset:{component:'form'}} as unknown as HTMLElement),true);
+})));
+
+test('the editor sends hidden components in one order and explains what it cannot save',()=>{
+ const components=[{id:'summary',title:'Summary',kind:'record_summary'},{id:'form',title:'Add entry',kind:'form'},{id:'ledger',title:'History',kind:'records_list'}];
+ assert.deepEqual(publishedHiddenMember(components,new Set()),{});
+ assert.deepEqual(publishedHiddenMember(components,new Set(['summary','ledger','gone'])),{hidden:['ledger','summary']});
+ const sections=[{id:'main',components:['summary','ledger']}];
+ const dialog=[{id:'create',label:'Add entry',behavior:'dialog' as const,target:'form'}];
+ assert.equal(hiddenProblem(components,sections,dialog,new Set()),null);
+ assert.equal(hiddenProblem(components,sections,dialog,new Set(['ledger'])),null);
+ assert.match(hiddenProblem(components,sections,dialog,new Set(['form']))!,/The button Add entry opens Add entry/);
+ assert.match(hiddenProblem(components,sections,[],new Set(['form']))!,/Place Add entry in a section/);
+ assert.match(hiddenProblem(components,sections,dialog,new Set(['summary','ledger']))!,/Show at least one component/);
+ assert.equal(hiddenProblem(components,[{id:'main',components:['summary','ledger','form']}],[],new Set(['form','ledger'])),null);
+});

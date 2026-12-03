@@ -211,4 +211,180 @@ pub(super) async fn run(
         after
     );
     check(checks,"APP-155: actual row-lock wait followed by entitlement expiry denies presentation adoption and leaves work unchanged");
+
+    // APP-170 (contract edition impl-2026-12-03.2): a saved design hides a
+    // component for everyone. Hiding is appearance: it changes no grant, no
+    // record, no binding and no command, and showing the component again
+    // returns the exact earlier definition with everything filed meanwhile.
+    let shown = stores
+        .workspace
+        .work_presentation(member, app, work)
+        .await
+        .unwrap();
+    assert!(shown.can_edit);
+    assert!(shown.content["presentation"].get("hidden").is_none());
+    let grants_shown = grants(fixture).await;
+    let records_shown = stores.data.list_records(member, app, work).await.unwrap();
+    let work_shown = stores.workspace.read_work(member, app, work).await.unwrap();
+    // The form leaves its button for a section; then the design hides it.
+    let mut hiding = shown.content.clone();
+    hiding["presentation"]["actions"] = json!([]);
+    hiding["presentation"]["sections"] = json!([{"id":"overview","components":["guide","add"]}]);
+    hiding["presentation"]["hidden"] = json!(["add"]);
+    for (refused, why) in [
+        (json!(["add", "guide"]), "a page that shows nothing"),
+        (json!(["missing"]), "a component the app does not have"),
+        (json!(["guide", "add"]), "a second encoding of one list"),
+        (json!([]), "an empty list"),
+    ] {
+        let mut content = hiding.clone();
+        content["presentation"]["hidden"] = refused;
+        assert!(
+            plan::admit(&content, member.organization(), app).is_err(),
+            "{why}"
+        );
+    }
+    let mut targeted = shown.content.clone();
+    targeted["presentation"]["hidden"] = json!(["add"]);
+    assert!(
+        plan::admit(&targeted, member.organization(), app).is_err(),
+        "a hidden component a button still opens"
+    );
+    let hidden_publication = publish(stores, member, app, &shown, hiding.clone()).await;
+    assert!(stores
+        .workspace
+        .adopt_presentation(member, app, work, &shown, &hidden_publication)
+        .await
+        .unwrap());
+    let hidden = stores
+        .workspace
+        .work_presentation(member, app, work)
+        .await
+        .unwrap();
+    assert_eq!(hidden.content["presentation"]["hidden"], json!(["add"]));
+    assert_eq!(hidden.version, shown.version + 1);
+    assert_eq!(hidden.content["commands"], shown.content["commands"]);
+    assert_eq!(hidden.content["views"], shown.content["views"]);
+    assert_eq!(
+        stores
+            .data
+            .list_records(member, app, work)
+            .await
+            .unwrap()
+            .records,
+        records_shown.records
+    );
+    assert_eq!(
+        data(&work_shown.canonical),
+        data(
+            &stores
+                .workspace
+                .read_work(member, app, work)
+                .await
+                .unwrap()
+                .canonical
+        )
+    );
+    assert_eq!(grants(fixture).await, grants_shown);
+    // Hiding grants nothing and takes nothing away: the foreign caller is
+    // still refused, and the hidden form's command still commits for the
+    // member under the same authority as before.
+    assert!(matches!(
+        stores
+            .workspace
+            .work_presentation(&foreign, app, work)
+            .await,
+        Err(Error::Denied)
+    ));
+    assert!(stores.data.list_records(&foreign, app, work).await.is_err());
+    let while_hidden = CommandRequest {
+        publication: hidden.publication.clone(),
+        record: "00000000-0000-4000-8000-000000000170".into(),
+        expected_work_version: hidden.version,
+        idempotency_key: "00000000000000000000000000000170".into(),
+        ..command
+    };
+    assert!(!matches!(
+        stores.data.commit_record(&foreign, &while_hidden).await,
+        Ok(CommandResult::Committed(_))
+    ));
+    assert!(matches!(
+        stores
+            .data
+            .commit_record(member, &while_hidden)
+            .await
+            .unwrap(),
+        CommandResult::Committed(_)
+    ));
+    let records_hidden = stores.data.list_records(member, app, work).await.unwrap();
+    assert_eq!(
+        records_hidden.records.len(),
+        records_shown.records.len() + 1
+    );
+    // Show it again: the earlier content, byte for byte, so the same digest.
+    let showing = publish(stores, member, app, &hidden, shown.content.clone()).await;
+    assert!(stores
+        .workspace
+        .adopt_presentation(member, app, work, &hidden, &showing)
+        .await
+        .unwrap());
+    let again = stores
+        .workspace
+        .work_presentation(member, app, work)
+        .await
+        .unwrap();
+    assert_eq!(again.content, shown.content);
+    assert_eq!(again.digest, shown.digest);
+    assert_eq!(again.version, shown.version + 2);
+    assert_eq!(
+        stores
+            .data
+            .list_records(member, app, work)
+            .await
+            .unwrap()
+            .records,
+        records_hidden.records
+    );
+    assert_eq!(grants(fixture).await, grants_shown);
+    assert_eq!(
+        stores
+            .workspace
+            .read_work(member, &second.app, &second.work)
+            .await
+            .unwrap(),
+        sibling
+    );
+    check(checks,"APP-170: a saved design that hides a component adopts as a presentation-only publication; admission refuses an empty page, an unknown or unordered list and a hidden button target; hiding and showing again leave every permission, share, entitlement and membership row, every binding, collection and record unchanged; the hidden form's command still commits for the member and never for a foreign caller; showing again restores the earlier definition digest with the record filed while hidden");
+}
+
+/// Every row that grants access in the fixture database, table by table: the
+/// app, work and source permissions, entitlements, memberships (which carry
+/// the organization role since migration 0025) and both kinds of share.
+async fn grants(fixture: &Fixture) -> String {
+    let operator = fixture.operator().await;
+    let mut all = String::new();
+    for table in [
+        "app_permissions",
+        "work_permissions",
+        "source_permissions",
+        "entitlements",
+        "memberships",
+        "work_shares",
+        "live_work_shares",
+    ] {
+        let digest: String = operator
+            .client
+            .query_one(
+                &format!("SELECT md5(coalesce(string_agg(t::text,'|' ORDER BY t::text),'')) || ':' || count(*)::text FROM genui.{table} t"),
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        all.push_str(table);
+        all.push('=');
+        all.push_str(&digest);
+        all.push(';');
+    }
+    all
 }

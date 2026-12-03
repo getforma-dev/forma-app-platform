@@ -1,6 +1,8 @@
 /** Admitted presentation is data. These closed tokens never become HTML, CSS or URLs. */
 export type AppAction = { id: string; label: string; behavior: 'navigate' | 'dialog'; target: string };
-export type Presentation = { version?: 1; description?: string; sections?: { id: string; title?: string; components: string[] }[]; actions?: AppAction[]; theme?: { mode?: string; accent?: string; density?: string; font?: string } };
+export type Presentation = { version?: 1; description?: string; sections?: { id: string; title?: string; components: string[] }[]; actions?: AppAction[]; theme?: { mode?: string; accent?: string; density?: string; font?: string };
+  /** Published hiding (APP-170): the components this saved design shows to nobody, as this response released them. */
+  hidden?: string[] };
 export type PresentationProps = { hasDescription: boolean; description: string; mode: string; accent: string; density: string; font: string; actions: { id: string; label: string; behavior: string; target: string }[]; json: string };
 const modes = ['default', 'light', 'dark'];
 const accents = ['default', 'green', 'crimson', 'amber', 'cyan', 'violet', 'rose', 'ice', 'slate'];
@@ -21,9 +23,29 @@ export function hiddenAppComponents(app: string, work: string, storage: Pick<Sto
     return Array.isArray(ids) && ids.length <= 64 && ids.every(id) ? new Set(ids) : new Set();
   } catch { return new Set(); }
 }
+const publishedCache = new Map<string, readonly string[]>();
+/** The saved design's hidden components (APP-170). Appearance for every viewer; never an access rule. */
+export function publishedHiddenComponents(raw: unknown): readonly string[] {
+  if (typeof raw !== 'string') return parsePresentation(raw).hidden ?? [];
+  const known = publishedCache.get(raw); if (known) return known;
+  const ids = parsePresentation(raw).hidden ?? [];
+  if (publishedCache.size >= 64) publishedCache.clear();
+  publishedCache.set(raw, ids); return ids;
+}
+/** The published hidden set of one exact app/work, read from the design this page was given for it. */
+function publishedHiddenFor(app: string, work: string, card: Pick<HTMLElement, 'dataset'>): Set<string> {
+  const found = new Set<string>();
+  const owner = (card as Partial<HTMLElement>).ownerDocument;
+  if (!app || !work || typeof owner?.querySelectorAll !== 'function') return found;
+  for (const root of owner.querySelectorAll<HTMLElement>('[data-presentation]')) {
+    if (root.dataset.app !== app || root.dataset.work !== work) continue;
+    for (const key of publishedHiddenComponents(root.dataset.presentation ?? '{}')) found.add(key);
+  }
+  return found;
+}
 export function appComponentVisible(app: string, work: string, card: Pick<HTMLElement, 'dataset'>): boolean {
   const component = card.dataset.component;
-  return !component || !hiddenAppComponents(app, work).has(component);
+  return !component || (!hiddenAppComponents(app, work).has(component) && !publishedHiddenFor(app, work, card).has(component));
 }
 /** Stores component IDs only; a storage failure does not pretend the preference was saved. */
 export function saveHiddenAppComponents(app: string, work: string, ids: readonly string[], document_?: Document,
@@ -38,7 +60,7 @@ export function parsePresentation(value: unknown): Presentation {
   try {
     const p = typeof value === 'string' ? JSON.parse(value) : value;
     if (!p || typeof p !== 'object' || Array.isArray(p) || (p.version !== undefined && p.version !== 1)) return {};
-    if (Object.keys(p).some(key => !['version', 'description', 'sections', 'actions', 'theme'].includes(key))) return {};
+    if (Object.keys(p).some(key => !['version', 'description', 'sections', 'actions', 'theme', 'hidden'].includes(key))) return {};
     if (Object.keys(p).length && p.version !== 1) return {};
     if (p.description !== undefined && !text(p.description, 1000)) return {};
     const seen = new Set<string>(); const sectionIds = new Set<string>(); const actionIds = new Set<string>();
@@ -51,6 +73,8 @@ export function parsePresentation(value: unknown): Presentation {
       if (!a || Object.keys(a).some(key => !['id','label','behavior','target'].includes(key)) || !id(a.id) || actionIds.has(a.id) || !text(a.label, 80) || !a.label.trim() || !id(a.target) || !['navigate', 'dialog'].includes(a.behavior)) return true;
       actionIds.add(a.id); return false;
     }))) return {};
+    // Published hiding: 1..23 distinct component IDs, as admission bounds them. Anything else is not a design.
+    if (p.hidden !== undefined && (!Array.isArray(p.hidden) || !p.hidden.length || p.hidden.length > 23 || !p.hidden.every(id) || new Set(p.hidden).size !== p.hidden.length)) return {};
     const t = p.theme;
     if (t !== undefined && (!t || Array.isArray(t) || typeof t !== 'object' || Object.keys(t).some(key => !['mode', 'accent', 'density', 'font'].includes(key)) ||
       (t.mode !== undefined && !modes.includes(t.mode)) || (t.accent !== undefined && !accents.includes(t.accent)) ||
@@ -97,15 +121,24 @@ export function presentationFor(root: HTMLElement): PresentationController {
   let disposed = false;
   const memberView = () => !root.hasAttribute('data-shared-page') && !root.hasAttribute('data-connected-app')
     && (root.hasAttribute('data-document') || root.hasAttribute('data-unite'));
-  const hidden = () => memberView() ? hiddenAppComponents(root.dataset.app ?? '', root.dataset.work ?? '') : new Set<string>();
+  // Published hiding is the saved design's and applies on every surface: the member page, the canvas views, the
+  // shared page and a connected app. Personal hiding stays a member's own, in member views on this browser only.
+  const published = () => new Set(definition.hidden ?? []);
+  const hidden = () => {
+    const excluded = published();
+    if (memberView()) for (const key of hiddenAppComponents(root.dataset.app ?? '', root.dataset.work ?? '')) excluded.add(key);
+    return excluded;
+  };
   const localHidden = new Map<HTMLElement, boolean>();
-  function clearLocalHidden(): void { for (const [component, wasHidden] of localHidden) { component.hidden = wasHidden; delete component.dataset.appLocalHidden; } localHidden.clear(); }
+  function clearLocalHidden(): void { for (const [component, wasHidden] of localHidden) { component.hidden = wasHidden; delete component.dataset.appLocalHidden; delete component.dataset.appPublishedHidden; } localHidden.clear(); }
   function visibility(): void {
     clearLocalHidden();
-    const excluded = hidden();
+    const excluded = hidden(); const designed = published();
     if (current && excluded.has(current.id)) close();
+    // The part stays in the page, out of view: an unsent form keeps its values until it is shown again.
     for (const [key, component] of components) if (excluded.has(key)) {
-      localHidden.set(component, component.hidden); component.hidden = true; component.dataset.appLocalHidden = 'true';
+      localHidden.set(component, component.hidden); component.hidden = true;
+      if (designed.has(key)) component.dataset.appPublishedHidden = 'true'; else component.dataset.appLocalHidden = 'true';
     }
     for (const section of root.querySelectorAll<HTMLElement>('[data-app-section]')) {
       const members = [...section.querySelectorAll<HTMLElement>('[data-component]')];
@@ -116,7 +149,9 @@ export function presentationFor(root: HTMLElement): PresentationController {
   }
   function close(restore = true): void {
     const previous = current; current = null;
-    if (previous) { if (previous.anchor.isConnected) previous.anchor.replaceWith(previous.node); else previous.node.remove(); }
+    // A refresh has already returned the node to the page. Drop it only when it is stale: the live component, hidden
+    // or not, keeps its node and whatever was typed into it.
+    if (previous) { if (previous.anchor.isConnected) previous.anchor.replaceWith(previous.node); else if (components.get(previous.id) !== previous.node) previous.node.remove(); }
     if (dialog?.open) dialog.close();
     dialog?.remove(); dialog = null;
     if (restore && previous?.opener?.isConnected) previous.opener.focus({ preventScroll: true });

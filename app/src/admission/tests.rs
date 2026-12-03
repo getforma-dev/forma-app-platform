@@ -27,7 +27,51 @@ const LOCK: &str = include_str!("../../../contracts/implementation-lock.json");
 // One line per embed: the managed source bundle's scan reads each embed macro
 // and its quoted path on one line.
 #[rustfmt::skip]
-const FIXTURES: [(&str, &str); 54] = [
+const FIXTURES: [(&str, &str); 65] = [
+    (
+        "contracts/fixtures/impl-2026-12-03.1/canonical-vectors.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/canonical-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/command-recovery.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/command-recovery.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/keyed-review.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/keyed-review.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/locked-entry.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/locked-entry.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/negative-vectors.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/negative-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/northstar.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/northstar.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/participation.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/participation.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/shared-v1/query-receipt.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/shared-v1/query-receipt.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/spend-review.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/spend-review.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-03.1/stored/expense-claims-d70710d3.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-03.1/stored/expense-claims-d70710d3.json"),
+    ),
+    (
+        "contracts/fixtures/component-visibility.json",
+        include_str!("../../../contracts/fixtures/component-visibility.json"),
+    ),
     (
         "contracts/fixtures/impl-2026-12-02.1/canonical-vectors.json",
         include_str!("../../../contracts/fixtures/impl-2026-12-02.1/canonical-vectors.json"),
@@ -736,6 +780,15 @@ fn schema_vector(name: &str) -> (&'static str, &'static str) {
         "command reviewer_only false refused" | "command reviewer_only must be true" => {
             ("encoding", "$.content.commands[0].reviewer_only")
         }
+        // Edition impl-2026-12-03.2 (APP-170): the presentation's `hidden` is
+        // a bounded list of distinct IDs, and no other shape carries it.
+        "empty hidden list refused" | "duplicate hidden component refused" => {
+            ("encoding", "$.content.presentation.hidden")
+        }
+        "hidden member on a presentation section refused" => {
+            ("unknown_field", "$.content.presentation.sections[0].hidden")
+        }
+        "hidden member on a view refused" => ("unknown_field", "$.content.views[2].hidden"),
         "visibility on a command refused" => ("unknown_field", "$.content.commands[0].visibility"),
         "reviewer_only on a record schema refused" => {
             ("unknown_field", "$.content.record_schemas[0].reviewer_only")
@@ -855,7 +908,7 @@ fn sized_definition(target: usize) -> Value {
 fn canonical_vectors_match_contracts_lock() {
     // The embedded vectors and specimens are exactly the locked edition's set.
     let lock: Value = serde_json::from_str(LOCK).unwrap();
-    assert_eq!(lock["edition"], "impl-2026-12-03.1");
+    assert_eq!(lock["edition"], "impl-2026-12-03.2");
     assert_eq!(lock["canonical_encoding"], "forma-json-v1");
     let locked_fixtures: BTreeSet<&str> = lock["artifacts"]
         .as_object()
@@ -896,6 +949,17 @@ fn canonical_vectors_match_contracts_lock() {
     // (definitions, a record-components receipt and two problem bodies).
     assert_eq!(
         negative_vectors("contracts/fixtures/negative-vectors.json", bundle),
+        EDITION_TWO_DEFINITION_VECTORS
+            + RELEASE_C_VECTORS.len()
+            + LOCKED_VECTORS.len()
+            + KEYED_RULES_VECTORS.len()
+            + VISIBILITY_VECTORS.len()
+    );
+    assert_eq!(
+        negative_vectors(
+            "contracts/fixtures/impl-2026-12-03.1/negative-vectors.json",
+            bundle
+        ),
         EDITION_TWO_DEFINITION_VECTORS
             + RELEASE_C_VECTORS.len()
             + LOCKED_VECTORS.len()
@@ -1725,7 +1789,7 @@ fn retained(name: &str) -> Value {
 #[test]
 fn edition_two_vectors_match_contracts_lock() {
     let lock: Value = serde_json::from_str(LOCK).unwrap();
-    assert_eq!(lock["edition"], "impl-2026-12-03.1");
+    assert_eq!(lock["edition"], "impl-2026-12-03.2");
     let retained_lock = &lock["retained_editions"]["impl-2026-10-28.1"]["artifacts"];
     for (path, identity) in EDITION_ONE {
         assert_eq!(retained_lock[path], identity, "{path}");
@@ -1806,6 +1870,18 @@ fn edition_two_vectors_match_contracts_lock() {
     for (path, identity) in retained_nine {
         assert_eq!(lock["artifacts"][path], *identity, "{path}");
         let current = path.replace("impl-2026-12-02.1/", "");
+        retained_unchanged_or_leading(&current, path);
+    }
+    // Edition impl-2026-12-03.2 (APP-170) retains edition impl-2026-12-03.1
+    // the same way: ten artifacts (edition nine's and the keyed-review
+    // specimen), the negative vectors extended only.
+    let retained_ten = lock["retained_editions"]["impl-2026-12-03.1"]["artifacts"]
+        .as_object()
+        .unwrap();
+    assert_eq!(retained_ten.len(), 10);
+    for (path, identity) in retained_ten {
+        assert_eq!(lock["artifacts"][path], *identity, "{path}");
+        let current = path.replace("impl-2026-12-03.1/", "");
         retained_unchanged_or_leading(&current, path);
     }
 
@@ -2616,8 +2692,10 @@ fn keyed_rules_vectors_match_validate_py() {
     // Every vector edition impl-2026-12-03.1 adds, by name and in order after
     // the retained list, is refused by Rust's authoring verdict with
     // validate.py's message; none of the retained vectors asks for that
-    // verdict.
-    let current = locked("contracts/fixtures/negative-vectors.json");
+    // verdict. This edition's own list is retained in
+    // fixtures/impl-2026-12-03.1/ (edition impl-2026-12-03.2 extends the
+    // current list again).
+    let current = locked("contracts/fixtures/impl-2026-12-03.1/negative-vectors.json");
     let retained = locked("contracts/fixtures/impl-2026-12-02.1/negative-vectors.json");
     let (kept, added) = current
         .as_array()
@@ -2959,4 +3037,234 @@ fn problem_bodies_match_validate_py() {
         assert_eq!(error.code(), code, "{body}: {error}");
         assert!(error.to_string().contains(rule), "{body}: {error}");
     }
+}
+
+/// Edition impl-2026-12-03.2 (APP-170, ADR-018 amendment of 2026-12-03): the
+/// vectors it adds, in order, after edition impl-2026-12-03.1's retained
+/// list; `contracts/test_contracts.py` `VISIBILITY_VECTORS`. None carries
+/// `new_content`: both verdicts refuse each one.
+const VISIBILITY_VECTORS: [&str; 10] = [
+    "hidden component naming no view refused",
+    "hidden components out of order refused",
+    "presentation hiding every placed component refused",
+    "hidden component a dialog action opens refused",
+    "hidden component a navigation action targets refused",
+    "record filter whose every target is hidden refused",
+    "empty hidden list refused",
+    "duplicate hidden component refused",
+    "hidden member on a presentation section refused",
+    "hidden member on a view refused",
+];
+
+fn component_visibility() -> Value {
+    bundle("component-visibility")["definition"].clone()
+}
+
+/// The specimen after `change`, its digest kept consistent.
+fn component_visibility_with(change: impl FnOnce(&mut Value)) -> Value {
+    let mut definition = component_visibility();
+    change(&mut definition["content"]);
+    rehash(&mut definition);
+    definition
+}
+
+/// Both verdicts refuse `definition` with exactly `rule`.
+fn refused_by_both(definition: &Value, rule: &str) {
+    for verdict in [admit, admit_new] {
+        let error = verdict(definition).expect_err(rule);
+        assert_eq!(error.code(), "encoding", "{rule}: {error}");
+        assert!(
+            error.to_string().ends_with(&format!(": {rule}")),
+            "{rule}: {error}"
+        );
+    }
+}
+
+#[test]
+fn visibility_vectors_match_validate_py() {
+    // Every vector edition impl-2026-12-03.2 adds, by name and in order after
+    // the retained list, is refused by Rust admission with validate.py's
+    // verdict; none asks for the authoring verdict.
+    let current = locked("contracts/fixtures/negative-vectors.json");
+    let retained = locked("contracts/fixtures/impl-2026-12-03.1/negative-vectors.json");
+    let (kept, added) = current
+        .as_array()
+        .unwrap()
+        .split_at(retained.as_array().unwrap().len());
+    assert_eq!(kept, retained.as_array().unwrap().as_slice());
+    let names: Vec<&str> = added.iter().map(|v| v["name"].as_str().unwrap()).collect();
+    assert_eq!(names, VISIBILITY_VECTORS);
+    for vector in added {
+        assert!(vector.get("new_content").is_none(), "{}", vector["name"]);
+        assert_eq!(vector["fixture"], "component-visibility");
+        assert!(judge_vector(vector, bundle), "{}", vector["name"]);
+    }
+}
+
+#[test]
+fn component_visibility_specimen_meets_both_verdicts_with_validate_py_identity() {
+    // The specimen (make_fixtures.component_visibility) admits under both
+    // verdicts with the digest validate.py computed. Its hidden view keeps
+    // its layout position and its section.
+    let specimen = component_visibility();
+    for verdict in [admit, admit_new] {
+        let admitted = verdict(&specimen).unwrap();
+        assert_eq!(admitted.digest, specimen["digest"]);
+        assert_eq!(decode(&admitted.canonical).unwrap(), specimen["content"]);
+    }
+    let content = &specimen["content"];
+    assert_eq!(content["presentation"]["hidden"], json!(["count"]));
+    assert!(content["default_layout"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|position| position["view_id"] == "count"));
+    assert!(content["presentation"]["sections"][0]["components"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("count")));
+    // Showing it again is the same definition without the member: only the
+    // presentation differs, so visibility changes no input, schema, command,
+    // view, filter or layout.
+    let shown = component_visibility_with(|content| {
+        content["presentation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("hidden");
+    });
+    let admitted = admit(&shown).unwrap();
+    assert_ne!(admitted.digest, specimen["digest"]);
+    let mut left = shown["content"].clone();
+    let mut right = specimen["content"].clone();
+    left.as_object_mut().unwrap().remove("presentation");
+    right.as_object_mut().unwrap().remove("presentation");
+    assert_eq!(left, right);
+}
+
+#[test]
+fn hidden_components_keep_their_references_and_leave_a_working_page() {
+    // validate.py `_presentation`, rule by rule and in its order.
+    let hide = |ids: Value| {
+        component_visibility_with(move |content| content["presentation"]["hidden"] = ids)
+    };
+    refused_by_both(&hide(json!(["missing"])), "unknown hidden component");
+    refused_by_both(
+        &hide(json!(["total", "count"])),
+        "hidden components out of order",
+    );
+    refused_by_both(
+        &hide(json!(["count", "ledger", "total"])),
+        "presentation must show a component",
+    );
+    refused_by_both(
+        &hide(json!(["add"])),
+        "hidden component is an action target",
+    );
+    refused_by_both(
+        &hide(json!(["ledger"])),
+        "hidden component is an action target",
+    );
+    refused_by_both(
+        &component_visibility_with(|content| {
+            content["record_filters"][0]["targets"] = json!(["count"]);
+        }),
+        "record filter has no visible target",
+    );
+    admit(&hide(json!(["count", "total"]))).unwrap();
+    // Order of refusal: an unknown ID before order, order before an empty page.
+    refused_by_both(
+        &hide(json!(["total", "missing"])),
+        "unknown hidden component",
+    );
+    refused_by_both(
+        &hide(json!(["total", "ledger", "count"])),
+        "hidden components out of order",
+    );
+    // Hiding is not removal: the hidden view still needs its section and its
+    // layout position.
+    refused_by_both(
+        &component_visibility_with(|content| {
+            content["presentation"]["sections"][0]["components"] = json!(["total"]);
+        }),
+        "presentation must reach every view",
+    );
+    refused_by_both(
+        &component_visibility_with(|content| {
+            content["default_layout"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|position| position["view_id"] != "count");
+        }),
+        "layout must name each view exactly once",
+    );
+    // A form can be hidden once no button opens it; its command is unchanged.
+    let hidden_form = component_visibility_with(|content| {
+        let browse = content["presentation"]["actions"][1].clone();
+        content["presentation"]["actions"] = json!([browse]);
+        content["presentation"]["sections"][1]["components"] = json!(["ledger", "add"]);
+        content["presentation"]["hidden"] = json!(["add"]);
+    });
+    for verdict in [admit, admit_new] {
+        verdict(&hidden_form).unwrap();
+    }
+    assert_eq!(
+        hidden_form["content"]["commands"],
+        component_visibility()["content"]["commands"]
+    );
+    // Without sections the page is every view.
+    let flat = |ids: Value| {
+        component_visibility_with(move |content| {
+            let presentation = content["presentation"].as_object_mut().unwrap();
+            presentation.remove("sections");
+            presentation.insert("actions".into(), json!([]));
+            presentation.insert("hidden".into(), ids);
+        })
+    };
+    admit(&flat(json!(["add", "count", "total"]))).unwrap();
+    refused_by_both(
+        &flat(json!(["add", "count", "ledger", "total"])),
+        "presentation must show a component",
+    );
+    refused_by_both(
+        &flat(json!(["add", "count", "ledger"])),
+        "record filter has no visible target",
+    );
+    // No other shape carries the member, and the list holds IDs only.
+    for (change, code) in [
+        (json!([]), "encoding"),
+        (json!(["count", "count"]), "encoding"),
+        (json!(["https://example.invalid"]), "executable_content"),
+        (json!("count"), "encoding"),
+    ] {
+        let error = admit(&hide(change.clone())).expect_err("hidden shape");
+        assert_eq!(error.code(), code, "{change}: {error}");
+    }
+    let on_content = component_visibility_with(|content| content["hidden"] = json!(["count"]));
+    assert_eq!(admit(&on_content).unwrap_err().code(), "unknown_field");
+}
+
+#[test]
+fn every_earlier_definition_keeps_its_verdict_and_digest_without_hidden() {
+    // Absence keeps every earlier meaning: no retained or current specimen
+    // carries the member, and each admits with its recorded digest.
+    let mut seen = 0;
+    for (path, text) in FIXTURES {
+        let document: Value = serde_json::from_str(text).unwrap();
+        let Some(definition) = document.get("definition") else {
+            continue;
+        };
+        if path.ends_with("component-visibility.json") {
+            continue;
+        }
+        assert!(
+            definition["content"]["presentation"]
+                .get("hidden")
+                .is_none(),
+            "{path}"
+        );
+        let admitted = admit(definition).unwrap_or_else(|error| panic!("{path}: {error}"));
+        assert_eq!(admitted.digest, definition["digest"], "{path}");
+        seen += 1;
+    }
+    assert!(seen >= 20, "{seen} definitions judged");
 }

@@ -24,6 +24,14 @@
 //! the `multi_enum` value type and value. [`admit_problem`] judges the record
 //! command route's problem bodies as `validate.py` `validate_problem` does.
 //!
+//! Edition impl-2026-12-03.2 (APP-170, ADR-018 amendment of 2026-12-03) adds
+//! the presentation's optional `hidden`: the views a saved design shows to
+//! nobody. Both verdicts judge it alike (a hidden view keeps every reference
+//! the grammar requires; something stays on the page; every button opens a
+//! shown view; every record filter narrows a shown view). It is appearance,
+//! never a grant: nothing here authorizes, and absence keeps every earlier
+//! meaning.
+//!
 //! Edition impl-2026-12-03.1 (APP-242, ADR-020 §17.50 to §17.53) gives
 //! admission both of validate.py's verdicts. [`admit_definition`] is the
 //! stored-document verdict (`validate`): storage re-admits every stored
@@ -468,6 +476,9 @@ struct Content {
 struct Presentation {
     sections: Vec<PresentationSection>,
     actions: Vec<PresentationAction>,
+    /// Edition impl-2026-12-03.2 (APP-170): the views this saved design shows
+    /// to nobody; empty when the member is absent.
+    hidden: Vec<String>,
 }
 struct PresentationSection {
     id: String,
@@ -1101,7 +1112,7 @@ impl Walk {
             path,
             value,
             &["version"],
-            &["description", "sections", "actions", "theme"],
+            &["description", "sections", "actions", "theme", "hidden"],
         )?;
         let at = |key: &str| member(path, key);
         self.exactly(&at("version"), map.get("version"), 1);
@@ -1162,7 +1173,19 @@ impl Walk {
                 }
             }
         }
-        Some(Presentation { sections, actions })
+        // Edition impl-2026-12-03.2 (APP-170, ADR-018 amendment of 2026-12-03):
+        // optional `hidden`, 1..=23 distinct view IDs (schema.py
+        // `app_presentation`); absent means no view is hidden.
+        let hidden = if let Some(value) = map.get("hidden") {
+            self.ids(&at("hidden"), Some(value), 1..=MAX_VIEWS - 1)?
+        } else {
+            Vec::new()
+        };
+        Some(Presentation {
+            sections,
+            actions,
+            hidden,
+        })
     }
 
     fn presentation_section(&mut self, path: &str, value: &Value) -> Option<PresentationSection> {
@@ -2826,6 +2849,48 @@ impl Content {
                     path,
                     "presentation must reach every view",
                 )?;
+            }
+            // Edition impl-2026-12-03.2 (APP-170, ADR-018 amendment of
+            // 2026-12-03): validate.py `_presentation`'s `hidden` rules, in
+            // its order and with its messages. A hidden view keeps its
+            // layout position and its section, so the rules above judge it
+            // as before; what stays on the page must still work.
+            if !presentation.hidden.is_empty() {
+                let hidden: BTreeSet<&str> =
+                    presentation.hidden.iter().map(String::as_str).collect();
+                require(
+                    hidden.iter().all(|id| views.contains_key(*id)),
+                    path,
+                    "unknown hidden component",
+                )?;
+                require(
+                    presentation.hidden.windows(2).all(|pair| pair[0] < pair[1]),
+                    path,
+                    "hidden components out of order",
+                )?;
+                let shown = if presentation.sections.is_empty() {
+                    views.keys().any(|id| !hidden.contains(*id))
+                } else {
+                    placed.iter().any(|id| !hidden.contains(*id))
+                };
+                require(shown, path, "presentation must show a component")?;
+                for action in &presentation.actions {
+                    require(
+                        !hidden.contains(action.target.as_str()),
+                        path,
+                        "hidden component is an action target",
+                    )?;
+                }
+                for filter in &self.record_filters {
+                    require(
+                        filter
+                            .targets
+                            .iter()
+                            .any(|target| !hidden.contains(target.as_str())),
+                        path,
+                        "record filter has no visible target",
+                    )?;
+                }
             }
         }
         for (slot, link) in self.links.iter().enumerate() {

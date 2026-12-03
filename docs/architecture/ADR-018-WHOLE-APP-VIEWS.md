@@ -36,3 +36,29 @@ Decided by Claude (Opus 5.5) under Victor's delegation of 2026-11-12 ("Make your
 - **The closest request is a bookmark, not a container.** It is APP-150 (2026-11-01): sections of the board a member can mark and return to. That stays in `docs/planning/LATER.md`.
 
 **Reopening.** If trial members ask to group apps, a new ticket should start from APP-150's marked sections and decide whether a section also holds what is inside it. A container would be a labeled region of the view layout holding App Cards and widgets, presentation only. APP-177's "if kept" scope is the starting point.
+
+## Amendment, 2026-12-03: published component visibility (APP-170)
+
+Decided by Claude (Fable 5.2) under Victor's delegation of product and design calls of 2026-11-28, for [APP-170](../../Tickets/0-backlog/APP-170.md). Victor can reverse any item. The contract change is edition `impl-2026-12-03.2` ([ADR-002](ADR-002-CONTRACT-EDITION.md#edition-note-2026-12-03-impl-2026-12-032-app-170)).
+
+**The question.** This ADR left published hiding to APP-170: how an owner hides a component for everyone, what happens to sections, buttons and dialogs that name it, and how that stays apart from the browser-local personal preference.
+
+**The decisions.**
+
+1. **Where it lives.** Hiding for everyone is part of the saved design: the definition's `presentation` gains `hidden`, a list of view IDs. It is saved by Save app design, through the same fenced adoption as a theme or a section change (owner only, exact work, presentation-only difference). Nothing is stored per member, per device or per recipient, so the same design reaches every device and every allowed recipient.
+2. **Hidden is not removed.** A hidden component stays a view of the app, keeps its layout position and stays in its section. The contract refuses a design that takes it out instead. Showing it again is the same design without the ID, and the component returns with its records.
+3. **What must stay reachable.** Something is always shown. A button always opens a shown component: a design cannot hide a button's target, for a dialog or a navigation button. To hide a form a button opens, the owner removes the button and places the form in a section. A record filter always narrows at least one shown component. These are the "required" components: a thing the page still shows may not depend on a thing the design hides.
+4. **Sections.** A section whose components are all hidden is left out with its heading. A section with some hidden components shows the rest.
+5. **Every surface.** The server projection applies the design for the member page, the canvas views (Open, Stack, Focus), the shared page and a connected app. It runs after the response has decided what it releases, takes hidden IDs out of the sections and buttons, and names only the released hidden components so the page leaves their parts out of view. A recipient is never told of a hidden component their share does not include.
+6. **Not security.** Hiding grants nothing and removes no access. Authorization, the share's view list and the shared-data projection are decided first and never read `hidden`. The hidden form's command still runs for whoever was allowed to run it. The editor says so in plain words beside the control.
+7. **Personal hiding stays personal.** "Hide in my views on this browser" is unchanged: member views only, this browser only, never in a publication request. It adds to the design and cannot show what the design hides.
+8. **Forms and drafts.** A hidden part stays in the page, out of view, so an unsent form keeps what was typed and its idempotency key until it is shown again. A dialog whose component becomes hidden closes and keeps the form.
+9. **Old versions.** A design without `hidden` means what it always meant, and every stored definition keeps its digest. A work pinned to an earlier publication shows every component until its owner saves a design that hides one. A browser still running an earlier bundle does not know the member and falls back to the default arrangement of what the response released until it reloads; it never shows more than the response released. Rolling the service back past the edition needs the count in the ADR-002 note.
+
+**What was not chosen.**
+- **Removing the component from its section or the layout.** The contract requires both references, and removal would not be recoverable from the design alone.
+- **Hiding per recipient or per role.** That is an access rule, not presentation, and belongs to grants and shares.
+- **Hiding the button with its target.** One meaning would then have two encodings (a hidden target with a button, and no button). The design removes the button instead.
+- **Leaving hidden components out of the server response.** The response still carries a released hidden component's part, out of view. Not sending it would be tighter and is a later step; it changes what is queried and released on three routes, and hiding is not a security control.
+
+**Limits.** The arrangement of sections, buttons and hidden parts is applied in the browser by the one presentation controller, as sections and buttons already were; a page read without scripts shows the released components in layout order. Browser evidence on beta is APP-235's.
