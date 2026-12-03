@@ -146,7 +146,7 @@ fn answer(
             ),
             Ok(CommandResult::InFlight) => waiting("in_flight"),
             Ok(CommandResult::Busy) => waiting("busy"),
-            // ADR-020: the code alone (edition impl-2026-11-14.2 pairs no
+            // ADR-020: the code alone (edition impl-2026-12-02.1 pairs no
             // recovery view, revision, limit or Retry-After with it).
             Ok(CommandResult::Refused(refusal)) => {
                 http::problem(StatusCode::UNPROCESSABLE_ENTITY, refusal.code())
