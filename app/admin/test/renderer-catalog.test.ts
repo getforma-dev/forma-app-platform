@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { renderReadOnlyRegions, renderRegions, type DocumentProps, type ReadOnlyProps } from '../src/work/render.ts';
 
@@ -117,7 +117,7 @@ test('each kind renders its content after adoption; detail, filter and timeline 
   assert.equal(all(timeline).filter(element => element.tag === 'svg:path').length, 2);
   assert.equal(all(part('chart')).filter(element => element.tag === 'svg:rect').length, 3);
   const form = all(part('form')).find(element => element.tag === 'form')!;
-  assert.equal(form.attributes.action, '/v1/work/app/work/commands/file_claim');
+  assert.equal(form.attributes.action, `/v1/work/${props.app}/${props.work}/commands/file_claim`);
   assert.equal(all(form).find(element => element.attributes.name === 'value.description')?.attributes.value, 'W'.repeat(1975) + '<script>alert(1)</script>');
   assert.ok(text(part('note')).includes('W'.repeat(1975)));
   for (const kind of KINDS.slice(9)) {
@@ -126,6 +126,30 @@ test('each kind renders its content after adoption; detail, filter and timeline 
   assert.ok(all(part('records_list')).some(element => element.tag === 'fieldset'));
   assert.ok(all(part('record_trend')).some(element => element.tag === 'svg:rect' && element.attributes.width === '40%'));
   assert.equal(all(part('countdown')).find(element => element.attributes.role === 'timer')?.dataset.countdownTarget, '2026-12-03T12:00:00Z');
+});
+
+test('the fixture is a document the island adopts, and a refresh keeps every hook it swaps', () => {
+  // startDocument (work/document.ts) adopts only a root whose path passes this
+  // guard, and drops a refresh whose action, app or work differ from the
+  // root's; the Rust test asserts the SSR root carries the same path.
+  const guard = String.raw`if (!/^\/w\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/.test(path)) return;`;
+  assert.ok(readFileSync(new URL('../src/work/document.ts', import.meta.url), 'utf8').includes(guard), 'the adoption guard changed');
+  const props = load();
+  assert.match(props.action, /^\/w\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/);
+  assert.equal(props.action, `/w/${props.app}/${props.work}`);
+  // The refresh replaces [data-document-parts] and [data-document-records]
+  // with these and finds each form and part in them, so the next refresh
+  // finds them again.
+  const regions = renderRegions(document, props);
+  const parts = regions.parts as unknown as Element;
+  const records = regions.records as unknown as Element;
+  assert.equal(parts.attributes['data-document-parts'], '');
+  assert.equal(records.attributes['data-document-records'], '');
+  for (const source of props.parts) {
+    const found = all(parts).filter(node => node.attributes['data-document-part'] === source.id);
+    assert.equal(found.length, 1, source.kind);
+  }
+  assert.equal(all(parts).filter(node => node.attributes['data-document-form'] === 'form').length, 1);
 });
 
 test('hostile labels and values stay exact text in every region, member and read-only alike', () => {
@@ -145,9 +169,15 @@ test('hostile labels and values stay exact text in every region, member and read
   assert.ok(missing.includes(props.title!) && missing.some(value => population.includes(value)));
 });
 
-test('the adoption renderers have no markup sink at all', () => {
-  for (const file of ['../src/work/render.ts', '../src/record-components/render.ts']) {
-    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+test('no source under admin/src has a markup sink at all', () => {
+  // Every renderer the browser runs: the work document's adoption renderers,
+  // and the canvas, shared and other pages, so a later sink fails here too.
+  const root = new URL('../src/', import.meta.url);
+  const files = (readdirSync(root, { recursive: true }) as string[]).filter(file => /\.(?:tsx?|m?js)$/.test(file)).sort();
+  assert.ok(files.includes('work/render.ts') && files.includes('record-components/render.ts') && files.includes('canvas/display.ts'));
+  assert.ok(files.length > 100, `${files.length} files`);
+  for (const file of files) {
+    const source = readFileSync(new URL(file, root), 'utf8');
     for (const sink of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'DOMParser', 'createContextualFragment', 'document.write', 'eval(', 'Function(']) {
       assert.ok(!source.includes(sink), `${file}: ${sink}`);
     }

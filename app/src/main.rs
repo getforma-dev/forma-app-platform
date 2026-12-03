@@ -3021,6 +3021,14 @@ mod tests {
             [LAUNCH.as_slice(), RECORD_KINDS.as_slice()].concat()
         );
 
+        // The island adopts only a document whose path is `/w/<uuid>/<uuid>`
+        // (work/document.ts `startDocument`), so the catalog page carries
+        // real identifiers.
+        const APP: &str = "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a";
+        const WORK: &str = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
+        let path = format!("/w/{APP}/{WORK}");
+        let action = format!("/v1/work/{APP}/{WORK}/commands/file_claim");
+
         const SCRIPT: &str = "<script>alert(1)</script>";
         const ATTRIBUTE: &str = "\"><img src=x onerror=alert(2)>";
         const ENTITY: &str = "&lt;b&gt;&amp;&#x3C;i&#x3E;";
@@ -3269,7 +3277,7 @@ mod tests {
             component: "form".into(),
             title: hostile("form"),
             command: "file_claim".into(),
-            action: "/v1/work/app/work/commands/file_claim".into(),
+            action: action.clone(),
             csrf: "Q".repeat(43),
             idempotency_key: "a".repeat(32),
             collection: "collection".into(),
@@ -3346,14 +3354,14 @@ mod tests {
         let build = || {
             work::props(
                 &outline,
-                "/w/app/work".into(),
+                path.clone(),
                 "Q".repeat(43),
                 &work::FormValues::default(),
                 false,
                 cards.clone(),
                 work::WorkChrome {
-                    app: "app".into(),
-                    work: "work".into(),
+                    app: APP.into(),
+                    work: WORK.into(),
                     forms: vec![form.clone()],
                     record_components: records.clone(),
                     canvas: "/canvas#g-work".into(),
@@ -3367,7 +3375,7 @@ mod tests {
 
         // Chart geometry is numbers built from released integers, never text.
         let number = |text: &str| text.parse::<f64>().is_ok_and(f64::is_finite);
-        let path = |d: &str| {
+        let svg_path = |d: &str| {
             !d.is_empty()
                 && d.chars()
                     .all(|c| c.is_ascii_digit() || " .,-MLZ".contains(c))
@@ -3400,7 +3408,7 @@ mod tests {
                 );
             }
             if chart.has_line {
-                assert!(path(&chart.line) && path(&chart.area), "{id}");
+                assert!(svg_path(&chart.line) && svg_path(&chart.area), "{id}");
             }
         }
         let chart = &cards.iter().find(|card| card.id == "chart").unwrap().chart;
@@ -3413,8 +3421,8 @@ mod tests {
         assert!(timeline.has_line && !timeline.has_bars);
 
         let (status, headers, body) = html(ssr.work(&props)).await;
-        if let Some(path) = std::env::var_os("GENUI_RENDERER_CATALOG_SNAPSHOT") {
-            std::fs::write(path, &body).unwrap();
+        if let Some(snapshot) = std::env::var_os("GENUI_RENDERER_CATALOG_SNAPSHOT") {
+            std::fs::write(snapshot, &body).unwrap();
         }
         assert_eq!(status, StatusCode::OK);
         assert!(headers.contains_key(header::CONTENT_SECURITY_POLICY));
@@ -3422,6 +3430,46 @@ mod tests {
             .to_str()
             .unwrap()
             .contains("no-store"));
+
+        // The hooks the island adopts (work/document.ts `startDocument`): the
+        // root with its identity, the regions a refresh swaps, every part and
+        // the form a refresh keeps. Without one, adoption stops or a refresh
+        // fails with "missing region".
+        let root = &body[body.find("<main ").unwrap()..];
+        let root = &root[..root.find('>').unwrap()];
+        for hook in [
+            " data-document ".to_owned(),
+            format!(" data-app=\"{APP}\""),
+            format!(" data-work=\"{WORK}\""),
+            format!(" data-path=\"{path}\""),
+            format!(" data-csrf=\"{}\"", "Q".repeat(43)),
+        ] {
+            assert!(root.contains(&hook), "root {hook}: {root}");
+        }
+        let uuid =
+            |id: &str| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+        let segments: Vec<&str> = path.split('/').collect();
+        assert!(
+            matches!(segments.as_slice(), ["", "w", app, work] if uuid(app) && uuid(work)),
+            "startDocument adopts only /w/<uuid>/<uuid>: {path}"
+        );
+        for hook in [
+            "data-document-parts>",
+            "data-document-records>",
+            "data-document-state>",
+            "data-document-title>",
+            "data-document-form=\"form\"",
+        ] {
+            assert_eq!(body.matches(hook).count(), 1, "{hook}");
+        }
+        for kind in RENDERERS {
+            assert_eq!(
+                body.matches(&format!("data-document-part=\"{kind}\""))
+                    .count(),
+                1,
+                "{kind} part hook"
+            );
+        }
 
         // Every kind's part is on the page with its own content.
         let part = |id: &str| -> &str {
@@ -3469,7 +3517,7 @@ mod tests {
         assert_eq!(part("chart").matches("<rect").count(), 3);
         assert!(part("timeline").contains("class=\"document-line\""));
         let form_html = part("form");
-        assert!(form_html.contains("action=\"/v1/work/app/work/commands/file_claim\""));
+        assert!(form_html.contains(&format!("action=\"{action}\"")));
         assert!(form_html.contains("name=\"value.description\"") && form_html.contains("<select"));
         assert!(
             part("note").contains("class=\"view document-note\"")
@@ -3512,6 +3560,155 @@ mod tests {
                 "{core} unescaped somewhere"
             );
         }
+        // Attributes, read with a tokenizer that knows quotes: were `"` left
+        // unescaped in an attribute, the attribute-break string would close
+        // its value early and leave `&gt;&lt;img`, `src=x` and `onerror=…`
+        // as attributes of their own, which the name allowlist refuses. Every
+        // value that carries the break carries it as `&quot;&gt;&lt;img`.
+        const NAMES: [&str; 45] = [
+            "action",
+            "aria-hidden",
+            "aria-label",
+            "aria-live",
+            "as",
+            "autocomplete",
+            "charset",
+            "class",
+            "content",
+            "crossorigin",
+            "d",
+            "disabled",
+            "for",
+            "height",
+            "hidden",
+            "href",
+            "id",
+            "inputmode",
+            "integrity",
+            "lang",
+            "maxLength",
+            "method",
+            "name",
+            "nonce",
+            "pathLength",
+            "rel",
+            "role",
+            "rx",
+            "scope",
+            "selected",
+            "src",
+            "step",
+            "tabindex",
+            "text-anchor",
+            "title",
+            "type",
+            "value",
+            "viewBox",
+            "width",
+            "x",
+            "x1",
+            "x2",
+            "y",
+            "y1",
+            "y2",
+        ];
+        let allowed = |name: &str| {
+            NAMES.contains(&name)
+                || name.strip_prefix("data-").is_some_and(|rest| {
+                    !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+                })
+        };
+        let bytes = body.as_bytes();
+        let space = |b: u8| b.is_ascii_whitespace();
+        let mut carriers = std::collections::BTreeSet::new();
+        let mut tags = 0;
+        let mut at = 0;
+        while let Some(offset) = body[at..].find('<') {
+            let start = at + offset;
+            let rest = &body[start..];
+            if rest.starts_with("<!--") {
+                at = start + rest.find("-->").unwrap() + 3;
+                continue;
+            }
+            if rest.starts_with("</") || rest.starts_with("<!") {
+                at = start + rest.find('>').unwrap() + 1;
+                continue;
+            }
+            let length = rest[1..]
+                .find(|c: char| !c.is_ascii_alphanumeric())
+                .unwrap();
+            assert!(length > 0, "a bare `<` at byte {start}");
+            let tag = &rest[1..=length];
+            let mut i = start + 1 + length;
+            loop {
+                while space(bytes[i]) {
+                    i += 1;
+                }
+                if bytes[i] == b'>' {
+                    i += 1;
+                    break;
+                }
+                if bytes[i..].starts_with(b"/>") {
+                    i += 2;
+                    break;
+                }
+                let end = i + body[i..]
+                    .find(|c: char| c.is_ascii_whitespace() || matches!(c, '=' | '>' | '/'))
+                    .unwrap();
+                let name = &body[i..end];
+                assert!(allowed(name), "<{tag} {name}>");
+                i = end;
+                if bytes[i] != b'=' {
+                    continue;
+                }
+                i += 1;
+                assert_ne!(bytes[i], b'\'', "<{tag} {name}> is single-quoted");
+                let value = if bytes[i] == b'"' {
+                    let close = i + 1 + body[i + 1..].find('"').unwrap();
+                    let value = &body[i + 1..close];
+                    i = close + 1;
+                    value
+                } else {
+                    let end = i + body[i..]
+                        .find(|c: char| c.is_ascii_whitespace() || c == '>')
+                        .unwrap();
+                    let value = &body[i..end];
+                    i = end;
+                    value
+                };
+                assert!(
+                    !value.contains('"') && !value.contains('<'),
+                    "<{tag} {name}={value}>"
+                );
+                if value.contains("onerror=alert(2)") {
+                    assert!(
+                        value.contains("&quot;&gt;&lt;img src=x onerror=alert(2)&gt;"),
+                        "<{tag} {name}={value}>"
+                    );
+                    carriers.insert(format!("{tag} {name}"));
+                }
+            }
+            tags += 1;
+            // A script's body is raw text: the state is checked below.
+            if tag == "script" {
+                i += body[i..].find("</script>").unwrap();
+            }
+            at = i;
+        }
+        assert!(tags > 500, "{tags} start tags");
+        for carrier in [
+            "dd title",
+            "option value",
+            "section aria-label",
+            "input value",
+            "td title",
+        ] {
+            assert!(
+                carriers.contains(carrier),
+                "no hostile `{carrier}`: {carriers:?}"
+            );
+        }
+
         // The only comments are the renderer's own hydration anchors, and
         // the only scripts are the island's entry and its data-free state.
         let mut rest = body.as_str();
@@ -3562,6 +3759,14 @@ mod tests {
             "props drifted from the adoption fixture: rerun with GENUI_RENDERER_CATALOG_FIXTURE=write and the admin test"
         );
 
+        // A guard on the measured baseline (120,812 B of HTML and 134,380 B
+        // of JSON on 2026-12-03): a page or refresh that doubles fails here,
+        // while the timings below stay a measurement, not a gate.
+        const SIZE: usize = 256 * 1024;
+        assert!(body.len() < SIZE, "catalog page {} B", body.len());
+        let document_bytes = serde_json::to_vec(&props).unwrap().len();
+        assert!(document_bytes < SIZE, "catalog document {document_bytes} B");
+
         // Route budget: building the props, rendering the complete
         // PageResponse and reading its body, and the island's JSON.
         if let Some(path) = std::env::var_os("GENUI_RENDERER_CATALOG_MEASURE") {
@@ -3591,7 +3796,7 @@ mod tests {
                 "profile": if cfg!(debug_assertions) { "debug" } else { "release" },
                 "kinds": RENDERERS,
                 "page_html_bytes": body.len(),
-                "document_json_bytes": serde_json::to_vec(&props).unwrap().len(),
+                "document_json_bytes": document_bytes,
                 "page_render": summary(page),
                 "document_json": summary(document),
             });
