@@ -17,16 +17,23 @@ use std::{
     future::Future,
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
-use tokio::sync::{watch, Notify};
+use tokio::{
+    sync::{watch, Notify},
+    time::Instant,
+};
 
 /// The background re-check of an unchanged file.
 const TICK: Duration = Duration::from_secs(15);
 /// How often the background task looks for a rewritten credential file.
 const WATCH: Duration = Duration::from_secs(1);
 /// How long `/health/ready` waits for the check of a file it has not seen
-/// checked yet; below the balancer's 5 s and Route 53's 4 s timeouts.
+/// checked yet; below the balancer's 5 s health-check timeout and the 5 s
+/// `http::HANDLER_DEADLINE`. Not safe for a Route 53 check: Route 53 wants
+/// the status within 2 s of connecting, so moving the uptime probe back to
+/// `/health/ready` needs this under 2 s (runbook 11.8 keeps it on
+/// `/health/live`).
 const ANSWER_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Deserialize)]
@@ -41,6 +48,8 @@ struct Success {
     generation: String,
     file_sha256: String,
     expires_at: u64,
+    /// Tokio's clock (the same as `std`'s in production), so the 45 s
+    /// freshness rule in [`Readiness::ready`] runs on paused test time.
     received: Instant,
 }
 /// How one check ended.
@@ -119,22 +128,32 @@ impl Readiness {
         });
         state
     }
-    /// Returns after [`TICK`], when `/health/ready` wakes the task, or as soon
-    /// as the credential file is not the one last checked.
+    /// Returns after [`TICK`], or as soon as the credential file is not the
+    /// one last checked (seen every [`WATCH`], or when `/health/ready` wakes
+    /// the task). A wake left over from a probe that met a check already
+    /// repeated for the new file is ignored, so it costs no extra check.
     async fn until_due(&self) {
         let tick = tokio::time::sleep(TICK);
         tokio::pin!(tick);
         loop {
             tokio::select! {
                 _ = &mut tick => return,
-                _ = self.wake.notified() => return,
+                _ = self.wake.notified() => {
+                    if self.unchecked() {
+                        return;
+                    }
+                }
                 _ = tokio::time::sleep(WATCH) => {
-                    if Some(self.digest()) != *self.checked.borrow() {
+                    if self.unchecked() {
                         return;
                     }
                 }
             }
         }
+    }
+    /// The credential file is not the one the last finished check concerned.
+    fn unchecked(&self) -> bool {
+        Some(self.digest()) != *self.checked.borrow()
     }
     fn digest(&self) -> Option<String> {
         Config::load(&self.path)
@@ -364,8 +383,17 @@ mod tests {
     /// left out has credentials that really fail).
     const PROBE: Duration = Duration::from_millis(400);
     fn synthetic(path: PathBuf, working: Arc<Mutex<Vec<u32>>>) -> Arc<Readiness> {
+        counted(path, working, Arc::default())
+    }
+    /// [`synthetic`], counting every check started in `checks`.
+    fn counted(
+        path: PathBuf,
+        working: Arc<Mutex<Vec<u32>>>,
+        checks: Arc<std::sync::atomic::AtomicUsize>,
+    ) -> Arc<Readiness> {
         Readiness::spawn(Readiness::new(path, None), move |state: Arc<Readiness>| {
             let working = working.clone();
+            checks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             async move {
                 let Ok(before) = Config::load(&state.path) else {
                     return Outcome::Failed(None);
@@ -422,8 +450,10 @@ mod tests {
             rewritten.elapsed()
         );
         assert!(rewritten.elapsed() < TICK);
-        // Ready from then on, every 100 ms, across several ticks.
-        for _ in 0..400 {
+        // Ready from then on, every 100 ms for 60 s: longer than the 45 s a
+        // success stays fresh, so this holds only because the unchanged file
+        // is re-checked every TICK (the success's clock is paused too).
+        for _ in 0..600 {
             tokio::time::sleep(Duration::from_millis(100)).await;
             assert!(readiness.ready());
         }
@@ -455,6 +485,7 @@ mod tests {
             Duration::ZERO,
             "a failed check answers at once"
         );
+        // No flap back to ready during the paused-time ticks that follow.
         for _ in 0..400 {
             tokio::time::sleep(Duration::from_millis(100)).await;
             assert!(!readiness.ready(), "re-checks keep failing");
@@ -462,5 +493,34 @@ mod tests {
 
         credentials.refresh(3);
         assert!(readiness.answer().await, "a working generation recovers");
+    }
+
+    /// APP-233 review: a probe that arrives while a check runs and the file
+    /// rotates wakes the background task; that check comes back stale and is
+    /// repeated for the new file at once, and the left-over wake must not
+    /// start one more full check after it.
+    #[tokio::test(start_paused = true)]
+    async fn a_probe_during_a_rotation_costs_no_extra_check() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let credentials = Credentials::new();
+        credentials.refresh(1);
+        let checks = Arc::new(AtomicUsize::new(0));
+        let working = Arc::new(Mutex::new(vec![1, 2, 3]));
+        let readiness = counted(credentials.file(), working, checks.clone());
+        assert!(readiness.answer().await, "check 1 (generation 1) passes");
+
+        // The task sees the rewrite on its next look (about 1 s later) and
+        // starts check 2; the file rotates again while that check runs and a
+        // probe arrives then.
+        credentials.refresh(2);
+        tokio::time::sleep(WATCH + PROBE / 4).await;
+        assert_eq!(checks.load(Ordering::SeqCst), 2, "check 2 is running");
+        credentials.refresh(3);
+        assert!(readiness.answer().await, "check 3 (generation 3) passes");
+
+        // Check 2 was stale and check 3 repeated it; nothing more until TICK.
+        tokio::time::sleep(TICK - Duration::from_secs(5)).await;
+        assert!(readiness.ready());
+        assert_eq!(checks.load(Ordering::SeqCst), 3, "no extra check");
     }
 }
