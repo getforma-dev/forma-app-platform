@@ -3210,6 +3210,7 @@ mod tests {
                         kind: (*kind).into(),
                         integer_columns: result.integer_columns.iter().cloned().collect(),
                         column_types: result.column_types.clone(),
+                        own_window: false,
                     },
                     Outcome::Released(result, receipt),
                 )
