@@ -36,10 +36,13 @@
 //! same key (`keyed_entry`, after the sequence lock and the requested row's
 //! lock, the matched row `FOR UPDATE`): none creates as before, a match with
 //! the composed state is `Refused(Unchanged)`, a match on which a field this
-//! create neither writes nor stamps has moved since it was filed (a
-//! reviewer's score, a transition) is `Denied` with nothing written
-//! (`untouched_fields_differ`, ADR-020 §17.43), any other match writes the
-//! next revision of the matched record and the outcome names it.
+//! create neither writes nor stamps, or a field it declares an `initial`
+//! value of, has moved since it was filed (a reviewer's score, a transition)
+//! is `Denied` with nothing written (`untouched_fields_differ`, ADR-020
+//! §17.43), any other match writes the next revision of the matched record
+//! and the outcome names it. No command changes a key field of an existing
+//! record on a keyed schema (`key_fields_changed`, `Denied`), and a text
+//! value never holds U+0000 (`compatible`).
 //!
 //! Nothing a caller supplies is trusted as authority or as admitted content:
 //! the organization and principal come from the trusted request, the command
@@ -796,11 +799,15 @@ pub(super) fn compatible(value: &Value, field: &FieldSpec) -> bool {
     let same = |key: &str| object.get(key) == expected.get(key) && object.get(key).is_some();
     match kind {
         "text" => {
+            // APP-203 review (BLOCKER): U+0000 is never a stored text value.
+            // The canonical form keeps it as the escape `\u0000`, which
+            // PostgreSQL's jsonb refuses, so one such value would fail every
+            // statement that casts the row (`keyed_entry`).
             keys_are(object, &["type", "value"])
                 && object
                     .get("value")
                     .and_then(Value::as_str)
-                    .is_some_and(|s| s.chars().count() <= MAX_TEXT_CHARACTERS)
+                    .is_some_and(|s| !s.contains('\0') && s.chars().count() <= MAX_TEXT_CHARACTERS)
         }
         "boolean" => {
             keys_are(object, &["type", "value"])
@@ -1039,18 +1046,31 @@ pub(super) fn composed_state(bytes: &[u8]) -> Result<Map<String, Value>> {
     Ok(super::rules::state_of(&state))
 }
 
-/// ADR-020 §17.43 (APP-213): whether a replacing create would undo another
-/// command's work. A create composes fresh, so every field it neither writes
-/// (`writable`) nor stamps (`set_now`) composes to its `initial` value or
-/// null; on the matched entry (`entry`, its stored canonical bytes) such a
-/// field holds whatever the last command wrote: a reviewer's `reviewer_only`
-/// score, a transition's state. When any of them differs the entry is locked
-/// for its creator (the commit and the dry run answer `Denied`, nothing
-/// written) until a command that may write the field moves it back. Before a
-/// reviewer acts both sides hold the initial or null, so a resubmission
-/// replaces as §5 says; a schema whose create writes every field (the quiz's
-/// `responses`) is never locked, and a `set_now` stamp never locks. The
-/// equality is `Unchanged`'s typed one, taken field by field.
+/// ADR-020 §17.43 (APP-213, corrected by the APP-203 Tier A review): whether
+/// a replacing create would undo another command's work. A create composes
+/// fresh, so on the matched entry (`entry`, its stored canonical bytes) two
+/// kinds of field can hold what another command wrote:
+///
+/// - a field the create neither writes (`writable`) nor stamps (`set_now`)
+///   composes to null, while the entry may hold a reviewer's `reviewer_only`
+///   score: it differs when the stored value is not the composed one;
+/// - a field with a declared `initial` rule is writable (admission requires
+///   it), but the member may only compose the initial value there, while the
+///   entry may hold a state a transition moved it to: it differs when the
+///   stored value is not the initial value this create's rule gives the
+///   *stored* entry, that is, when the entry is no longer as this create
+///   would have filed it. Judging the stored entry (not the composed one)
+///   keeps a guarded `initial` exact: an entry nobody moved replaces even
+///   when the new values choose another initial value, and a moved entry is
+///   locked even when the new values would compose the state it was moved to.
+///
+/// When any differs the entry is locked for its creator (the commit and the
+/// dry run answer `Denied`, nothing written) until a command that may write
+/// the field moves it back. Before a reviewer acts nothing differs, so a
+/// resubmission replaces as §5 says; a schema whose create writes every field
+/// and declares no `initial` (the quiz's `responses`) is never locked, and a
+/// `set_now` stamp never locks. The equality is `Unchanged`'s typed one,
+/// taken field by field.
 pub(super) fn untouched_fields_differ(
     spec: &[FieldSpec],
     declaration: &Declaration,
@@ -1059,14 +1079,49 @@ pub(super) fn untouched_fields_differ(
 ) -> Result<bool> {
     let stored = composed_state(entry)?;
     let null = json!({"type": "null"});
-    Ok(spec
+    let untouched = spec
         .iter()
         .filter(|field| {
             !declaration.writable.contains(&field.id) && !declaration.set_now.contains(&field.id)
         })
         .any(|field| {
             stored.get(&field.id).unwrap_or(&null) != composed.get(&field.id).unwrap_or(&null)
-        }))
+        });
+    let moved = declaration.rules.initial_fields().into_iter().any(|field| {
+        let filed = declaration
+            .rules
+            .initial_value(field, &stored)
+            .map(|(value, _)| json!({"type": "enum", "value": value}));
+        stored.get(field) != filed.as_ref()
+    });
+    Ok(untouched || moved)
+}
+
+/// APP-203 Tier A review (finding 3, the storage half): whether a command on
+/// an existing record of a keyed schema would change one of its key fields
+/// (`keys`, the schema's `one_per_creator`). The key match runs only for a
+/// create of an absent record, so a changed key on an existing record would
+/// leave its creator two entries for one key with no member-side repair. The
+/// commit and the dry run refuse it (`Denied`, nothing written), whatever the
+/// operation and whoever commits; a key value supplied unchanged is no
+/// change. A new record (`current` absent) and an unkeyed schema never
+/// differ. The equality is the typed one `compose` uses.
+pub(super) fn key_fields_changed(
+    keys: &[String],
+    current: Option<&Value>,
+    composed: &Map<String, Value>,
+) -> Result<bool> {
+    if keys.is_empty() {
+        return Ok(false);
+    }
+    let current = state_map(current)?;
+    if current.is_empty() {
+        return Ok(false);
+    }
+    let null = json!({"type": "null"});
+    Ok(keys
+        .iter()
+        .any(|key| current.get(key).unwrap_or(&null) != composed.get(key).unwrap_or(&null)))
 }
 
 /// A reference value's `(input_id, record_id)`; `None` for null or any
@@ -1187,11 +1242,34 @@ pub(super) struct KeyedEntry {
 #[cfg(test)]
 pub(crate) static KEY_MATCH_MICROS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
 
+/// The statement of [`keyed_entry`]. The jsonb cast is the only expression
+/// that can fail on stored bytes, and it appears once, as the branch of a
+/// `CASE` on the creator rule: a `WHERE`'s conjuncts have no evaluation
+/// order, a `CASE` does.
+fn key_match_statement(lock: bool) -> String {
+    use super::authorization::{bypassed, own_rows, SCOPED};
+    // The creator rule is part of the enforcement the campaigns' bypass
+    // disables (ADR-020 §14.1): with it off the match reads other creators'
+    // rows, and the commit refuses to write over one (`require_stored`).
+    let mine = if bypassed() {
+        "TRUE".to_owned()
+    } else {
+        format!("coalesce(v.creator_id={SCOPED},false)")
+    };
+    let locking = if lock { " FOR UPDATE OF r" } else { "" };
+    format!("SELECT r.record_id::text,r.current_version::bigint,v.canonical_values,v.creator_id::text FROM genui.internal_records r {current} WHERE r.organization_id=$1::text::uuid AND r.app_id=$2::text::uuid AND r.work_id=$3::text::uuid AND r.collection_id=$4::text::uuid AND r.record_id<>$5::text::uuid AND {mine} AND {own} AND CASE WHEN {mine} THEN convert_from(v.canonical_values,'UTF8')::jsonb @> $6::text::jsonb ELSE FALSE END ORDER BY v.commit_sequence DESC,r.record_id LIMIT 1{locking}", current = super::record_query::CURRENT, own = own_rows("v", "$2::text::uuid", "$3::text::uuid", SCOPED))
+}
+
 /// ADR-020 C2: the committer's own current entry in `collection` whose
 /// values contain `key` (jsonb containment of the `{field_id, value}` pairs:
 /// exact for every scalar type), other than `requested`, newest first. The
 /// statement reads only the committer's rows (`creator_id` is the scoped
-/// principal) and carries `own_rows` like every revision read. With `lock`
+/// principal) and carries `own_rows` like every revision read. The jsonb
+/// cast sits inside a `CASE` on the creator rule (APP-203 review, BLOCKER):
+/// PostgreSQL may evaluate the conjuncts of a `WHERE` in any order, but it
+/// evaluates a `CASE` branch only when its condition holds, so stored bytes
+/// jsonb refuses in another member's row can never fail this member's
+/// statement, and the cast's cost is bounded by the committer's rows. With `lock`
 /// (the commit, after the organization's sequence lock and the requested
 /// row's, in the D7.9 order) the matched row is taken `FOR UPDATE`: `Ok(None)`
 /// is then a wait past `lock_timeout`. The dry run reads without a lock.
@@ -1206,19 +1284,14 @@ pub(super) async fn keyed_entry(
     key: &str,
     lock: bool,
 ) -> Result<Option<Option<KeyedEntry>>> {
-    use super::authorization::{bypassed, own_rows, SCOPED};
-    // The creator rule is part of the enforcement the campaigns' bypass
-    // disables (ADR-020 §14.1): with it off the match reads other creators'
-    // rows, and the commit refuses to write over one (`require_stored`).
-    let mine = if bypassed() {
-        "TRUE".to_owned()
-    } else {
-        format!("coalesce(v.creator_id={SCOPED},false)")
-    };
-    let locking = if lock { " FOR UPDATE OF r" } else { "" };
     #[cfg(test)]
     let started = std::time::Instant::now();
-    let rows = locked(transaction, &format!("SELECT r.record_id::text,r.current_version::bigint,v.canonical_values,v.creator_id::text FROM genui.internal_records r {current} WHERE r.organization_id=$1::text::uuid AND r.app_id=$2::text::uuid AND r.work_id=$3::text::uuid AND r.collection_id=$4::text::uuid AND r.record_id<>$5::text::uuid AND {mine} AND {own} AND convert_from(v.canonical_values,'UTF8')::jsonb @> $6::text::jsonb ORDER BY v.commit_sequence DESC,r.record_id LIMIT 1{locking}", current = super::record_query::CURRENT, own = own_rows("v", "$2::text::uuid", "$3::text::uuid", SCOPED)), &[&organization,&app,&work,&collection,&requested,&key]).await?;
+    let rows = locked(
+        transaction,
+        &key_match_statement(lock),
+        &[&organization, &app, &work, &collection, &requested, &key],
+    )
+    .await?;
     #[cfg(test)]
     if let Ok(mut timings) = KEY_MATCH_MICROS.lock() {
         timings.push(u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX));
@@ -1642,6 +1715,13 @@ async fn commit<'a>(
     // ADR-020 C3: the guards on the composed record and, through `via`, on
     // the referenced record as the committer may read it (Denied otherwise).
     let composed = composed_state(&state)?;
+    // APP-203 review (finding 3): no command changes a key field of an
+    // existing record on a keyed schema.
+    require(!key_fields_changed(
+        &published.one_per_creator,
+        current_values.as_ref(),
+        &composed,
+    )?)?;
     if !judge_requires(
         transaction,
         org,
@@ -1691,8 +1771,9 @@ async fn commit<'a>(
             require_stored(entry.creator == request.principal && entry.version > 0)?;
             // ADR-020 §17.43 (APP-213): a replace may not undo a reviewer's
             // work. A field this create neither writes nor stamps must still
-            // hold what the create composes for it; otherwise the entry is
-            // locked and nothing is written.
+            // hold what the create composes for it, and a field with a
+            // declared `initial` must still hold its initial value;
+            // otherwise the entry is locked and nothing is written.
             require(!untouched_fields_differ(
                 &published.fields,
                 declaration,
@@ -2664,6 +2745,323 @@ mod tests {
         // Stored bytes that do not decode are a broken store.
         assert_eq!(
             untouched_fields_differ(&spec, &submit, b"not canonical", &resubmitted),
+            Err(Error::Unavailable)
+        );
+    }
+
+    /// APP-203 Tier A review (BLOCKER): a text value holding U+0000 is not a
+    /// value any command accepts, whether it arrives as the character or as
+    /// the escape the JSON route's parser decodes, so it never reaches
+    /// storage (where jsonb refuses the stored escape); `compose` answers the
+    /// plain `Denied` of every other invalid value.
+    #[test]
+    fn a_text_value_never_holds_nul() {
+        let spec = submissions();
+        let text = |value: &str| json!({"type": "text", "value": value});
+        assert!(compatible(&text("plain"), &spec[1]));
+        assert!(compatible(&text("tab\tand\nnewline"), &spec[1]));
+        for value in ["\u{0}", "a\u{0}b", "trailing\u{0}"] {
+            assert!(!compatible(&text(value), &spec[1]), "{value:?}");
+        }
+        // The escape as a client sends it, decoded by the canonical parser.
+        let decoded = admission::decode(br#"{"type":"text","value":"a\u0000b"}"#)
+            .expect("the parser decodes");
+        assert_eq!(decoded["value"].as_str().map(str::len), Some(3));
+        assert!(!compatible(&decoded, &spec[1]));
+        let submit = Declaration {
+            operation: "create".into(),
+            writable: vec!["task".into(), "answer".into()],
+            rules: Default::default(),
+            decided: Vec::new(),
+            reviewer_only: false,
+            requires: Vec::new(),
+            set_now: Vec::new(),
+        };
+        assert_eq!(
+            compose(&spec, &submit, None, &submission("one", "a\u{0}b")).err(),
+            Some(Error::Denied)
+        );
+        assert_eq!(
+            compose(&spec, &submit, None, &submission("o\u{0}ne", "x")).err(),
+            Some(Error::Denied)
+        );
+        assert!(compose(&spec, &submit, None, &submission("one", "ab")).is_ok());
+    }
+
+    /// APP-203 Tier A review (BLOCKER): the key match's jsonb cast (the one
+    /// expression stored bytes can fail) is evaluated only inside a `CASE`
+    /// on the creator rule, never as a bare conjunct the planner may run on
+    /// another member's row first. The commit's statement locks the row; the
+    /// dry run's is the same statement without the lock.
+    #[test]
+    fn the_key_match_casts_only_inside_the_creator_case() {
+        let mine = format!(
+            "coalesce(v.creator_id={},false)",
+            crate::storage::authorization::SCOPED
+        );
+        for lock in [true, false] {
+            let sql = key_match_statement(lock);
+            assert_eq!(sql.matches("::jsonb @>").count(), 1);
+            assert_eq!(sql.matches("convert_from(").count(), 1);
+            assert!(sql.contains(&format!(
+                " AND CASE WHEN {mine} THEN convert_from(v.canonical_values,'UTF8')::jsonb @> $6::text::jsonb ELSE FALSE END ORDER BY "
+            )));
+            // The creator rule still filters the rows as before.
+            assert!(sql.contains(&format!("r.record_id<>$5::text::uuid AND {mine} AND (")));
+            assert_eq!(sql.ends_with(" LIMIT 1 FOR UPDATE OF r"), lock);
+            assert_eq!(sql.ends_with(" LIMIT 1"), !lock);
+        }
+    }
+
+    /// A homework schema: the filer's key and answer and a status the filing
+    /// create starts at `filed` (it must list the field as writable) and a
+    /// reviewer's transition create moves to `accepted`.
+    fn homework() -> Vec<FieldSpec> {
+        vec![
+            field("task", json!({"type": "text"}), false),
+            field("answer", json!({"type": "text"}), false),
+            field(
+                "status",
+                json!({"type": "enum", "values": ["filed", "accepted", "waived"]}),
+                false,
+            ),
+        ]
+    }
+    fn homework_command(writable: &[&str], rules: Value, reviewer_only: bool) -> Declaration {
+        Declaration {
+            operation: "create".into(),
+            writable: writable.iter().map(|w| (*w).to_owned()).collect(),
+            rules: super::super::rules::Rules::from_declaration(&rules).unwrap(),
+            decided: Vec::new(),
+            reviewer_only,
+            requires: Vec::new(),
+            set_now: Vec::new(),
+        }
+    }
+    fn homework_values(task: &str, answer: &str, status: &str) -> Value {
+        json!([
+            {"field_id": "task", "value": {"type": "text", "value": task}},
+            {"field_id": "answer", "value": {"type": "text", "value": answer}},
+            {"field_id": "status", "value": {"type": "enum", "value": status}},
+        ])
+    }
+
+    /// APP-203 Tier A review (MAJOR, the APP-213 gap): a field with a
+    /// declared `initial` is writable, so the first rule of
+    /// `untouched_fields_differ` skips it; the entry is still locked once a
+    /// reviewer's transition has moved it, exactly like a scored one, and
+    /// replaces as before while it still holds its initial value. With a
+    /// guarded `initial` the stored entry is judged, not the composed one.
+    #[test]
+    fn a_replace_differs_once_a_field_with_an_initial_rule_has_moved() {
+        let spec = homework();
+        let submit = homework_command(
+            &["task", "answer", "status"],
+            json!({"transitions": [], "initial": [{"field_id": "status", "value": "filed"}]}),
+            false,
+        );
+        let accept = homework_command(
+            &["task", "status"],
+            json!({"transitions": [{"field_id": "status", "from": "filed", "to": "accepted"}]}),
+            true,
+        );
+        let filed = super::compose(
+            &spec,
+            &submit,
+            None,
+            &homework_values("one", "draft", "filed"),
+            true,
+            false,
+            NOW,
+        )
+        .unwrap();
+        let resubmitted = composed_state(
+            &super::compose(
+                &spec,
+                &submit,
+                None,
+                &homework_values("one", "changed", "filed"),
+                true,
+                false,
+                NOW,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            untouched_fields_differ(&spec, &submit, &filed, &resubmitted),
+            Ok(false),
+            "before a reviewer acts, a resubmission replaces"
+        );
+        // The reviewer accepts: a transition create on the existing record.
+        let current: Value = serde_json::from_slice(&filed).unwrap();
+        let accepted = super::compose(
+            &spec,
+            &accept,
+            Some(&current),
+            &json!([{"field_id": "status", "value": {"type": "enum", "value": "accepted"}}]),
+            false,
+            true,
+            NOW,
+        )
+        .unwrap();
+        assert_eq!(
+            composed_state(&accepted).unwrap()["status"],
+            json!({"type": "enum", "value": "accepted"})
+        );
+        assert_eq!(
+            untouched_fields_differ(&spec, &submit, &accepted, &resubmitted),
+            Ok(true),
+            "once a reviewer has moved the status, the entry is locked for its creator"
+        );
+        // A guarded initial: `waived` for the answer "none", `filed` otherwise.
+        let guarded = homework_command(
+            &["task", "answer", "status"],
+            json!({"transitions": [], "initial": [
+                {"field_id": "status", "value": "waived", "when": {"field_id": "answer", "comparison": "eq", "value": {"type": "text", "value": "none"}}},
+                {"field_id": "status", "value": "filed"},
+            ]}),
+            false,
+        );
+        let state = |answer: &str, status: &str| {
+            admission::encode(&homework_values("one", answer, status)).unwrap()
+        };
+        let composed = |answer: &str, status: &str| {
+            composed_state(
+                &super::compose(
+                    &spec,
+                    &guarded,
+                    None,
+                    &homework_values("one", answer, status),
+                    true,
+                    false,
+                    NOW,
+                )
+                .unwrap(),
+            )
+            .unwrap()
+        };
+        // Nobody moved it: the new values may choose the other initial value.
+        assert_eq!(
+            untouched_fields_differ(
+                &spec,
+                &guarded,
+                &state("none", "waived"),
+                &composed("essay", "filed")
+            ),
+            Ok(false)
+        );
+        assert_eq!(
+            untouched_fields_differ(
+                &spec,
+                &guarded,
+                &state("essay", "filed"),
+                &composed("none", "waived")
+            ),
+            Ok(false)
+        );
+        // A reviewer moved it to `waived`: locked, although the resubmission
+        // would compose `waived` too (stored and composed status are equal).
+        assert_eq!(
+            untouched_fields_differ(
+                &spec,
+                &guarded,
+                &state("essay", "waived"),
+                &composed("none", "waived")
+            ),
+            Ok(true)
+        );
+        assert_eq!(
+            untouched_fields_differ(
+                &spec,
+                &guarded,
+                &state("essay", "accepted"),
+                &composed("essay", "filed")
+            ),
+            Ok(true)
+        );
+        // A stored entry no initial rule of this create could have filed.
+        let strict = homework_command(
+            &["task", "answer", "status"],
+            json!({"transitions": [], "initial": [
+                {"field_id": "status", "value": "filed", "when": {"field_id": "answer", "comparison": "ne", "value": {"type": "text", "value": "none"}}},
+            ]}),
+            false,
+        );
+        assert_eq!(
+            untouched_fields_differ(&spec, &strict, &state("none", "filed"), &resubmitted),
+            Ok(true)
+        );
+    }
+
+    /// APP-203 Tier A review (finding 3, the storage half): on a keyed schema
+    /// no command changes a key field of an existing record. The reviewer's
+    /// transition create must list the key field (admission), and may send it
+    /// unchanged; a changed key, by any operation, differs. A new record and
+    /// an unkeyed schema never differ.
+    #[test]
+    fn a_key_field_of_an_existing_record_never_changes() {
+        let spec = homework();
+        let keys = vec!["task".to_owned()];
+        let accept = homework_command(
+            &["task", "status"],
+            json!({"transitions": [{"field_id": "status", "from": "filed", "to": "accepted"}]}),
+            true,
+        );
+        let current = homework_values("one", "draft", "filed");
+        let decide = |values: Value| {
+            composed_state(
+                &super::compose(&spec, &accept, Some(&current), &values, false, true, NOW).unwrap(),
+            )
+            .unwrap()
+        };
+        let status = json!({"field_id": "status", "value": {"type": "enum", "value": "accepted"}});
+        let task =
+            |task: &str| json!({"field_id": "task", "value": {"type": "text", "value": task}});
+        // The decision alone, or with the key supplied unchanged.
+        let plain = decide(json!([status.clone()]));
+        assert_eq!(key_fields_changed(&keys, Some(&current), &plain), Ok(false));
+        let same = decide(json!([task("one"), status.clone()]));
+        assert_eq!(key_fields_changed(&keys, Some(&current), &same), Ok(false));
+        // The decision that also moves the entry to another key: `compose`
+        // accepts it (a writable, compatible value), the key rule refuses it.
+        let moved = decide(json!([task("two"), status.clone()]));
+        assert_eq!(moved["task"], json!({"type": "text", "value": "two"}));
+        assert_eq!(key_fields_changed(&keys, Some(&current), &moved), Ok(true));
+        // An update that lists the key (admission refuses the declaration).
+        let edit = Declaration {
+            operation: "update".into(),
+            ..homework_command(&["task"], json!({"transitions": []}), true)
+        };
+        let edited = composed_state(
+            &super::compose(
+                &spec,
+                &edit,
+                Some(&current),
+                &json!([task("two")]),
+                false,
+                true,
+                NOW,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(key_fields_changed(&keys, Some(&current), &edited), Ok(true));
+        // Every key of a compound key counts; a null key value is a value.
+        let both = vec!["task".to_owned(), "answer".to_owned()];
+        assert_eq!(key_fields_changed(&both, Some(&current), &moved), Ok(true));
+        let mut cleared = plain.clone();
+        cleared.insert("task".into(), json!({"type": "null"}));
+        assert_eq!(
+            key_fields_changed(&keys, Some(&current), &cleared),
+            Ok(true)
+        );
+        // A new record and an unkeyed schema never differ.
+        assert_eq!(key_fields_changed(&keys, None, &moved), Ok(false));
+        assert_eq!(key_fields_changed(&[], Some(&current), &moved), Ok(false));
+        // Stored state that is not a state is a broken store.
+        assert_eq!(
+            key_fields_changed(&keys, Some(&json!([{"field_id": "task"}])), &moved),
             Err(Error::Unavailable)
         );
     }
