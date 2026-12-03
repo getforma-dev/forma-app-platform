@@ -771,10 +771,22 @@ async fn guest_view(
     let Some(executor) = work.executor() else {
         return Ok(page::card(view, Outcome::Failed(Reason::Store)));
     };
-    let card = match executor
-        .execute(run.engine_plan(), INTERACTIVE_DEADLINE)
+    // APP-024 (ADR-009 D9.7): the share is checked again after the run's
+    // wait for a slot and before its cached source reaches a child; a share
+    // revoked or narrowed meanwhile launches nothing and is refused as the
+    // release refuses it. A record view whose list moved is `Stale` there,
+    // which is not a refusal before execution (the release after it decides).
+    let authority: crate::query::worker::Authority<'_> = Box::pin(async {
+        match stores.data.release_guest_result(access, &run).await {
+            Ok(()) | Err(storage::Error::Stale) => Ok(()),
+            Err(error) => Err(error),
+        }
+    });
+    let outcome = executor
+        .execute_reauthorized(run.engine_plan(), INTERACTIVE_DEADLINE, authority)
         .await
-    {
+        .map_err(refusal)?;
+    let card = match outcome {
         Ok(result) => {
             let receipt = receipt::build_shared(&run, &result).ok_or_else(http::unavailable)?;
             stores

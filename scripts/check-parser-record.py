@@ -21,7 +21,7 @@ record is the allowlist.
       API from files instead, for the offline unit tests only; a release
       preflight never passes it, and its output says `recorded-fixture`.
   check-parser-record.py compose --wasm F --host F --manifest F --suite-log F
-      --qualify-summary F --output-dir DIR --platform linux/amd64
+      --qualify-summary F --output-dir DIR --platform linux/arm64
       [--run-url URL --commit SHA]
       write DIR/<sha256 of the guest>.json; exit 0 only if it passes.
 

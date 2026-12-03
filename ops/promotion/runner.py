@@ -14,12 +14,16 @@ from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.request
 import uuid
-from . import guards, schema_release
+from . import guards, parser_record, schema_release
 from .aws import body
 from .registry import publish, guard_scan_delta
 from .state import digest, encoded, now, require
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def parser_record_gate(manifest):
+    return parser_record.gate(manifest)
 
 
 def preflight():
@@ -84,9 +88,11 @@ SERVICE_SETTLE_WAIT_SECONDS = 900
 
 
 class Runner:
-    def __init__(self, aws, store, clock=lambda: datetime.now(timezone.utc), probes=public_probes, repo=None):
+    def __init__(self, aws, store, clock=lambda: datetime.now(timezone.utc), probes=public_probes, repo=None, parser_record=None):
         # repo is the candidate checkout; the workflow runs from its root.
         self.aws, self.store, self.clock, self.probes, self.repo = aws, store, clock, probes, repo
+        # The parser release record check of the activation preflight (APP-087).
+        self.parser_record = parser_record if parser_record is not None else parser_record_gate
         self.deadline = None
 
     def bounded(self, seconds):
@@ -214,6 +220,10 @@ class Runner:
         check_current(request['candidate_sha'])
         self.store.load(); self.caller('prepare')
         bundle, release = self.bundle(directory, request)
+        # ADR-009 D9.1 (APP-087 m5): the exact service image's parser manifest against its
+        # release record, before the lease, the reservation and the change set. The bundle
+        # check above bound these bytes to build.json and the operator's parser to the same identity.
+        parser_verdict = self.parser_record(directory / 'parser-manifest-service.json')
         promotion = str(uuid.uuid4())
         if release and schema_release.migrates(release):
             # A contract-only release takes no snapshot, so it names none (APP-210).
@@ -263,7 +273,8 @@ class Runner:
                   'artifact_manifest_sha256': request['qualified_artifact_manifest_sha256'], 'bundle': bundle,
                   'parameters': parameters, 'config': config, 'reservation': receipt, 'registry': registry,
                   'scan_delta': scan_delta, 'template_sha256': template_hash, 'create_request': create,
-                  'change_set_arn': arn, 'change_set': described, 'before': before, 'schema_release': release}
+                  'change_set_arn': arn, 'change_set': described, 'before': before, 'schema_release': release,
+                  'parser_record': parser_verdict}
         packet_sha = digest(packet)
         self.store.immutable('promotions/' + promotion + '/packet.json', packet)
         self.store.change(lambda d: d['active'].update(phase='prepared', packet=packet, packet_sha256=packet_sha))

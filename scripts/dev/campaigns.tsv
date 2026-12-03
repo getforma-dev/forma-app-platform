@@ -41,6 +41,7 @@ share-routes	storage::share_routes_campaign::native_share_routes_campaign	campai
 slack	storage::slack_campaign::native_slack_campaign	campaign	pitch	GENUI_SLACK_CAMPAIGN_REPORT	-	Docker, runtime venv
 workflows	storage::workflows_campaign::native_workflows_campaign	campaign	pitch	GENUI_WORKFLOWS_CAMPAIGN_REPORT	-	Docker, runtime venv
 parser-sandbox	imports::sandbox::tests::actual_parser_host_parses_refuses_and_lists_sheets	probe	-	-	-	GENUI_TEST_PARSER_MANIFEST naming a built parser
+parser-bound	imports::sandbox::tests::csv_record_bound_is_fuel_derived	probe	-	-	-	GENUI_TEST_PARSER_MANIFEST naming a built parser
 smoke-composer	composer::tests::real_model_smoke	smoke	-	-	-	the real model; run through app/scripts/composer_smoke.sh
 smoke-transform	composer::transform::smoke::real_haiku_transform_smoke	smoke	-	-	-	the real model; run through app/scripts/composer_smoke.sh transform
 smoke-parse	actions::tests::real_haiku_parse_smoke	smoke	-	-	-	the real model; GENUI_ACT_SMOKE_KEY_FILE

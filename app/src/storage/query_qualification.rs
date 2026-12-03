@@ -1269,6 +1269,82 @@ async fn campaign() {
             REVISION,
         ],
     );
+    // --- APP-024: trial entitlement at admission and after the queue wait ---
+    let entitlement = |status: &str| {
+        let revoked_at = if status == "revoked" { "now()" } else { "NULL" };
+        fixture.sql(
+            &format!(
+                "UPDATE genui.entitlements SET status='{status}',revoked_at={revoked_at} WHERE organization_id='{ORG}' AND principal_id='{}'",
+                super::definition_qualification::AUTHOR
+            ),
+            "genui",
+        );
+    };
+    let trial_run = stores
+        .data
+        .run_query(&latency_member, APP, latency_work, "total", &window())
+        .await
+        .unwrap();
+    let launched = engine.stats().launched;
+    // Both of the organization's slots are held, so the run waits; its trial
+    // is revoked while it waits; then the slots come free.
+    let held = vec![engine.occupy(ORG).await, engine.occupy(ORG).await];
+    let revoke_while_waiting = async {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        tokio::task::block_in_place(|| entitlement("revoked"));
+        drop(held);
+    };
+    let (waited, ()) = tokio::join!(
+        engine.execute_reauthorized(
+            &trial_run,
+            DEADLINE,
+            crate::query::routes::reauthorize(&stores.data, &latency_member, &trial_run),
+        ),
+        revoke_while_waiting
+    );
+    assert!(matches!(waited, Err(Error::Denied)), "{waited:?}");
+    assert_eq!(engine.stats().launched, launched, "nothing launched");
+    assert!(engine.stats().reauthorization_refused >= 1);
+    // An inactive trial is refused before any slot: no run to admit.
+    assert_eq!(
+        stores
+            .data
+            .run_query(&latency_member, APP, latency_work, "total", &window())
+            .await
+            .map(|_| ()),
+        Err(Error::Denied)
+    );
+    entitlement("expired");
+    assert_eq!(
+        stores
+            .data
+            .run_query(&latency_member, APP, latency_work, "total", &window())
+            .await
+            .map(|_| ()),
+        Err(Error::Denied)
+    );
+    assert_eq!(engine.stats().launched, launched, "nothing launched");
+    entitlement("active");
+    let current = stores
+        .data
+        .run_query(&latency_member, APP, latency_work, "total", &window())
+        .await
+        .unwrap();
+    let ran = engine
+        .execute_reauthorized(
+            &current,
+            DEADLINE,
+            crate::query::routes::reauthorize(&stores.data, &latency_member, &current),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(ran.rows, vec![vec![json!("1140000")]]);
+    check(
+        &mut checks,
+        "trial_entitlement_at_admission_and_after_the_queue_wait (APP-024, ADR-003, ADR-009 D9.7): a run authorized under an active trial that waits for one of its organization's two engine slots, and whose trial is revoked while it waits, is checked again once admitted and before any cached source reaches a child: Denied, no child launched, the slot freed; a revoked or an expired trial is refused by Data::run_query before any engine slot; once the trial is active again the same member's run executes and returns 1,140,000",
+    );
+
     let mut full = Vec::new();
     for _ in 0..20 {
         let started = Instant::now();
@@ -1287,6 +1363,42 @@ async fn campaign() {
         full.push(started.elapsed());
     }
     full.sort();
+    // APP-024 review: the member's path as the routes run it now, with the
+    // reauthorization after admission (one more fenced transaction while the
+    // run holds its engine slot), and that recheck alone.
+    let mut reauthorized = Vec::new();
+    let mut recheck = Vec::new();
+    for _ in 0..20 {
+        let started = Instant::now();
+        let run = stores
+            .data
+            .run_query(&latency_member, APP, latency_work, "total", &window())
+            .await
+            .unwrap();
+        let result = engine
+            .execute_reauthorized(
+                &run,
+                DEADLINE,
+                crate::query::routes::reauthorize(&stores.data, &latency_member, &run),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        stores
+            .data
+            .release_result(&latency_member, &run)
+            .await
+            .unwrap();
+        receipt::build(&run, &result).unwrap();
+        reauthorized.push(started.elapsed());
+        let started = Instant::now();
+        crate::query::routes::reauthorize(&stores.data, &latency_member, &run)
+            .await
+            .unwrap();
+        recheck.push(started.elapsed());
+    }
+    reauthorized.sort();
+    recheck.sort();
     let ms = |d: Duration| (d.as_secs_f64() * 10_000.0).round() / 10.0;
     let run = stores
         .data
@@ -1302,11 +1414,23 @@ async fn campaign() {
             "p95": ms(crate::query::tests::percentile(&full, 95.0)),
             "max": ms(*full.last().unwrap()),
         },
+        "reauthorized_path_wall_ms": {
+            "samples": reauthorized.len(),
+            "p50": ms(crate::query::tests::percentile(&reauthorized, 50.0)),
+            "p95": ms(crate::query::tests::percentile(&reauthorized, 95.0)),
+            "max": ms(*reauthorized.last().unwrap()),
+        },
+        "reauthorization_check_ms": {
+            "samples": recheck.len(),
+            "p50": ms(crate::query::tests::percentile(&recheck, 50.0)),
+            "p95": ms(crate::query::tests::percentile(&recheck, 95.0)),
+            "max": ms(*recheck.last().unwrap()),
+        },
     });
     println!("APP012 latency: {latency}");
     check(
         &mut checks,
-        "per-request latency measured: run_query + engine child + release_result + receipt, and the child alone sequentially and in waves of two",
+        "per-request latency measured: run_query + engine child + release_result + receipt, the same with the APP-024 reauthorization after admission and that recheck alone, and the child alone sequentially and in waves of two",
     );
     assert!(matches!(
         engine.execute(&run, Duration::from_millis(1)).await,
@@ -1701,6 +1825,87 @@ async fn route_campaign(
     check(
         checks,
         "route_authorized_member_gets_exact_result_and_receipt_digest: a member signed in through the APP-009 routes gets total 1,140,000 for [10:00, 10:10), 900,000 for destination 198.51.100.7 at filter epoch 1 and the five timeline buckets from POST /v1/work/{app}/{work}/queries/{view} (application/json, no-store); each receipt is contract-valid (contracts/validate.py validate), its digest and result digest recompute, it pins her principal, the new work, every source dependency of the work and the uploaded revision's real digest, and the total receipt passes validate_bundle against its work; without the window the same view is 2,040,000 with a receipt that records no window",
+    );
+
+    // --- APP-025: one destination refreshes the linked views at one epoch ---
+    // The work's analytics views at a selected destination (filter epoch 3),
+    // then with the destination cleared (epoch 4): every answer's receipt
+    // pins that epoch and this exact context, its `scope` names the window,
+    // the destination, the units and the denominator, and clearing restores
+    // the exact full-scope total. A router over the same engine without the
+    // dispatch counter, so the APP-012 counts below are unchanged.
+    let linked_routes = compose(Arc::new(Work::new(
+        auth.clone(),
+        Some(engine.clone() as Arc<dyn Executor>),
+        pages.clone(),
+    )));
+    let mut linked = Vec::new();
+    for (epoch, destination, total) in [(3, Some("198.51.100.7"), "900000"), (4, None, "1140000")] {
+        let mut parameters = window();
+        if let Some(destination) = destination {
+            parameters["destination"] = json!(destination);
+        }
+        parameters["filter_epoch"] = json!(epoch);
+        for view in ["total", "timeline"] {
+            let reply = maya
+                .post(&linked_routes, &query(view), &query_body(&parameters))
+                .await;
+            assert_eq!(reply.status, StatusCode::OK, "{view}: {}", reply.body);
+            let body: Value = serde_json::from_str(&reply.body).unwrap();
+            let (rows, receipt) = receipted(&reply.body);
+            assert_eq!(receipt["filter_epoch"], epoch, "{view}");
+            assert_eq!(receipt["organization_id"], ORG);
+            assert_eq!(receipt["work_id"], ROUTE_WORK);
+            assert_eq!(receipt["view_id"], view);
+            let named = |id: &str| {
+                receipt["parameters"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|p| p["field_id"] == id)
+                    .map(|p| p["value"]["value"].clone())
+            };
+            assert_eq!(named("destination"), destination.map(|d| json!(d)));
+            let scope = &body["scope"];
+            assert_eq!(scope["filter_epoch"], epoch);
+            assert_eq!(scope["destination"], json!(destination));
+            assert_eq!(scope["window"]["seconds"], 600);
+            assert_eq!(scope["window"]["declared_by_view"], false);
+            assert_eq!(
+                scope["scope_text"],
+                format!(
+                    "Scope: 2026-10-22, 10:00–10:10 UTC (10 minutes) · {}",
+                    destination.map_or("all destinations".to_owned(), |d| format!(
+                        "destination {d}"
+                    ))
+                )
+            );
+            assert_eq!(
+                scope["denominator_text"],
+                "Denominator: none; totals cover every matching row in this scope"
+            );
+            if view == "total" {
+                assert_eq!(rows, json!([[total]]), "epoch {epoch}");
+                assert_eq!(scope["units"], json!({"total_bytes": "byte"}));
+                assert_eq!(scope["units_text"], "Units: total bytes in bytes");
+            } else {
+                assert_eq!(scope["units"]["bytes"], "byte");
+                let columns: Vec<String> = serde_json::from_value(body["columns"].clone()).unwrap();
+                let at = columns.iter().position(|c| c == "destination").unwrap();
+                let rows = rows.as_array().unwrap();
+                assert!(!rows.is_empty());
+                if let Some(destination) = destination {
+                    assert!(rows.iter().all(|r| r[at] == destination), "{rows:?}");
+                } else {
+                    assert!(rows.iter().any(|r| r[at] != "198.51.100.7"), "{rows:?}");
+                }
+            }
+            linked.push(json!({"filter_epoch": epoch, "view": view, "rows": rows, "scope": scope, "receipt_digest": receipt["digest"]}));
+        }
+    }
+    check(
+        checks,
+        "linked_views_answer_at_one_filter_epoch (APP-025): destination 198.51.100.7 at filter epoch 3 gives total 900,000 and a timeline of that destination only, each receipt pinning epoch 3, the organization, the work, its view and the destination parameter, and each answer's scope naming [10:00, 10:10) (10 minutes), the destination, the units (total bytes in bytes) and the denominator; clearing the destination at epoch 4 restores the exact 1,140,000 and all destinations",
     );
 
     // --- Review M2: an impossible window never runs, on either route ---
@@ -2873,6 +3078,7 @@ async fn route_campaign(
 
     let report = json!({
         "receipts": {"total": total_receipt, "destination": destination_receipt, "timeline": timeline_receipt, "whole_revision": whole_receipt},
+        "linked_refresh": linked,
         "dispatch_calls": counting.calls(),
         "denied_requests_without_dispatch": denials,
         "reload_restores": {"mechanism": "POST 303 + __Host-genui_run (SameSite=Strict, HttpOnly, Secure, Max-Age 600, tag over work path, session cookie and canonical parameters) + GET", "reloads": reloads},

@@ -66,7 +66,8 @@ use super::{
     page::{self, FormValues, Outcome, Reason, WorkPages},
     receipt,
     worker::{
-        Engine, Failure, QueryError, WorkerResult, INTERACTIVE_DEADLINE, RETRY_AFTER_SECONDS,
+        Authority, Engine, Failure, QueryError, Reauthorized, WorkerResult, INTERACTIVE_DEADLINE,
+        RETRY_AFTER_SECONDS,
     },
 };
 use crate::{
@@ -102,11 +103,45 @@ pub const FORM_DESTINATION_CHARACTERS: usize = 256;
 /// A pending engine execution.
 pub type Execution<'a> =
     Pin<Box<dyn Future<Output = Result<WorkerResult, QueryError>> + Send + 'a>>;
+/// A pending execution whose authority is checked again after admission.
+pub type ReauthorizedExecution<'a> = Pin<Box<dyn Future<Output = Reauthorized> + Send + 'a>>;
+
+/// APP-024 (ADR-009 D9.7): the run's authority once more, after its wait for
+/// an engine slot: `Data::release_result`'s fenced check (the same member at
+/// the same epoch, current trial entitlement, grants, binding and
+/// dependencies). A record view whose list moved is `Stale` there; that is
+/// not a refusal before execution (the release after it captures again).
+pub(crate) fn reauthorize<'a>(
+    data: &'a crate::storage::Data,
+    member: &'a TrustedRequest,
+    run: &'a QueryRun,
+) -> Authority<'a> {
+    Box::pin(async move {
+        match data.release_result(member, run).await {
+            Ok(()) | Err(Error::Stale) => Ok(()),
+            Err(error) => Err(error),
+        }
+    })
+}
 
 /// What runs an authorized [`QueryRun`]: the confined engine in the binary;
 /// counting and race-injecting wrappers in tests (the dispatch counter).
 pub trait Executor: Send + Sync {
     fn execute<'a>(&'a self, run: &'a QueryRun, deadline: Duration) -> Execution<'a>;
+    /// APP-024: `execute` with `authority` checked after admission and before
+    /// any child launches ([`Engine::execute_reauthorized`]). Executors
+    /// without an admission queue (the test doubles) check it first.
+    fn execute_reauthorized<'a>(
+        &'a self,
+        run: &'a QueryRun,
+        deadline: Duration,
+        authority: Authority<'a>,
+    ) -> ReauthorizedExecution<'a> {
+        Box::pin(async move {
+            authority.await?;
+            Ok(self.execute(run, deadline).await)
+        })
+    }
     fn execute_records<'a>(
         &'a self,
         _run: &'a crate::storage::RecordComponentsRun,
@@ -119,6 +154,14 @@ pub trait Executor: Send + Sync {
 impl Executor for Engine {
     fn execute<'a>(&'a self, run: &'a QueryRun, deadline: Duration) -> Execution<'a> {
         Box::pin(Engine::execute(self, run, deadline))
+    }
+    fn execute_reauthorized<'a>(
+        &'a self,
+        run: &'a QueryRun,
+        deadline: Duration,
+        authority: Authority<'a>,
+    ) -> ReauthorizedExecution<'a> {
+        Box::pin(Engine::execute_reauthorized(self, run, deadline, authority))
     }
     fn execute_records<'a>(
         &'a self,
@@ -569,10 +612,18 @@ pub(crate) async fn run_released(
         let Some(executor) = &work.executor else {
             return Err(ViewRefusal::NoEngine);
         };
-        let result = executor
-            .execute(&run, INTERACTIVE_DEADLINE)
+        let result = match executor
+            .execute_reauthorized(
+                &run,
+                INTERACTIVE_DEADLINE,
+                reauthorize(&stores.data, member, &run),
+            )
             .await
-            .map_err(ViewRefusal::Engine)?;
+        {
+            Ok(outcome) => outcome.map_err(ViewRefusal::Engine)?,
+            // Revoked while it waited for a slot: nothing ran (APP-024).
+            Err(error) => return Err(ViewRefusal::Storage(error)),
+        };
         // A receipt outside the contract's receipt rule is never delivered.
         let Some(receipt) = receipt::build(&run, &result) else {
             super::worker::log_failed_after_dispatch(&run, "receipt_nonconforming", result.wall);
@@ -586,6 +637,8 @@ pub(crate) async fn run_released(
             "rows": result.rows,
             "truncated_page": result.truncated_page,
             "receipt": receipt.document,
+            // APP-025: the scope, units and denominator in words, from the run.
+            "scope": super::scope::scope(&run, &result.columns),
         });
         // C07: the last authorization check, immediately before the body.
         let released = stores.data.release_result(member, &run).await;
@@ -1179,7 +1232,26 @@ async fn compute(
         let card = page::card(&view, Outcome::Failed(Reason::Store));
         return (view, Pending::Done(Box::new(card)));
     };
-    let outcome = match executor.execute(&run, INTERACTIVE_DEADLINE).await {
+    let executed = executor
+        .execute_reauthorized(
+            &run,
+            INTERACTIVE_DEADLINE,
+            reauthorize(&stores.data, &member, &run),
+        )
+        .await;
+    let executed = match executed {
+        Ok(executed) => executed,
+        // Revoked while it waited for a slot: nothing ran (APP-024).
+        Err(error) => {
+            let card = match error {
+                Error::Denied => page::card(&view, Outcome::Denied),
+                Error::Busy => page::card(&view, Outcome::Loading),
+                _ => page::card(&view, Outcome::Failed(Reason::Store)),
+            };
+            return (view, Pending::Done(Box::new(card)));
+        }
+    };
+    let outcome = match executed {
         Ok(result) => match receipt::build(&run, &result) {
             Some(receipt) => Pending::Computed(Box::new((run, result, receipt))),
             None => {

@@ -32,7 +32,6 @@ pub fn action_of(tool: &str) -> &'static str {
         DRAFT_RECORD => "draft",
         DRAFT_DECISION => "decide",
         COMMIT => "commit",
-        SHARE => "share",
         COMPOSE_APP | FOLDER_FORMATION => "build",
         _ => "read",
     }
