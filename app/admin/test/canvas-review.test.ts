@@ -41,22 +41,30 @@ test('the canvas key handler does nothing while a modal is open (finding 2, at t
     querySelectorAll: (selector: string) => (selector.includes('data-tool') ? [handTool] : []),
     addEventListener: () => undefined,
   };
+  // `startControls` wires once per process (it keeps the first document it is
+  // given, `controls.ts` `documentRef`), so a later test in this file cannot
+  // start the controls on a page of its own. The global document is restored.
+  const previous = (globalThis as { document?: unknown }).document;
   (globalThis as { document?: unknown }).document = document_;
-  controls.startControls(document_ as unknown as Document);
-  const press = (name: string) => {
-    const event = { key: name, code: `Key${name.toUpperCase()}`, target: null, defaultPrevented: false, isComposing: false,
-      shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, composedPath: () => [],
-      preventDefault() { this.defaultPrevented = true; } };
-    controls.onKey(event as unknown as KeyboardEvent);
-    return event;
-  };
-  // The file viewer is open: H is not taken and the hand tool stays off.
-  assert.equal(press('h').defaultPrevented, false, 'no shortcut behind the modal');
-  assert.equal(handTool.pressed, '');
-  // Closed: the same key switches to the hand tool.
-  modal = false;
-  assert.equal(press('h').defaultPrevented, true);
-  assert.equal(handTool.pressed, 'true');
+  try {
+    controls.startControls(document_ as unknown as Document);
+    const press = (name: string) => {
+      const event = { key: name, code: `Key${name.toUpperCase()}`, target: null, defaultPrevented: false, isComposing: false,
+        shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, composedPath: () => [],
+        preventDefault() { this.defaultPrevented = true; } };
+      controls.onKey(event as unknown as KeyboardEvent);
+      return event;
+    };
+    // The file viewer is open: H is not taken and the hand tool stays off.
+    assert.equal(press('h').defaultPrevented, false, 'no shortcut behind the modal');
+    assert.equal(handTool.pressed, '');
+    // Closed: the same key switches to the hand tool.
+    modal = false;
+    assert.equal(press('h').defaultPrevented, true);
+    assert.equal(handTool.pressed, 'true');
+  } finally {
+    (globalThis as { document?: unknown }).document = previous;
+  }
 });
 
 test('a dock card shown over a pending one settles it (finding 3)', async () => {
