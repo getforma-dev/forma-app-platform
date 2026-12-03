@@ -208,3 +208,89 @@ The independent review of this pull request found one MAJOR, three MINORs and th
 - **NIT, `ISO_DATE`:** the comment and this record now say "well-formed", and `test_every_moved_or_carried_date_on_the_board_is_a_real_day` parses each date with `datetime.date.fromisoformat`.
 - **NIT, the head of #188:** this pull request merges only after #188. #188's head was still `c0e2262c` when these fixes were pushed; if it moves, the head in this pass's introduction is updated before the merge.
 - **NIT, generated files shared with #185 and #186:** no change. Whichever of #185, #186 and this pull request lands later reruns `board.py render` after rebasing.
+
+
+## Pass 4 (2026-12-03)
+
+This pass goes through 23 tickets whose implementation is on `main` (integrations [#188](https://github.com/getforma-dev/forma-app-platform/pull/188) and [#195](https://github.com/getforma-dev/forma-app-platform/pull/195)) but which were not Done. For each it finds the exact reason, then either closes the ticket or writes one dated line that names what remains. Seven of the 23 close and 16 stay open; APP-105, which was not on the list, closes too, because it waited only on APP-099 and APP-100. The coordinator's delegate made these calls under Victor's 2026-11-28 delegation. The conventions of passes 1 to 3 apply, and so does pass 3's rule for a closing: every box ticked with evidence, moved, or `- [~]` with a dated note; every predecessor Done; and nothing missing that the ticket's own Verification asks for.
+
+PR #201 (APP-028, APP-045, APP-024, APP-071, APP-025, APP-087) was still open when this pass ran (`gh pr view 201`), so those six tickets are not in it.
+
+**What changed besides ticket text.** One test-only change, `app/src/auth/notice.rs` (APP-227, below). One new review file, [`evidence/APP-221/review-2026-12-03.md`](../../evidence/APP-221/review-2026-12-03.md). No migration, contract, `infra/` or deployment change. No AWS call and no live model call. The only reads outside the repository were `gh pr view`, `gh pr list`, `gh run list`, `gh variable list` and `gh api …/deployments`.
+
+**Beta has not been released since 2026-11-16.** The newest GitHub deployment to `beta` is 7812390188 of `7e6ff359` (release G). Nothing merged on 2026-12-03 is live, so no "after the release" clause could be checked. Each such clause either moved to APP-235 or stays open, as the tables say.
+
+### Closed: 8
+
+| Ticket | What kept it open | How it closed |
+| --- | --- | --- |
+| [APP-151](../../Tickets/4-done/APP-151.md) (#169) | Verification asked for Victor's hand QA before the merge. | The hand QA sentence moved verbatim to APP-235. The merge happened without it (through #188), so the look is owed after the next promotion. |
+| [APP-221](../../Tickets/4-done/APP-221.md) (#161) | No independent review. | Reviewed in this pass on the merged diff: GO_WITH_NITS, two NITs ([review](../../evidence/APP-221/review-2026-12-03.md)). |
+| [APP-233](../../Tickets/4-done/APP-233.md) (#167) | Box 3, the check after the release. | Box 3 ticked on its second branch, "the probe stays on `/health/live`, recorded" (runbook §11.8, decision of 2026-12-02). Verification's read of beta's log after the release moved verbatim to APP-235. |
+| [APP-236](../../Tickets/4-done/APP-236.md) (#174) | Box 4, the look on beta after the release. | Box 4 carried whole to APP-235. Predecessor APP-213 is Done. |
+| [APP-099](../../Tickets/4-done/APP-099.md) | Box 2, "no timing or content difference". | Decided and amended (below). |
+| [APP-100](../../Tickets/4-done/APP-100.md) | Predecessor APP-099. | APP-099 is Done; every box was already ticked or moved. |
+| [APP-105](../../Tickets/4-done/APP-105.md) | Predecessors APP-099 and APP-100. | Both are Done; its seven items were marked in passes 1 and 2. |
+| [APP-227](../../Tickets/4-done/APP-227.md) (#157) | Box 1: paragraphs 1, 2 and 4 of the notice were pinned by phrases, not word for word. | The test now pins all seven paragraphs word for word (below). |
+
+**Done: 118 before, 126 after** (`board.py render`: 245 tickets).
+
+### Decided in this pass
+
+Each of these is a call that someone may want to reverse. Each is also in the ticket's Log.
+
+1. **APP-099, box 2: two timing differences are accepted, and the clause is amended to what is proven.** (Widened and reworded after the review of this pull request; see "Review fixes" below.) What is proven is the content: the refusal is byte-identical in every case. The first accepted difference is by shape. A credential that is not shaped like an agent token is refused in 0.04 to 0.18 ms; a well-shaped one takes 56 to 67 ms. The early refusal reads only the caller's own bytes (`mcp::bearer`, `agent_token_organization`), no secret and no stored row, so it tells a caller only the shape of what they sent. The second accepted difference is by row. In `storage::sessions::resolve_agent_token` an unknown secret has no row and returns after one query; a revoked token and one whose member's epoch moved have a row and also run `fence` (`set_member_context` and `genui_private.lock_member_authority`) before they are refused. Only a caller who presents a real token's secret can meet that longer path, and it can tell that caller only that the token's row exists; revoked and epoch moved run the same statements. The recorded times (56 to 67 ms) are one sample per case in each of two runs and neither show nor rule out this difference. The foreign-organization case is proven for content only; no time was recorded for it. Equalising either difference would make unauthenticated or unknown-secret requests cost more database work or a held handler. The box now reads "no content difference observable in the response (I1, I2). Timing is not uniform, and two differences are accepted by a recorded decision: …", and the ticket's Log quotes the first wording. Not measured: a well-shaped token that names an organization that does not exist. To reverse: untick the box and build the equalising code with a test that measures many samples per case; APP-100 and APP-105 would then reopen with it.
+2. **APP-233, box 3 is ticked on its second branch.** The box offers two ways to be met; the runbook's decision of 2026-12-02 to keep the probe on `/health/live` is the second. The one-hour 5xx read with the probe on `/health/ready` was never run and will not be under that decision.
+3. **Where an "after the release" check goes.** Three clauses went to APP-235: APP-151's hand QA, APP-236's look at the new message, and APP-233's read of beta's log. The last is an operator's read-only AWS check, not a browser look; APP-235's Log says the coordinator may run it with Victor's word.
+4. **APP-221's review was written by this pass.** The change is 27 test-only lines and the review is static. The reviewer did not build the change, but did close the ticket in the same pull request, and the review file says so. **APP-214's review was not written here:** it is a security review of about 1,600 lines of templates and tests and should have its own reviewer.
+5. **APP-227, a test-only code change.** `auth::notice::tests::the_notice_is_version_two_and_general` gained three `assert_eq!` pins, for paragraphs 1, 2 and 4. `cargo test --locked -p forma-app-platform --lib auth::notice` → 1 passed, 0 failed. The run used an empty `app/admin/dist/`, because the admin bundle was not built and the crate's campaign modules need the folder to exist; the notice test reads no asset. A script found each of the seven paragraphs word for word in ADR-008's "Beta notice, version 2". Broken once: with "go offline" changed to "go down" in the notice text, the test fails at the new paragraph 1 pin (`left` "…go down…", `right` "…go offline…"; 0 passed, 1 failed); the file was then restored byte for byte to the one that passed.
+6. **APP-197, box 4 ticked, ticket still open.** The committed Tier A review, recheck and final check end "No BLOCKER or MAJOR remains in APP-197".
+
+### Not closed, and what remains
+
+Each ticket below has a dated 2026-12-03 "Board pass 4" Log line with the same content.
+
+| Ticket | What remains |
+| --- | --- |
+| APP-237 (#177) | Box 8. `GENUI_AWS_ACCOUNT`, `GENUI_RDS_HOST` and `GENUI_RDS_RESOURCE_ID` still do not exist (`gh variable list` shows only `PROMOTION_ENABLED`). **The change is on `main` without them, so the next promotion's image check and preflight will refuse until Victor creates them.** |
+| APP-244 | Not started (PR #191's branch name belongs to APP-246). Waits on APP-237. |
+| APP-219 (#179) | Box 1: `app/src/main.rs` still prints the plain `FORMA_LISTENING` line, so not every production line is JSON. Box 2: the campaign test for the four key events is not built. Box 3: a synthetic event per filter (an AWS write) and Victor's inbox. |
+| APP-242 (#192) | Box 5: the read-only count on beta. Box 7: no recheck file in `evidence/APP-242/`. APP-236 is now Done. |
+| APP-246 (#191) | Box 4 is Victor's one run of runbook §10a step 3b; box 5 is his decision. Predecessor APP-230 is not Done. |
+| APP-090 (#185) | Box 1 (the CSS budget), box 2 (a per-cause body comparison, or a recorded rewording), box 5 (the designer's mocks). Predecessors APP-076 and APP-078. |
+| APP-107 (#180) | Two real-Haiku runs (its first and sixth boxes). Its predecessors are now Done. |
+| APP-113 (#187) | Only APP-107. |
+| APP-129 | APP-107 and APP-113. |
+| APP-019 (#182) | Boxes 1 to 3 (the browser pass on APP-235 fills `evidence/APP-019/`). Predecessors APP-017 and APP-018. |
+| APP-030 (#183) | Predecessors APP-028 (in PR #201) and APP-029. |
+| APP-098 | Box 2 waits for F1 in `infra/src/stack.ts` (a deployment-contract release). Box 6 is the register walk. |
+| APP-110 | Box 3, the ledger walk, and predecessor APP-098. APP-105 is now Done. |
+| APP-214 (#136) | Item 5, the independent security review. |
+| APP-197 (#123) | Box 3: one release-profile run at 26 pages that meets the stated times, or a recorded decision to drop that part. |
+| APP-209 (#131) | Box 1: review files for APP-205 and APP-207 or a decision that covers them, and a re-scope of "normal release" to the contract-only release that ran. |
+
+### What unblocks the most now
+
+- **One or two real-Haiku runs** (APP-107) would close APP-107, APP-113 and APP-129.
+- **Victor's three repository variables** (APP-237) unblock the next promotion itself, and then APP-244.
+- **The next release** makes the three new APP-235 lines checkable, and APP-242's count.
+
+### Follow-ups that sit only in Done tickets' Logs
+
+These add to the lists of passes 2 and 3:
+
+- APP-221's review NIT 2: `manifest()` in the sandbox test module still writes a `parser-host` directly; harmless while no test executes it.
+- APP-233's review NIT of 2026-12-02: three `/health/ready` wordings left in `ops/monitoring/observability.json`.
+- APP-151: the fresh-browser check on a worktree port that its Verification names was never run; the APP-235 line asks for the same behaviours.
+- APP-099: the row timing difference among well-shaped tokens is accepted and not measured. Code that equalises it, or a campaign that measures many samples per case, would be new work with its own ticket.
+
+### Review fixes (PR #206, 2026-12-03)
+
+The independent review of this pull request found one MAJOR, one MINOR and four NITs. All changes are text; no code changed.
+
+- **MAJOR, APP-099 box 2: fixed by widening the decision (the review's option (a)).** The box was ticked on "no timing difference among the credentials that reach the token lookup", and this record and the ticket's Log said that every such credential "takes the same path". The code says otherwise: an unknown secret returns after one query, and a revoked or epoch-moved token also runs `fence`. The first wording of item 1 above, for the record: "Every credential that reaches the lookup (unknown, revoked, epoch moved) takes the same path and the same time, which is what the invariants protect." Item 1 now states what is proven and what is accepted; the box, its sub-items and the ticket's Log were rewritten to match, and the Log has a dated "Review fix" line with the reasons. APP-099, APP-100 and APP-105 stay Done. The reworded box wants one recheck of its wording.
+- **MINOR, APP-227 box 1: the merge gate is recorded, not waited for here.** The box is ticked on a test change that exists only in this pull request, and every CI job was still pending when the review read them and when this fix read them once more (`gh pr checks 206`). A green `foundation` job and a green `planning` job on this pull request's head are the gate for the merge; the coordinator waits for them. `foundation` is the job that executes the notice test (`scripts/check-foundation.py` runs `cargo test --locked -p forma-app-platform`); `tenant-foundation` runs only `--lib storage::` and the named campaigns. The review called the gate "`app` test", and no job has that name. A script run for this fix found the literal for each of the seven paragraphs in the test module, equal to its `NOTICE_PARAGRAPHS` entry. APP-227's Log says the same.
+- NIT, APP-105: the `- [~]` note for the OpenAI half now also says that it moved on 2026-12-02 to APP-241, where it is an unticked box.
+- NIT, APP-235: "What changes" now says the list also holds one read-only operator check (APP-233), which the coordinator may run with Victor's word.
+- NIT, APP-221: its Log records that the review of this pull request read the review file against the merged diff and agreed.
+- NIT, commit trailers: **not changed.** The commits of this pull request carry "Co-Authored-By: Claude Fable 5.2", the name of the model that wrote them and the one the session's attribution rule gives; the workflow brief names "Claude Opus 5.5". Pushed history is not rewritten for this. The coordinator decides which name later briefs should carry.

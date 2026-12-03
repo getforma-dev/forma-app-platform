@@ -39,7 +39,7 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 149 | [APP-148: Spike — what a widget is](../4-done/APP-148.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | S | Done | APP-103, APP-120 |
 | 150 | [APP-149: Spike — what a box is, and where it sits](../4-done/APP-149.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | S | Done | APP-108, APP-120 |
 | 151 | [APP-150: Favorite sections, and a way to go to one](../4-done/APP-150.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | S | Done | APP-142 |
-| 152 | [APP-151: Middle-click zooms into focus, then Tab moves through the app](../3-in-review/APP-151.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | S | In review | APP-106, APP-142 |
+| 152 | [APP-151: Middle-click zooms into focus, then Tab moves through the app](../4-done/APP-151.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | S | Done | APP-106, APP-142 |
 | 154 | [APP-153: Spike — why the library pane has four tabs](../4-done/APP-153.md) | [PH08](../phases/PH08.md) | S14 | UX | P1 | S | Done | APP-112, APP-122 |
 | 155 | [APP-155: One coherent app presentation on the canvas and at its own URL](../0-backlog/APP-155.md) | [PH09](../phases/PH09.md) | S15 | UX | P1 | L | Backlog | APP-139, APP-140, APP-142, APP-144, APP-146, APP-147, APP-154 |
 | 157 | [APP-157: Persisted bounded app appearance across all presentations](../0-backlog/APP-157.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Backlog | APP-155, APP-122 |
