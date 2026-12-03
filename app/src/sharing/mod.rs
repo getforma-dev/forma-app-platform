@@ -589,7 +589,7 @@ async fn remove_access(
 /// event, and (APP-101) a composition's standard work shared by the member
 /// who composed it carries its live adaptation through this same path
 /// (`composer::lineage`); the teammate's canvas reshapes. The one share path
-/// of the canvas routes and MCP's `forma_share`. `mode` is the caller's:
+/// of the canvas routes. `mode` is the caller's:
 /// `Set` for the dialog's exact role choice (a lower role takes the surplus
 /// away), `Ensure` for every automatic or approver share (it only adds).
 pub async fn share_with_lineage(
