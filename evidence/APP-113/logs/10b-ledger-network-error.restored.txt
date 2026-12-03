@@ -1,0 +1,19 @@
+$ git apply -R evidence/APP-113/reverts/10b-ledger-network-error.patch
+$ admin_test 'canvas-cards.test.ts' 'APP-113 canvas finding 10'
+TAP version 13
+# Subtest: a network error shows the failed state, not "Loading…" (APP-113 canvas finding 10)
+ok 1 - a network error shows the failed state, not "Loading…" (APP-113 canvas finding 10)
+  ---
+  duration_ms: 59.643167
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 188.359
+exit 0
