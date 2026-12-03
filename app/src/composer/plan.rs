@@ -26,6 +26,13 @@
 //! records inputs would bind ambiguously is refused; a refusal under one of
 //! edition impl-2026-11-14.2's reference rules carries that rule's static
 //! code (`participation_rule: <the edition's message>`).
+//!
+//! APP-242 (ADR-020 §17.50 to §17.52): generated content and installed
+//! templates are judged by admission's authoring verdict
+//! (`admission::admit_new_definition`, contract edition impl-2026-12-03.1),
+//! exactly where [`require_authored`] already applies. The adapted and
+//! transform paths re-word or extend a definition that already exists and
+//! keep the stored-document verdict ([`admit`]).
 use super::Origin;
 use crate::{
     admission::{self, digest, AdmissionError, AdmittedDefinition},
@@ -118,7 +125,8 @@ pub struct Planned {
 /// `authoring_rule`, `reference_field`, `unusable_field`,
 /// `ambiguous_records_input`, `shared_matches_key`, `no_create_form`), or,
 /// for one of edition
-/// impl-2026-11-14.2's reference rules, `participation_rule: <message>`
+/// impl-2026-11-14.2's reference rules or edition impl-2026-12-03.1's
+/// authoring rules, `participation_rule: <message>`
 /// (static: [`super::prompt::PARTICIPATION_RULES`]).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Refusal {
@@ -180,7 +188,7 @@ pub fn plan_generated(
     }
     // Admission first, so a malformed document reports admission's code;
     // then the engine's subset over what admission accepted.
-    let admitted = admit(&content, organization, app)?;
+    let admitted = admit_new(&content, organization, app)?;
     require_runnable(&content)?;
     require_authored(&content)?;
     require_usable_fields(&content, MULTI_ENUM_GENERATED)?;
@@ -508,12 +516,35 @@ fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
 }
 
 /// The envelope under the trusted scope (organization and authoring app from
-/// the request, never from the model), the content's digest, admission.
+/// the request, never from the model), the content's digest, admission by the
+/// stored-document verdict.
 pub(crate) fn admit(
     content: &Value,
     organization: &str,
     app: &str,
 ) -> Result<AdmittedDefinition, Refusal> {
+    Ok(admission::admit_definition(&envelope(
+        content,
+        organization,
+        app,
+    )?)?)
+}
+
+/// [`admit`] by the authoring verdict (APP-242, contract edition
+/// impl-2026-12-03.1): for content being made now.
+pub(crate) fn admit_new(
+    content: &Value,
+    organization: &str,
+    app: &str,
+) -> Result<AdmittedDefinition, Refusal> {
+    Ok(admission::admit_new_definition(&envelope(
+        content,
+        organization,
+        app,
+    )?)?)
+}
+
+fn envelope(content: &Value, organization: &str, app: &str) -> Result<Vec<u8>, Refusal> {
     let canonical = admission::encode(content)?;
     let identity = digest::digest(digest::APP_DEFINITION, &canonical);
     let mut envelope = Map::new();
@@ -524,8 +555,7 @@ pub(crate) fn admit(
     envelope.insert("revision_id".into(), json!(app));
     envelope.insert("content".into(), content.clone());
     envelope.insert("digest".into(), json!(identity));
-    let bytes = admission::encode(&Value::Object(envelope))?;
-    Ok(admission::admit_definition(&bytes)?)
+    Ok(admission::encode(&Value::Object(envelope))?)
 }
 
 fn title(content: &Value) -> String {

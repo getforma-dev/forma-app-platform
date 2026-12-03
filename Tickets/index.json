@@ -408,10 +408,10 @@
         "APP-222",
         "APP-239",
         "APP-231",
-        "APP-242",
         "APP-244",
         "APP-236",
-        "APP-240"
+        "APP-240",
+        "APP-242"
       ],
       "ticket_count": 78,
       "done_count": 39,
@@ -444,7 +444,6 @@
     "APP-234",
     "APP-235",
     "APP-238",
-    "APP-242",
     "APP-243",
     "APP-241"
   ],
@@ -7361,32 +7360,6 @@
       ]
     },
     {
-      "id": "APP-242",
-      "title": "Participation validation rules: matches rankings require one entry per creator; transition creates cannot write key fields",
-      "path": "0-backlog/APP-242.md",
-      "Field": "Value",
-      "---": "---",
-      "Epic": "FND",
-      "Status": "Backlog",
-      "Priority": "P1",
-      "Type": "Feature",
-      "Sprint": "S15",
-      "Phase": "PH09",
-      "Order": "244",
-      "Size": "M",
-      "Repos": "forma-app-platform",
-      "Decision": "Coordinator, 2026-12-02, under Victor's 2026-11-28 delegation of planning calls: the Release C Tier A reviews of 2026-12-02 found validation rules that both validators agree on but that admit shapes the design does not intend. They are design gaps, not drift, so they get their own ticket, an [ADR-020](../../docs/architecture/ADR-020-PARTICIPATION-PRIMITIVES.md) clarification and, because they narrow what edition `impl-2026-11-14.2` admits, an edition decision under [ADR-002](../../docs/architecture/ADR-002-CONTRACT-EDITION.md) ([record](../../docs/planning/BOARD-RESCOPE-2026-12-02.md#pass-2-2026-12-02)).",
-      "Requirements": "SR1, SR3, C06, C07",
-      "Depends on": "None",
-      "External dependencies": "None",
-      "Assignee": "Unassigned \u2014 GenUI",
-      "Branch / PR": "None",
-      "Team": "GenUI",
-      "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
-      "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection. Waits on APP-236 (the \"already reviewed\" refusal, pull request #174, contract edition `impl-2026-12-02.1`): that ticket is not on this branch yet, so the board cannot name it in `Depends on`; add it there when it is on `main`.",
-      "dependencies": []
-    },
-    {
       "id": "APP-243",
       "title": "Canvas leftovers carried from APP-105",
       "path": "0-backlog/APP-243.md",
@@ -7549,6 +7522,34 @@
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; it needs an OpenAI API key for the smoke script and a session in Victor's Slack workspace \"Forma Beta\". Neither is a FormaStack gate.",
       "dependencies": []
+    },
+    {
+      "id": "APP-242",
+      "title": "Participation validation rules: matches rankings require one entry per creator; transition creates cannot write key fields",
+      "path": "0-backlog/APP-242.md",
+      "Field": "Value",
+      "---": "---",
+      "Epic": "FND",
+      "Status": "Backlog",
+      "Priority": "P1",
+      "Type": "Feature",
+      "Sprint": "S15",
+      "Phase": "PH09",
+      "Order": "251",
+      "Size": "M",
+      "Repos": "forma-app-platform",
+      "Decision": "Coordinator, 2026-12-02, under Victor's 2026-11-28 delegation of planning calls: the Release C Tier A reviews of 2026-12-02 found validation rules that both validators agree on but that admit shapes the design does not intend. They are design gaps, not drift, so they get their own ticket, an [ADR-020](../../docs/architecture/ADR-020-PARTICIPATION-PRIMITIVES.md) clarification and, because they narrow what edition `impl-2026-11-14.2` admits, an edition decision under [ADR-002](../../docs/architecture/ADR-002-CONTRACT-EDITION.md) ([record](../../docs/planning/BOARD-RESCOPE-2026-12-02.md#pass-2-2026-12-02)).",
+      "Requirements": "SR1, SR3, C06, C07",
+      "Depends on": "APP-236",
+      "External dependencies": "None",
+      "Assignee": "Claude \u2014 GenUI",
+      "Branch / PR": "`feat/app-242-participation-rules`",
+      "Team": "GenUI",
+      "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
+      "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
+      "dependencies": [
+        "APP-236"
+      ]
     }
   ]
 }

@@ -24,6 +24,20 @@
 //! the `multi_enum` value type and value. [`admit_problem`] judges the record
 //! command route's problem bodies as `validate.py` `validate_problem` does.
 //!
+//! Edition impl-2026-12-03.1 (APP-242, ADR-020 §17.50 to §17.53) gives
+//! admission both of validate.py's verdicts. [`admit_definition`] is the
+//! stored-document verdict (`validate`): storage re-admits every stored
+//! definition with it, so no edition narrows it, and this edition widens it
+//! in one place (a create with transitions on a keyed schema need not list
+//! the key fields). [`admit_new_definition`] is the authoring verdict
+//! (`validate(.., new_content=True)`) for content being made now: it adds
+//! this edition's rules in validate.py's order and with its messages (a
+//! `matches` measure only over a keyed schema whose key fields are all
+//! compared; no key field in a transition create's `writable_fields`, in
+//! `set_now` or in `initial`; no `multi_enum` field on a source input). The
+//! two authoring rules of edition impl-2026-10-31.4 stay where APP-132 put
+//! them, `composer::plan::require_authored` (APP-129 gap 1).
+//!
 //! Free text (titles, descriptions, note text and text literals) is data that
 //! trusted renderers escape; it is bounded but never searched. Everything the
 //! grammar refuses (undeclared keys and their values, mistyped members, strings
@@ -172,7 +186,23 @@ impl fmt::Debug for AdmittedDefinition {
 }
 
 /// Admits one definition document whole, or refuses it with a coded reason.
+/// The stored-document verdict (validate.py `validate`): what storage judges
+/// every definition by, stored or new, so a stored definition never changes
+/// verdict.
 pub fn admit_definition(bytes: &[u8]) -> Result<AdmittedDefinition, AdmissionError> {
+    admit(bytes, false)
+}
+
+/// The authoring verdict (validate.py `validate(.., new_content=True)`) for a
+/// definition being made now: [`admit_definition`] plus the authoring rules of
+/// edition impl-2026-12-03.1 (APP-242), judged in validate.py's order and with
+/// its messages. An admitted document is also admitted by
+/// [`admit_definition`], with the same identity.
+pub fn admit_new_definition(bytes: &[u8]) -> Result<AdmittedDefinition, AdmissionError> {
+    admit(bytes, true)
+}
+
+fn admit(bytes: &[u8], new_content: bool) -> Result<AdmittedDefinition, AdmissionError> {
     let document = canonical::decode(bytes)?;
     let mut walk = Walk::default();
     let canonical = match document.get("content") {
@@ -193,7 +223,7 @@ pub fn admit_definition(bytes: &[u8]) -> Result<AdmittedDefinition, AdmissionErr
     let (Some(definition), Some(canonical)) = (definition, canonical) else {
         return Err(refused("$", "incomplete definition"));
     };
-    definition.content.references()?;
+    definition.content.references(new_content)?;
     let identity = digest::digest(digest::APP_DEFINITION, &canonical);
     if identity != definition.digest {
         return Err(refused("$.digest", "definition digest mismatch"));
@@ -2245,7 +2275,9 @@ impl Walk {
 impl Content {
     /// validate.py `_definition`: identifiers, references, declared commands,
     /// operator typing and layout, in its order and with its messages.
-    fn references(&self) -> Result<(), AdmissionError> {
+    /// `new_content` is validate.py's: the authoring rules of edition
+    /// impl-2026-12-03.1 (APP-242) apply to content being made now only.
+    fn references(&self, new_content: bool) -> Result<(), AdmissionError> {
         let inputs = index(
             &self.inputs,
             |input| &input.id,
@@ -2304,10 +2336,36 @@ impl Content {
             }
         }
 
+        // Edition impl-2026-12-03.1 (APP-242, ADR-020 §17.53): the typed engine
+        // reads a multi_enum column of a records input only (§17.39), so a
+        // source input that declares one is refused when its query runs. New
+        // content only.
+        if new_content {
+            for (position, input) in self.inputs.iter().enumerate() {
+                let scalar = input
+                    .fields
+                    .iter()
+                    .all(|field| !matches!(field.value_type, ValueType::MultiEnum(_)));
+                require(
+                    input.record_input || scalar,
+                    &format!("$.content.inputs[{position}].fields"),
+                    "source input field cannot be multi_enum",
+                )?;
+            }
+        }
+
         // Edition impl-2026-11-14.2 (ADR-020 C2): one entry per creator per
         // key, on an own schema only; the filer always chooses the key and a
         // key never moves, so every create writes every key field and no
         // update writes one.
+        // Edition impl-2026-12-03.1 (APP-242, ADR-020 §17.51): only a filing
+        // create (no transitions) chooses the key. A create with transitions
+        // decides an existing entry, as an update does, so it need not list
+        // the key fields (both verdicts) and new content may not list one; a
+        // stored definition of edition impl-2026-11-14.2, whose transition
+        // creates had to list them, keeps its verdict, and storage refuses any
+        // change of a stored key (§17.48). New content also never stamps a key
+        // (`set_now`) or gives one an `initial` value (§17.52).
         for (position, schema) in self.record_schemas.iter().enumerate() {
             let Some(keys) = &schema.keys else {
                 continue;
@@ -2325,12 +2383,31 @@ impl Content {
                 if command.record_schema_id != schema.id {
                     continue;
                 }
+                if new_content {
+                    let mut started = command.initial.iter().flatten();
+                    require(
+                        !started.any(|rule| keys.contains(&rule.field_id)),
+                        &format!("$.content.commands[{slot}].initial"),
+                        "initial cannot name a key field",
+                    )?;
+                    require(
+                        !command.set_now.iter().any(|field| keys.contains(field)),
+                        &format!("$.content.commands[{slot}].set_now"),
+                        "set_now cannot name a key field",
+                    )?;
+                }
                 let path = format!("$.content.commands[{slot}].writable_fields");
-                if command.create {
+                if command.create && command.transitions.is_empty() {
                     require(
                         keys.iter().all(|key| command.writable.contains(key)),
                         &path,
                         "a create on a keyed schema must write every key field",
+                    )?;
+                } else if command.create {
+                    require(
+                        !new_content || !keys.iter().any(|key| command.writable.contains(key)),
+                        &path,
+                        "a transition create on a keyed schema cannot write a key field",
                     )?;
                 } else {
                     require(
@@ -2473,6 +2550,24 @@ impl Content {
                 }
                 if let Some(matches) = &records.matches {
                     judge_matches(matches, view, records, fields, &inputs, &path)?;
+                    // Edition impl-2026-12-03.1 (APP-242, ADR-020 §17.50):
+                    // `matches` counts matching entries, so it scores a
+                    // person once per key only over a list that keeps one
+                    // entry per creator per key, with every key field among
+                    // the compared fields. New content only.
+                    if new_content {
+                        let Some(keys) = &schema.keys else {
+                            return Err(refused(
+                                &path,
+                                "matches measure requires a one_per_creator schema",
+                            ));
+                        };
+                        require(
+                            keys.iter().all(|key| matches.fields.contains(key)),
+                            &path,
+                            "matches fields must include every key field",
+                        )?;
+                    }
                 }
                 if let Some(id) = &records.date {
                     require(

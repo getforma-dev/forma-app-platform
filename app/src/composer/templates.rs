@@ -233,7 +233,7 @@ impl Template {
             self.title,
             description
         ));
-        let admitted = plan::admit(&content, organization, app)?;
+        let admitted = plan::admit_new(&content, organization, app)?;
         plan::require_runnable(&content)?;
         plan::require_authored(&content)?;
         plan::require_entry(&content)?;

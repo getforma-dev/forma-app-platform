@@ -1046,7 +1046,9 @@ fn set_field(content: Value, slot: usize, field: usize, value: Value) -> Value {
 /// APP-207: every definition rule of edition impl-2026-11-14.2 is broken
 /// once in a fixture output; admission refuses it, the planner reports the
 /// rule's own static code (`participation_rule: <the edition's message>`),
-/// and the hint is that rule's fix. All 28 rules are covered.
+/// and the hint is that rule's fix. All 28 rules are covered, and (APP-242)
+/// the five participation rules of edition impl-2026-12-03.1's authoring
+/// verdict the same way.
 #[test]
 fn each_participation_rule_is_refused_with_its_own_static_hint() {
     let example = prompt::participation_example;
@@ -1262,6 +1264,46 @@ fn each_participation_rule_is_refused_with_its_own_static_hint() {
                 multi_select(),
                 "/commands/0/transitions",
                 json!([{"field_id": "options", "from": "x", "to": "y"}]),
+            ),
+        ),
+        // Edition impl-2026-12-03.1 (APP-242): the authoring verdict.
+        (
+            "a transition create on a keyed schema cannot write a key field",
+            push_at(
+                example(),
+                "/commands",
+                json!({"id": "shift", "record_schema_id": "responses", "operation": "create", "writable_fields": ["item", "choice"],
+                    "transitions": [{"field_id": "choice", "from": "a", "to": "b"}], "reviewer_only": true}),
+            ),
+        ),
+        ("set_now cannot name a key field", {
+            let at = json!({"id": "at", "value_type": {"type": "timestamp"}, "nullable": false});
+            let c = push_at(example(), "/inputs/1/fields", at.clone());
+            let mut c = push_at(c, "/record_schemas/1/fields", at);
+            c["record_schemas"][1]["one_per_creator"] = json!(["item", "at"]);
+            c["commands"][3]["set_now"] = json!(["at"]);
+            c
+        }),
+        ("initial cannot name a key field", {
+            let mut c = example();
+            c["record_schemas"][1]["one_per_creator"] = json!(["item", "choice"]);
+            c["commands"][3]["initial"] = json!([{"field_id": "choice", "value": "a"}]);
+            c
+        }),
+        ("matches measure requires a one_per_creator schema", {
+            let mut c = example();
+            c["record_schemas"][1]
+                .as_object_mut()
+                .unwrap()
+                .remove("one_per_creator");
+            c
+        }),
+        (
+            "matches fields must include every key field",
+            set_at(
+                example(),
+                "/views/4/records/measure/fields",
+                json!(["choice"]),
             ),
         ),
     ];

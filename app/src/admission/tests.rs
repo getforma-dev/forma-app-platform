@@ -7,8 +7,8 @@ use super::admit_record_components_receipt;
 use super::canonical::{decode, encode, MAX_DOCUMENT_BYTES};
 use super::digest::{self, digest, DOMAINS};
 use super::validate::{
-    admit_definition, admit_problem, check_exact_rational, exact_rational, AdmittedDefinition,
-    MAX_DEFINITION_BYTES, PROBLEM_CODES, RECORD_KINDS, RENDERERS,
+    admit_definition, admit_new_definition, admit_problem, check_exact_rational, exact_rational,
+    AdmittedDefinition, MAX_DEFINITION_BYTES, PROBLEM_CODES, RECORD_KINDS, RENDERERS,
 };
 use super::AdmissionError::{self, *};
 use serde_json::{json, Value};
@@ -27,7 +27,47 @@ const LOCK: &str = include_str!("../../../contracts/implementation-lock.json");
 // One line per embed: the managed source bundle's scan reads each embed macro
 // and its quoted path on one line.
 #[rustfmt::skip]
-const FIXTURES: [(&str, &str); 44] = [
+const FIXTURES: [(&str, &str); 54] = [
+    (
+        "contracts/fixtures/impl-2026-12-02.1/canonical-vectors.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/canonical-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/command-recovery.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/command-recovery.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/locked-entry.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/locked-entry.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/negative-vectors.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/negative-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/northstar.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/northstar.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/participation.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/participation.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/spend-review.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/spend-review.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/shared-v1/query-receipt.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/shared-v1/query-receipt.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-12-02.1/stored/expense-claims-d70710d3.json",
+        include_str!("../../../contracts/fixtures/impl-2026-12-02.1/stored/expense-claims-d70710d3.json"),
+    ),
+    (
+        "contracts/fixtures/keyed-review.json",
+        include_str!("../../../contracts/fixtures/keyed-review.json"),
+    ),
     (
         "contracts/fixtures/impl-2026-11-14.2/canonical-vectors.json",
         include_str!("../../../contracts/fixtures/impl-2026-11-14.2/canonical-vectors.json"),
@@ -605,6 +645,12 @@ fn admit(definition: &Value) -> Result<AdmittedDefinition, AdmissionError> {
     admit_definition(&serde_json::to_vec(definition).unwrap())
 }
 
+/// The authoring verdict (validate.py `validate(.., new_content=True)`,
+/// edition impl-2026-12-03.1).
+fn admit_new(definition: &Value) -> Result<AdmittedDefinition, AdmissionError> {
+    admit_new_definition(&serde_json::to_vec(definition).unwrap())
+}
+
 /// Keeps the submitted digest consistent so a test isolates another rule.
 fn rehash(definition: &mut Value) {
     let canonical = encode(&definition["content"]).unwrap();
@@ -809,7 +855,7 @@ fn sized_definition(target: usize) -> Value {
 fn canonical_vectors_match_contracts_lock() {
     // The embedded vectors and specimens are exactly the locked edition's set.
     let lock: Value = serde_json::from_str(LOCK).unwrap();
-    assert_eq!(lock["edition"], "impl-2026-12-02.1");
+    assert_eq!(lock["edition"], "impl-2026-12-03.1");
     assert_eq!(lock["canonical_encoding"], "forma-json-v1");
     let locked_fixtures: BTreeSet<&str> = lock["artifacts"]
         .as_object()
@@ -850,6 +896,16 @@ fn canonical_vectors_match_contracts_lock() {
     // (definitions, a record-components receipt and two problem bodies).
     assert_eq!(
         negative_vectors("contracts/fixtures/negative-vectors.json", bundle),
+        EDITION_TWO_DEFINITION_VECTORS
+            + RELEASE_C_VECTORS.len()
+            + LOCKED_VECTORS.len()
+            + KEYED_RULES_VECTORS.len()
+    );
+    assert_eq!(
+        negative_vectors(
+            "contracts/fixtures/impl-2026-12-02.1/negative-vectors.json",
+            bundle
+        ),
         EDITION_TWO_DEFINITION_VECTORS + RELEASE_C_VECTORS.len() + LOCKED_VECTORS.len()
     );
     assert_eq!(
@@ -919,6 +975,10 @@ fn judge_vector(vector: &Value, load: fn(&str) -> Value) -> bool {
     }
     let target = &document[entity];
     let verdict = match target.get("kind").and_then(Value::as_str) {
+        // Edition impl-2026-12-03.1 (APP-242): a vector carrying
+        // `new_content: true` judges the authoring verdict, as
+        // contracts/test_contracts.py `judge` does.
+        Some("app_definition") if vector["new_content"] == true => admit_new(target).map(|_| ()),
         Some("app_definition") => admit(target).map(|_| ()),
         Some("record_components_receipt") => admit_record_components_receipt(target),
         None => admit_problem(target),
@@ -1658,7 +1718,7 @@ fn retained(name: &str) -> Value {
 #[test]
 fn edition_two_vectors_match_contracts_lock() {
     let lock: Value = serde_json::from_str(LOCK).unwrap();
-    assert_eq!(lock["edition"], "impl-2026-12-02.1");
+    assert_eq!(lock["edition"], "impl-2026-12-03.1");
     let retained_lock = &lock["retained_editions"]["impl-2026-10-28.1"]["artifacts"];
     for (path, identity) in EDITION_ONE {
         assert_eq!(retained_lock[path], identity, "{path}");
@@ -1727,6 +1787,18 @@ fn edition_two_vectors_match_contracts_lock() {
     for (path, identity) in retained_eight {
         assert_eq!(lock["artifacts"][path], *identity, "{path}");
         let current = path.replace("impl-2026-11-14.2/", "");
+        retained_unchanged_or_leading(&current, path);
+    }
+    // Edition impl-2026-12-03.1 (APP-242) retains edition impl-2026-12-02.1
+    // the same way: nine artifacts (edition eight's and the locked-entry
+    // specimen), the negative vectors extended only.
+    let retained_nine = lock["retained_editions"]["impl-2026-12-02.1"]["artifacts"]
+        .as_object()
+        .unwrap();
+    assert_eq!(retained_nine.len(), 9);
+    for (path, identity) in retained_nine {
+        assert_eq!(lock["artifacts"][path], *identity, "{path}");
+        let current = path.replace("impl-2026-12-02.1/", "");
         retained_unchanged_or_leading(&current, path);
     }
 
@@ -2421,7 +2493,9 @@ const LOCKED_VECTORS: [&str; 4] = [
 fn locked_vectors_match_validate_py() {
     // Every vector edition impl-2026-12-02.1 adds, by name and in order after
     // the retained list, is refused by Rust admission with validate.py's verdict.
-    let current = locked("contracts/fixtures/negative-vectors.json");
+    // This edition's own list is retained in fixtures/impl-2026-12-02.1/
+    // (edition impl-2026-12-03.1 extends the current list again).
+    let current = locked("contracts/fixtures/impl-2026-12-02.1/negative-vectors.json");
     let retained = locked("contracts/fixtures/impl-2026-11-14.2/negative-vectors.json");
     let (kept, added) = current
         .as_array()
@@ -2433,6 +2507,235 @@ fn locked_vectors_match_validate_py() {
     for vector in added {
         assert!(judge_vector(vector, bundle), "{}", vector["name"]);
     }
+}
+
+/// Edition impl-2026-12-03.1 (APP-242, ADR-020 §17.50 to §17.53): the vectors
+/// it adds, in order, after edition impl-2026-12-02.1's retained list;
+/// `contracts/test_contracts.py` `KEYED_RULES_VECTORS`. Each carries
+/// `new_content: true`.
+const KEYED_RULES_VECTORS: [&str; 8] = [
+    "matches ranking over a list without one_per_creator refused",
+    "matches summary over a list without one_per_creator refused",
+    "matches ranking fields omitting a key field refused",
+    "matches summary fields omitting a key field refused",
+    "one_per_creator key in a transition create's writable fields refused",
+    "set_now naming a one_per_creator key refused",
+    "initial naming a one_per_creator key refused",
+    "multi_enum field on a source input refused",
+];
+
+fn keyed_review() -> Value {
+    bundle("keyed-review")["definition"].clone()
+}
+
+/// The specimen after `change`, its digest kept consistent.
+fn keyed_review_with(change: impl FnOnce(&mut Value)) -> Value {
+    let mut definition = keyed_review();
+    change(&mut definition["content"]);
+    rehash(&mut definition);
+    definition
+}
+
+/// The authoring verdict refuses `definition` with exactly `rule`.
+fn refused_as_new(definition: &Value, rule: &str) {
+    let error = admit_new(definition).expect_err(rule);
+    assert_eq!(error.code(), "encoding", "{rule}: {error}");
+    assert!(
+        error.to_string().ends_with(&format!(": {rule}")),
+        "{rule}: {error}"
+    );
+}
+
+#[test]
+fn keyed_rules_vectors_match_validate_py() {
+    // Every vector edition impl-2026-12-03.1 adds, by name and in order after
+    // the retained list, is refused by Rust's authoring verdict with
+    // validate.py's message; none of the retained vectors asks for that
+    // verdict.
+    let current = locked("contracts/fixtures/negative-vectors.json");
+    let retained = locked("contracts/fixtures/impl-2026-12-02.1/negative-vectors.json");
+    let (kept, added) = current
+        .as_array()
+        .unwrap()
+        .split_at(retained.as_array().unwrap().len());
+    assert_eq!(kept, retained.as_array().unwrap().as_slice());
+    assert!(kept
+        .iter()
+        .all(|vector| vector.get("new_content").is_none()));
+    let names: Vec<&str> = added.iter().map(|v| v["name"].as_str().unwrap()).collect();
+    assert_eq!(names, KEYED_RULES_VECTORS);
+    for vector in added {
+        assert_eq!(vector["new_content"], true, "{}", vector["name"]);
+        assert!(judge_vector(vector, bundle), "{}", vector["name"]);
+    }
+}
+
+#[test]
+fn keyed_review_specimen_meets_both_verdicts_with_validate_py_identity() {
+    // The specimen (make_fixtures.keyed_review) admits under the stored and
+    // the authoring verdict with the digest validate.py computed: a keyed
+    // list whose transition create lists no key field, scored by `matches`.
+    let specimen = keyed_review();
+    for verdict in [admit, admit_new] {
+        let admitted = verdict(&specimen).unwrap();
+        assert_eq!(admitted.digest, specimen["digest"]);
+        assert_eq!(admitted.schema_version, 2);
+        assert_eq!(decode(&admitted.canonical).unwrap(), specimen["content"]);
+    }
+    let accept = &specimen["content"]["commands"][5];
+    assert_eq!(accept["operation"], "create");
+    assert_eq!(accept["writable_fields"], json!(["status"]));
+    assert_eq!(accept["transitions"].as_array().unwrap().len(), 1);
+    // Every earlier worked example still meets the authoring verdict; the
+    // retained multi-select specimen keeps its stored verdict, is refused as
+    // new content by the new rule alone, and keyed on its compared field
+    // meets the authoring verdict.
+    let participation = participation();
+    for member in ["definition", "definition_v1"] {
+        admit_new(&participation[member]).unwrap();
+    }
+    let mut multi_select = participation["multi_select"].clone();
+    admit(&multi_select).unwrap();
+    refused_as_new(
+        &multi_select,
+        "matches measure requires a one_per_creator schema",
+    );
+    multi_select["content"]["record_schemas"][0]["one_per_creator"] = json!(["title"]);
+    rehash(&mut multi_select);
+    admit_new(&multi_select).unwrap();
+    // The other bundles' definitions and the stored-data vector too.
+    for name in ["northstar", "spend-review"] {
+        admit_new(&bundle(name)["definition"]).unwrap();
+    }
+}
+
+#[test]
+fn matches_scores_only_a_keyed_list_whose_key_fields_are_compared() {
+    // APP-204 review, finding 1 (ADR-020 §17.50): over an unkeyed list a
+    // member who files the same right answer five times scores five; with a
+    // key field the measure does not compare, one person's entries under two
+    // keys could match one expected entry. The ranking (view 4), then the
+    // summary (view 5), each as the only `matches` view. New content only: a
+    // stored definition of either shape keeps its verdict.
+    for (view, other) in [(4_usize, 5_usize), (5, 4)] {
+        let alone = |content: &mut Value| {
+            content["views"].as_array_mut().unwrap().remove(other);
+            content["default_layout"]
+                .as_array_mut()
+                .unwrap()
+                .remove(other);
+        };
+        admit_new(&keyed_review_with(alone)).unwrap();
+        let unkeyed = keyed_review_with(|content| {
+            alone(content);
+            content["record_schemas"][1]
+                .as_object_mut()
+                .unwrap()
+                .remove("one_per_creator");
+        });
+        refused_as_new(
+            &unkeyed,
+            "matches measure requires a one_per_creator schema",
+        );
+        admit(&unkeyed).unwrap();
+        let partial = keyed_review_with(|content| {
+            alone(content);
+            content["views"][view.min(4)]["records"]["measure"]["fields"] = json!(["choice"]);
+        });
+        refused_as_new(&partial, "matches fields must include every key field");
+        admit(&partial).unwrap();
+    }
+    // A count over the same unkeyed list is not a score.
+    admit_new(&keyed_review_with(|content| {
+        content["record_schemas"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("one_per_creator");
+        for view in [4, 5] {
+            content["views"][view]["records"]["measure"] = json!({"op": "count"});
+        }
+    }))
+    .unwrap();
+    // A key of two fields: the measure compares both.
+    admit_new(&keyed_review_with(|content| {
+        content["record_schemas"][1]["one_per_creator"] = json!(["item", "choice"]);
+    }))
+    .unwrap();
+}
+
+#[test]
+fn only_a_filing_create_writes_the_key() {
+    // APP-203 review, finding 3 (ADR-020 §17.51): a decision form that offers
+    // the key field could give one person two entries for one key.
+    let listed = keyed_review_with(|content| {
+        content["commands"][5]["writable_fields"] = json!(["item", "status"]);
+    });
+    refused_as_new(
+        &listed,
+        "a transition create on a keyed schema cannot write a key field",
+    );
+    // Edition impl-2026-11-14.2 required exactly that shape, so a stored
+    // definition that has it keeps loading.
+    admit(&listed).unwrap();
+    // A filing create still writes every key field and an update still none,
+    // under both verdicts.
+    let unwritten = keyed_review_with(|content| {
+        content["commands"][3]["writable_fields"] = json!(["choice", "status"]);
+    });
+    let updated = keyed_review_with(|content| {
+        let accept = &mut content["commands"][5];
+        accept["operation"] = json!("update");
+        accept["transitions"] = json!([]);
+        accept["writable_fields"] = json!(["item", "status"]);
+    });
+    for verdict in [admit, admit_new] {
+        for (definition, rule) in [
+            (
+                &unwritten,
+                "a create on a keyed schema must write every key field",
+            ),
+            (
+                &updated,
+                "an update on a keyed schema cannot write a key field",
+            ),
+        ] {
+            let error = verdict(definition).expect_err(rule);
+            assert!(error.to_string().ends_with(rule), "{rule}: {error}");
+        }
+    }
+}
+
+#[test]
+fn no_command_stamps_or_starts_a_key_and_no_source_input_is_multi_enum() {
+    // APP-202 review, minor 1 (b), nit 2 and nit 3 (ADR-020 §17.52, §17.53):
+    // new content only; each stored shape keeps its verdict.
+    let restamped = keyed_review_with(|content| {
+        content["record_schemas"][1]["one_per_creator"] = json!(["item", "answered_at"]);
+        let respond = content["commands"][3].as_object_mut().unwrap();
+        respond.remove("set_now");
+        respond["writable_fields"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("answered_at"));
+        content["commands"].as_array_mut().unwrap().push(json!({
+            "id": "restamp", "record_schema_id": "responses", "operation": "update",
+            "writable_fields": ["choice"], "transitions": [], "set_now": ["answered_at"]
+        }));
+    });
+    refused_as_new(&restamped, "set_now cannot name a key field");
+    admit(&restamped).unwrap();
+    let started = keyed_review_with(|content| {
+        content["record_schemas"][1]["one_per_creator"] = json!(["item", "status"]);
+    });
+    refused_as_new(&started, "initial cannot name a key field");
+    let mut northstar = northstar_definition();
+    northstar["content"]["inputs"][1]["fields"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "tags", "value_type": {"type": "multi_enum", "values": ["a", "b"]}, "nullable": true}));
+    rehash(&mut northstar);
+    refused_as_new(&northstar, "source input field cannot be multi_enum");
+    admit(&northstar).unwrap();
 }
 
 #[test]
