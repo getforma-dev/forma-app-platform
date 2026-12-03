@@ -653,6 +653,7 @@ fn column_type(kind: &ColumnType) -> &'static str {
         ColumnType::Date => "date",
         ColumnType::Timestamp => "timestamp",
         ColumnType::Boolean => "boolean",
+        ColumnType::Rational { .. } => "exact_rational",
     }
 }
 

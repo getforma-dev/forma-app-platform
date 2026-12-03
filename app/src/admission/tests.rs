@@ -2960,3 +2960,418 @@ fn problem_bodies_match_validate_py() {
         assert!(error.to_string().contains(rule), "{body}: {error}");
     }
 }
+
+/// APP-020 clause 2: the typed query grammar is closed before any engine
+/// exists. Each change to the Northstar `total` view's query is refused by
+/// admission with a coded reason: an unregistered operator, comparison, rule
+/// or operator version; SQL or an engine command as a member or an operator;
+/// an unknown field, an undeclared input, an incompatible type; and more
+/// than eight operations. A literal has one admitted spelling.
+#[test]
+fn typed_query_admission_is_closed_before_any_engine() {
+    let field = |name: &str| json!({"input_id": "events", "field_id": name});
+    let total = json!({"type": "aggregate", "group_by": [], "measures": [
+        {"id": "total_bytes", "operation": "sum", "field": field("bytes")}]});
+    let ratio = |numerator: &str| {
+        json!({"type": "ratio", "numerator": numerator,
+            "denominator": {"type": "constant", "value": "10", "unit": "minute"},
+            "output_field": "rate", "output_unit": "byte_per_minute",
+            "zero_denominator": "error", "rounding": "exact_rational"})
+    };
+    let filter = |comparison: &str, value: Value| json!({"type": "filter", "field": field("bytes"), "comparison": comparison, "value": value});
+    let bytes = |text: &str| json!({"type": "integer", "unit": "byte", "value": text});
+    let judge = |change: &dyn Fn(&mut Value)| {
+        let mut definition = northstar_definition();
+        change(&mut definition["content"]["views"][0]["query"]);
+        rehash(&mut definition);
+        admit(&definition)
+    };
+    let operations = |operations: Vec<Value>| {
+        judge(&|query: &mut Value| query["operations"] = json!(operations))
+    };
+    // The supported shapes are admitted: the baseline for every refusal below.
+    assert!(operations(vec![
+        filter("gte", bytes("7")),
+        total.clone(),
+        ratio("total_bytes")
+    ])
+    .is_ok());
+    assert!(operations(vec![filter("gte", bytes("-7")), total.clone()]).is_ok());
+
+    // A label, the verdict, the codes it may carry and a rule its text names.
+    type Verdict = Result<AdmittedDefinition, AdmissionError>;
+    type Case<'a> = (&'a str, Verdict, &'a [&'a str], &'a str);
+    let refused: Vec<Case> = vec![
+        (
+            "an sql operator",
+            operations(vec![json!({"type": "sql", "text": "SELECT 1"})]),
+            &["unregistered_operator", "executable_content"],
+            "",
+        ),
+        (
+            "a join operator",
+            operations(vec![json!({"type": "join", "fields": [field("bytes")]})]),
+            &["unregistered_operator"],
+            "",
+        ),
+        (
+            "sql text as an operation",
+            operations(vec![json!("SELECT 1")]),
+            &["executable_content", "encoding"],
+            "",
+        ),
+        (
+            "an sql member on an operation",
+            operations(vec![
+                json!({"type": "project", "fields": [field("bytes")], "sql": "SELECT 1"}),
+            ]),
+            &["unknown_field", "executable_content"],
+            "",
+        ),
+        (
+            "an sql member on the query",
+            judge(&|query: &mut Value| query["sql"] = json!("SELECT 1")),
+            &["unknown_field", "executable_content"],
+            "",
+        ),
+        (
+            "an engine setting on the query",
+            judge(&|query: &mut Value| query["pragma"] = json!({"threads": 64})),
+            &["unknown_field", "executable_content"],
+            "",
+        ),
+        (
+            "another operator version",
+            judge(&|query: &mut Value| query["operator_version"] = json!(2)),
+            &["unregistered_operator"],
+            "",
+        ),
+        (
+            "an unregistered comparison",
+            operations(vec![filter("like", bytes("7")), total.clone()]),
+            &["unregistered_operator"],
+            "",
+        ),
+        (
+            "an unregistered measure",
+            operations(vec![
+                json!({"type": "aggregate", "group_by": [], "measures": [{"id": "m", "operation": "median", "field": field("bytes")}]}),
+            ]),
+            &["unregistered_operator"],
+            "",
+        ),
+        (
+            "an unregistered lookup rule",
+            operations(vec![
+                json!({"type": "lookup", "left": field("destination"), "right": field("destination"), "rule": "regex", "cardinality": "at_most_one"}),
+            ]),
+            &["unregistered_operator"],
+            "",
+        ),
+        (
+            "an unknown field",
+            operations(vec![json!({"type": "project", "fields": [field("ghost")]})]),
+            &["encoding"],
+            "unknown query field",
+        ),
+        (
+            "an undeclared input",
+            operations(vec![
+                json!({"type": "project", "fields": [{"input_id": "inventory", "field_id": "address"}]}),
+            ]),
+            &["encoding"],
+            "field uses undeclared query input",
+        ),
+        (
+            "an unknown input",
+            judge(&|query: &mut Value| query["inputs"] = json!(["ghost"])),
+            &["encoding"],
+            "query names unknown input",
+        ),
+        (
+            "a sum of text",
+            operations(vec![
+                json!({"type": "aggregate", "group_by": [], "measures": [{"id": "m", "operation": "sum", "field": field("destination")}]}),
+            ]),
+            &["encoding"],
+            "sum requires numeric field",
+        ),
+        (
+            "a bucket of text",
+            operations(vec![
+                json!({"type": "time_bucket", "field": field("destination"), "seconds": 60, "timezone": "UTC", "output_field": "minute"}),
+            ]),
+            &["encoding"],
+            "time bucket requires timestamp",
+        ),
+        (
+            "a filter of another type",
+            operations(vec![
+                filter("eq", json!({"type": "text", "value": "7"})),
+                total.clone(),
+            ]),
+            &["encoding"],
+            "filter value type/unit mismatch",
+        ),
+        (
+            "a filter of another unit",
+            operations(vec![
+                filter(
+                    "eq",
+                    json!({"type": "integer", "unit": "packet", "value": "7"}),
+                ),
+                total.clone(),
+            ]),
+            &["encoding"],
+            "filter value type/unit mismatch",
+        ),
+        (
+            "a ratio of an undeclared measure",
+            operations(vec![total.clone(), ratio("ghost")]),
+            &["encoding"],
+            "ratio requires prior declared numerator",
+        ),
+        (
+            "a ratio before its measure",
+            operations(vec![ratio("total_bytes"), total.clone()]),
+            &["encoding"],
+            "ratio requires prior declared numerator",
+        ),
+        (
+            "a float rounding",
+            operations(vec![total.clone(), {
+                let mut op = ratio("total_bytes");
+                op["rounding"] = json!("float");
+                op
+            }]),
+            &["encoding"],
+            "",
+        ),
+        (
+            "a zero constant",
+            operations(vec![total.clone(), {
+                let mut op = ratio("total_bytes");
+                op["denominator"]["value"] = json!("0");
+                op
+            }]),
+            &["encoding"],
+            "",
+        ),
+        (
+            "nine operations",
+            operations(vec![filter("gte", bytes("7")); 9]),
+            &["too_many_operations"],
+            "",
+        ),
+        ("no operation", operations(vec![]), &["encoding"], ""),
+        (
+            "a bucket width outside the registry",
+            operations(vec![
+                json!({"type": "time_bucket", "field": field("time"), "seconds": 61, "timezone": "UTC", "output_field": "minute"}),
+            ]),
+            &["encoding"],
+            "",
+        ),
+        (
+            "a local time zone",
+            operations(vec![
+                json!({"type": "time_bucket", "field": field("time"), "seconds": 60, "timezone": "Europe/Paris", "output_field": "minute"}),
+            ]),
+            &["encoding"],
+            "",
+        ),
+        (
+            "a page over 500 rows",
+            operations(vec![json!({"type": "limit", "rows": 501})]),
+            &["encoding"],
+            "",
+        ),
+        (
+            "a window with a zone offset",
+            judge(
+                &|query: &mut Value| query["window"] = json!({"start": "2026-10-22T10:00:00+00:00", "end": "2026-10-22T10:10:00Z", "bounds": "half_open"}),
+            ),
+            &["encoding"],
+            "",
+        ),
+        (
+            "a closed window",
+            judge(
+                &|query: &mut Value| query["window"] = json!({"start": "2026-10-22T10:00:00Z", "end": "2026-10-22T10:10:00Z", "bounds": "closed"}),
+            ),
+            &["encoding"],
+            "",
+        ),
+    ];
+    for (label, verdict, codes, rule) in refused {
+        let error = verdict.expect_err(label);
+        assert!(codes.contains(&error.code()), "{label}: {error}");
+        assert!(error.to_string().contains(rule), "{label}: {error}");
+    }
+    // One spelling per literal: nothing is normalized because nothing else is admitted.
+    for spelling in ["+7", "007", "-0", "7.0", "7e0", " 7", "0x7", "٧"] {
+        let error =
+            operations(vec![filter("gte", bytes(spelling)), total.clone()]).expect_err(spelling);
+        assert!(
+            ["encoding", "executable_content"].contains(&error.code()),
+            "{spelling}: {error}"
+        );
+    }
+}
+
+/// APP-020 clause 3: a typed query has one normal form, one canonical
+/// encoding and one `forma:query:v1` identity, whatever its spelling; and
+/// everything that carries meaning changes the identity.
+#[test]
+fn a_typed_query_has_one_normal_form_and_one_identity() {
+    use digest::{normal_query, normal_query_digest};
+    let field = |input: &str, name: &str| json!({"input_id": input, "field_id": name});
+    let filter = |name: &str, comparison: &str, value: &str| {
+        json!({"type": "filter", "field": field("events", name), "comparison": comparison,
+            "value": {"type": "text", "value": value}})
+    };
+    let project = |names: &[&str]| json!({"type": "project", "fields": names.iter().map(|name| field("events", name)).collect::<Vec<_>>()});
+    let query = |inputs: &[&str], operations: Vec<Value>| json!({"operator_version": 1, "inputs": inputs, "operations": operations, "null_policy": "unknown"});
+    let identity = |query: &Value| normal_query_digest(query).unwrap();
+    let (a, b, c) = (
+        filter("destination", "eq", "203.0.113.10"),
+        filter("asset", "ne", "build-worker-17"),
+        filter("region", "eq", "emea"),
+    );
+    let fields = project(&["destination", "bytes"]);
+    let normal = normal_query(&query(
+        &["inventory", "events"],
+        vec![c.clone(), a.clone(), b.clone(), fields.clone()],
+    ))
+    .unwrap();
+    // The two orders without meaning are fixed: inputs, and a run of filters.
+    assert_eq!(normal["inputs"], json!(["events", "inventory"]));
+    // Canonical bytes order the run: members sort by key, so `comparison` leads.
+    assert_eq!(normal["operations"], json!([a, c, b, fields]));
+    // Every spelling of that query has this form, these bytes and this identity.
+    let spellings = [
+        query(&["events", "inventory"], vec![a.clone(), b.clone(), c.clone(), fields.clone()]),
+        query(&["inventory", "events"], vec![b.clone(), c.clone(), a.clone(), fields.clone()]),
+        query(&["events", "inventory"], vec![c.clone(), a.clone(), c.clone(), b.clone(), a.clone(), fields.clone()]),
+        // Member order, whitespace and string escapes are the encoding's.
+        decode(br#"{ "null_policy":"unknown","operations":[
+            {"value":{"value":"emea","type":"text"},"comparison":"eq","field":{"field_id":"region","input_id":"events"},"type":"filter"},
+            {"type":"filter","field":{"input_id":"events","field_id":"asset"},"comparison":"ne","value":{"type":"text","value":"build-worker-17"}},
+            {"type":"filter","field":{"input_id":"events","field_id":"destination"},"comparison":"eq","value":{"type":"text","value":"203.0.113.10"}},
+            {"fields":[{"input_id":"events","field_id":"destination"},{"field_id":"bytes","input_id":"events"}],"type":"project"}],
+            "inputs":["inventory","events"],"operator_version":1}"#).unwrap(),
+        normal.clone(),
+    ];
+    let bytes = encode(&normal).unwrap();
+    for spelling in &spellings {
+        assert_eq!(normal_query(spelling).unwrap(), normal, "{spelling}");
+        assert_eq!(encode(&normal_query(spelling).unwrap()).unwrap(), bytes);
+        assert_eq!(identity(spelling), digest(digest::QUERY, &bytes));
+    }
+    // Everything that carries meaning is kept and changes the identity.
+    let base = query(&["events"], vec![a.clone(), fields.clone(), b.clone()]);
+    let sort = |names: &[&str]| json!({"type": "sort", "fields": names.iter().map(|name| json!({"field": field("events", name), "direction": "asc"})).collect::<Vec<_>>(), "stable_tiebreak": field("events", "time")});
+    let measures = |ids: &[&str]| json!({"type": "aggregate", "group_by": [], "measures": ids.iter().map(|id| json!({"id": id, "operation": "count", "field": field("events", "bytes")})).collect::<Vec<_>>()});
+    let mut windowed = base.clone();
+    windowed["window"] = json!({"start": "2026-10-22T10:00:00Z", "end": "2026-10-22T10:10:00Z", "bounds": "half_open"});
+    let mut later = windowed.clone();
+    later["window"]["end"] = json!("2026-10-22T10:11:00Z");
+    let different = [
+        base.clone(),
+        // Filters apart are not one run: the projection between them stays between them.
+        query(&["events"], vec![b.clone(), fields.clone(), a.clone()]),
+        query(&["events"], vec![a.clone(), b.clone(), fields.clone()]),
+        query(&["events"], vec![a.clone(), fields.clone()]),
+        query(
+            &["events"],
+            vec![a.clone(), project(&["bytes", "destination"]), b.clone()],
+        ),
+        query(
+            &["events"],
+            vec![
+                filter("destination", "ne", "203.0.113.10"),
+                fields.clone(),
+                b.clone(),
+            ],
+        ),
+        query(
+            &["events"],
+            vec![
+                filter("destination", "eq", "203.0.113.11"),
+                fields.clone(),
+                b.clone(),
+            ],
+        ),
+        query(&["traffic"], vec![a.clone(), fields.clone(), b.clone()]),
+        query(&["events"], vec![sort(&["bytes", "destination"])]),
+        query(&["events"], vec![sort(&["destination", "bytes"])]),
+        query(&["events"], vec![measures(&["first", "second"])]),
+        query(&["events"], vec![measures(&["second", "first"])]),
+        query(
+            &["events"],
+            vec![sort(&["bytes"]), json!({"type": "limit", "rows": 5})],
+        ),
+        query(
+            &["events"],
+            vec![sort(&["bytes"]), json!({"type": "limit", "rows": 6})],
+        ),
+        windowed,
+        later,
+    ];
+    let identities: BTreeSet<String> = different.iter().map(identity).collect();
+    assert_eq!(identities.len(), different.len());
+    for query in &different {
+        // Idempotent, and each of these is already its own normal form.
+        assert_eq!(&normal_query(query).unwrap(), query);
+        assert_eq!(
+            identity(query),
+            digest(digest::QUERY, &encode(query).unwrap())
+        );
+    }
+    // Every query the contract fixtures and the library carry is its own
+    // normal form, so no stored `query_digest` and no parameterless
+    // `predicate_digest` moves.
+    let mut seen = 0;
+    let mut check = |bundle: &Value| {
+        for view in bundle["definition"]["content"]["views"].as_array().unwrap() {
+            if let Some(query) = view.get("query") {
+                assert_eq!(&normal_query(query).unwrap(), query, "{}", view["id"]);
+                seen += 1;
+            }
+        }
+    };
+    for (_, text) in FIXTURES {
+        let value: Value = serde_json::from_str(text).unwrap();
+        let bundle = value.get("definition");
+        if bundle.is_some_and(|definition| definition["content"]["views"].is_array()) {
+            check(&value);
+        }
+    }
+    let library =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../contracts/fixtures/library");
+    for entry in std::fs::read_dir(library).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|extension| extension.to_str()) != Some("json") {
+            continue;
+        }
+        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        if value
+            .get("definition")
+            .is_some_and(|definition| definition["content"]["views"].is_array())
+        {
+            check(&value);
+        }
+    }
+    assert!(seen > 40, "{seen} fixture and library queries checked");
+    // A value that is not a query is refused, never guessed.
+    for bad in [
+        json!([]),
+        json!({"operations": []}),
+        json!({"inputs": ["events"]}),
+        json!({"inputs": [7], "operations": []}),
+        json!({"inputs": "events", "operations": []}),
+        json!({"inputs": ["events"], "operations": {}}),
+    ] {
+        assert_eq!(normal_query(&bad).unwrap_err().code(), "encoding", "{bad}");
+    }
+}

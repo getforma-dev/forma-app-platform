@@ -65,6 +65,47 @@ class RecordQueryTests(unittest.TestCase):
         empty = self.run_query([], [{"type": "aggregate", "group_by": [], "measures": [{"id": "total", "operation": "sum", "field": REF}]}])
         self.assertEqual(empty["rows"], [[None]])
 
+    def test_ratio_over_a_records_input_is_exact_and_refuses_unknown_and_zero(self):
+        # APP-020 (ADR-009 D9.7): the same ratio over committed records, whose sums are HUGEINT.
+        def ratio(numerator, denominator):
+            return {"type": "ratio", "numerator": numerator, "denominator": denominator, "output_field": "share",
+                    "output_unit": "count_per_row", "zero_denominator": "error", "rounding": "exact_rational"}
+        name = {"input_id": "app_data", "field_id": "name"}
+        measures = {"type": "aggregate", "group_by": [], "measures": [
+            {"id": "total", "operation": "sum", "field": REF}, {"id": "rows", "operation": "count", "field": REF},
+            {"id": "named", "operation": "count", "field": name}]}
+        by_rows, by_constant = ratio("total", {"type": "measure", "id": "rows"}), ratio("total", {"type": "constant", "value": "100", "unit": "count"})
+        rows = [{"amount": "9007199254740993", "name": "a", "active": True}, {"amount": "9007199254740993", "name": None, "active": True},
+                {"amount": "-25", "name": "c", "active": False}]
+        result = self.run_query(rows, [measures, by_rows])
+        self.assertEqual((result["columns"], result["rows"]),
+                         (["total", "rows", "named", "share"], [["18014398509481961", "3", "2", "18014398509481961/3"]]))
+        self.assertEqual(self.run_query(rows, [measures, by_constant])["rows"][0][3], "18014398509481961/100")
+        # `name` holds an unknown value: a ratio that reads its count is refused, never computed over the rest.
+        for operation in (ratio("named", {"type": "measure", "id": "rows"}), ratio("total", {"type": "measure", "id": "named"})):
+            with self.assertRaises(engine.Refused) as refusal:
+                self.run_query(rows, [measures, operation])
+            self.assertEqual(str(refusal.exception), "unknown_value_in_aggregate")
+        # No record: the count is zero (refused); over a constant the missing sum stays unknown.
+        with self.assertRaises(engine.Refused) as refusal:
+            self.run_query([], [measures, by_rows])
+        self.assertEqual(str(refusal.exception), "ratio_zero_denominator")
+        self.assertEqual(self.run_query([], [measures, by_constant])["rows"], [[None, "0", "0", None]])
+        # A page is judged by its own rows: the group whose sum is zero refuses the page that
+        # holds it, and not the page before it (the extra row only detects truncation).
+        groups = [{"amount": "0", "name": "a", "active": True}, {"amount": "5", "name": "b", "active": True}]
+        per_group = {"type": "aggregate", "group_by": [name], "measures": [
+            {"id": "total", "operation": "sum", "field": REF}, {"id": "rows", "operation": "count", "field": REF}]}
+
+        def page(direction):
+            return [per_group, ratio("rows", {"type": "measure", "id": "total"}),
+                    {"type": "sort", "fields": [{"field": name, "direction": direction}], "stable_tiebreak": name}, {"type": "limit", "rows": 1}]
+        first = self.run_query(groups, page("desc"))
+        self.assertEqual((first["rows"], first["truncated_page"]), ([["b", "5", "1", "1/5"]], True))
+        with self.assertRaises(engine.Refused) as refusal:
+            self.run_query(groups, page("asc"))
+        self.assertEqual(str(refusal.exception), "ratio_zero_denominator")
+
     def test_page_limit_does_not_change_whole_input_aggregation(self):
         result = self.run_query([{"amount": str(i), "name": "row", "active": True} for i in range(600)],
                                 [{"type": "project", "fields": [REF]}, {"type": "limit", "rows": 20}])

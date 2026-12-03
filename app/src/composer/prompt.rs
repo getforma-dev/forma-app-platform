@@ -467,10 +467,13 @@ pub(crate) fn records_example(mut content: Value) -> Value {
     runnable_example(content)
 }
 
-/// Whether a view is one the engine runs (or a form or note, which run
-/// nothing): `storage::queries::outline`'s rule. A query reads exactly one
-/// source or committed-record input declared by `content`, using only the
-/// qualified operators. Admission separately verifies its typed references.
+/// Whether a view is one authoring offers (or a form or note, which run
+/// nothing): `storage::queries::outline`'s rule over the six qualified
+/// operators. A query reads exactly one source or committed-record input
+/// declared by `content`, using only those. The engine also runs a stored
+/// view's `ratio` (APP-020, `storage::ENGINE_OPERATORS`); authoring does not
+/// offer it until the prompt carries its shape. Admission separately
+/// verifies its typed references.
 pub fn runnable_view(content: &Value, view: &Value) -> bool {
     let Some(query) = view.get("query") else {
         return true;

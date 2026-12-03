@@ -286,7 +286,23 @@ fn currency_prefix(currency: &str) -> String {
 /// a decimal coefficient at its scale, an integer digit-grouped; text
 /// (digits included), dates, timestamps and booleans verbatim. A value that
 /// is not an exact integer string is shown verbatim, never reinterpreted.
+/// A ratio (APP-020) is shown exactly, never rounded: `114000/1` as
+/// `114,000` and `1140000/7` as `1,140,000/7`.
 pub fn format_value(value: &str, kind: &ColumnType) -> String {
+    if matches!(kind, ColumnType::Rational { .. }) {
+        let Some((numerator, denominator)) = value.split_once('/') else {
+            return value.to_owned();
+        };
+        let (Some(_), Some((false, _))) = (exact_integer(numerator), exact_integer(denominator))
+        else {
+            return value.to_owned();
+        };
+        return if denominator == "1" {
+            display(numerator)
+        } else {
+            format!("{}/{}", display(numerator), display(denominator))
+        };
+    }
     let numeric = match kind {
         ColumnType::Integer | ColumnType::Money { .. } | ColumnType::Decimal { .. } => {
             exact_integer(value)
