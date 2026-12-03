@@ -1,0 +1,127 @@
+# APP-087: parser packaging residuals (2026-12-02)
+
+The dated residuals section that [APP-087](../../../Tickets/3-in-review/APP-087.md) asks for. It closes or dispositions what the [independent review](independent-review.md) of 2026-10-29 left open: M4, m1, m5, m6, m7, n1–n6 and the open items. Work was done on branch `fix/app-087-parser-residuals` from `main` at `94369e2f`. No image was pushed, nothing was deployed and no AWS call was made. GitHub was read through `gh api` only.
+
+## 1. The fuel bound (M4): decided, ADR-009 B25
+
+**Decision.** Fuel stays 5 × 10⁹ and the guest is unchanged, so no bytes are requalified. The promised bounds drop to **CSV ≤ min(100,000, ⌊50,000 / columns⌋) records** (10,000 for five columns) and **XLSX ≤ 40,000 cells**. Each is the largest round cell count at which a file whose cells average 128 characters still parses. A larger or more text-heavy file ends `failed` with `fuel_exhausted`, never a partial result. This is [ADR-009](../../../docs/architecture/ADR-009-PHASE-2-DATA-PLANE.md) amendment B25, which lowers B24's promise.
+
+**Why B24's figures could not stand.** B24 promised the largest sizes the review saw parse once: 80,000 CSV cells and 50,000 XLSX cells. The cost of a cell grows with its length, so those figures hold only for very short cells. 16,000 five-column records parse at 99% of the fuel with 8-character cells and end `fuel_exhausted` at 16 characters. 50,000 XLSX cells parse at 97% with 48-character cells and end `fuel_exhausted` at 64. A member with an ordinary export would have found the limit by failing.
+
+**Why not the other two options.** Raising fuel breaks the plan's rule that limits only ever reduce, and the design's wording is "120 s of fuel". Cutting the guest's per-cell cost changes `parser/`, a sealed workspace, and requalifies the bytes; it stays the way to raise the bound later.
+
+**Measurement.** `python3 residuals-2026-12-02-fuel-measure.py <parser target dir> <scratch dir>` ([script](residuals-2026-12-02-fuel-measure.py)), against `just parser` at `94369e2f` (guest `sha256:c1bbb9e5…862ad0`, host `sha256:fa858229…8bd650`, a local development build), demo profile, operator form. Fuel is a count of guest instructions, so the machine does not change it. The release guest (`3e1ea7b8…`) differs from the local one only in remapped paths; its own figure comes from the test below when it runs against image bytes.
+
+| Input | Cells | Size | Outcome | Fuel of 5e9 |
+| --- | --- | --- | --- | --- |
+| CSV 10,000 x 5 Northstar-shaped | 50,000 | 0.7 MB | parsed | 3.16e9, 63176 per cell, 63% |
+| CSV 16,000 x 5 Northstar-shaped | 80,000 | 1.1 MB | fuel_exhausted | all |
+| CSV 15,000 x 5 Northstar-shaped | 75,000 | 1.0 MB | parsed | 4.74e9, 63208 per cell, 94% |
+| CSV 32,000 x 5 Northstar-shaped | 160,000 | 2.1 MB | fuel_exhausted | all |
+| CSV 10000 x 5, 1-character cells | 50,000 | 0.1 MB | parsed | 3.03e9, 60510 per cell, 60% |
+| CSV 10000 x 5, 8-character cells | 50,000 | 0.5 MB | parsed | 3.11e9, 62131 per cell, 62% |
+| CSV 10000 x 5, 16-character cells | 50,000 | 0.9 MB | parsed | 3.20e9, 64014 per cell, 64% |
+| CSV 10000 x 5, 32-character cells | 50,000 | 1.7 MB | parsed | 3.40e9, 67994 per cell, 67% |
+| CSV 10000 x 5, 64-character cells | 50,000 | 3.3 MB | parsed | 3.77e9, 75342 per cell, 75% |
+| CSV 10000 x 5, 128-character cells | 50,000 | 6.5 MB | parsed | 4.51e9, 90107 per cell, 90% |
+| CSV 10000 x 5, 256-character cells | 50,000 | 12.9 MB | input_limit | - |
+| CSV 16000 x 5, 1-character cells | 80,000 | 0.2 MB | parsed | 4.84e9, 60547 per cell, 96% |
+| CSV 16000 x 5, 8-character cells | 80,000 | 0.7 MB | parsed | 4.97e9, 62167 per cell, 99% |
+| CSV 16000 x 5, 16-character cells | 80,000 | 1.4 MB | fuel_exhausted | all |
+| CSV 16000 x 5, 32-character cells | 80,000 | 2.6 MB | fuel_exhausted | all |
+| CSV 16000 x 5, 64-character cells | 80,000 | 5.2 MB | fuel_exhausted | all |
+| CSV 16000 x 5, 128-character cells | 80,000 | 10.3 MB | fuel_exhausted | all |
+| CSV 16000 x 5, 256-character cells | 80,000 | 20.6 MB | input_limit | - |
+| CSV 1562 x 32, 1-character cells | 49,984 | 0.1 MB | parsed | 3.03e9, 60605 per cell, 60% |
+| CSV 1562 x 32, 8-character cells | 49,984 | 0.4 MB | parsed | 3.11e9, 62226 per cell, 62% |
+| CSV 1562 x 32, 16-character cells | 49,984 | 0.8 MB | parsed | 3.20e9, 64110 per cell, 64% |
+| CSV 1562 x 32, 32-character cells | 49,984 | 1.6 MB | parsed | 3.40e9, 68094 per cell, 68% |
+| CSV 1562 x 32, 64-character cells | 49,984 | 3.2 MB | parsed | 3.77e9, 75429 per cell, 75% |
+| CSV 1562 x 32, 128-character cells | 49,984 | 6.4 MB | parsed | 4.51e9, 90173 per cell, 90% |
+| CSV 1562 x 32, 256-character cells | 49,984 | 12.8 MB | input_limit | - |
+| XLSX 10000 x 5, 8-character cells | 50,000 | 0.2 MB | parsed | 4.35e9, 87014 per cell, 87% |
+| XLSX 10000 x 5, 32-character cells | 50,000 | 0.2 MB | parsed | 4.66e9, 93263 per cell, 93% |
+| XLSX 10000 x 5, 48-character cells | 50,000 | 0.2 MB | parsed | 4.87e9, 97438 per cell, 97% |
+| XLSX 10000 x 5, 64-character cells | 50,000 | 0.2 MB | fuel_exhausted | all |
+| XLSX 8000 x 5, 64-character cells | 40,000 | 0.2 MB | parsed | 4.08e9, 101920 per cell, 81% |
+| XLSX 8000 x 5, 128-character cells | 40,000 | 0.2 MB | parsed | 4.74e9, 118402 per cell, 94% |
+| XLSX 1562 x 32, 8-character cells | 49,984 | 0.2 MB | parsed | 4.26e9, 85228 per cell, 85% |
+| XLSX 10000 x 32, 8-character cells | 320,000 | 1.2 MB | fuel_exhausted | all |
+
+Reading: about 60,500 fuel for a one-character CSV cell plus about 230 for each further character; about 85,000 plus about 260 for XLSX. Columns do not matter, cells do (10,000 × 5 and 1,562 × 32 agree to 0.2%). At the promised bounds, cells averaging 128 characters use 90% (CSV) and 94% (XLSX) of the fuel. A 50,000-cell CSV of longer cells meets the 10 MiB input cap first. The review's 16,000 Northstar-shaped records parsed at 4.88e9; this script's records carry longer cells (about 13 characters on average) and end `fuel_exhausted`. The outcome at B24's bound depends on cell length, which is why B24's figure could not be a promise.
+
+**The test.** `imports::sandbox::tests::csv_record_bound_is_fuel_derived` (`app/src/imports/sandbox.rs`) runs the actual parser through `parse_with`, the call an import job makes: 10,000 five-column records parse with at least a quarter of the fuel left, and 32,000 end as the `fuel_exhausted` refusal. It is the test the plan's Task A5 names, written at the sandbox boundary so it does not wait for import jobs.
+
+    GENUI_TEST_PARSER_MANIFEST=<manifest naming the local build> just campaign parser-bound
+    CSV_RECORD_BOUND wasm_sha256=c1bbb9e5447b3f10c804bc6b76b7c82ccf6232b61f65b68d32830798cb862ad0 cells=50000 fuel_consumed=3158821693 fuel_budget=5000000000
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 576 filtered out
+
+`just campaign parser-sandbox` against the same build: 1 passed.
+
+Limits: the test is an ignored probe (it needs a built parser), so no workflow runs it. The XLSX bound is measured here and has no test.
+
+## 2. A release image never takes its parser from a cache (m1)
+
+**Decision.** The Dockerfiles are not changed. `app/Dockerfile` and `app/operator/Dockerfile` feed the deployment contract digest, so a change to them stops automated promotion until a reviewed contract-only release. That price is not worth paying for a hazard that cannot reach a release image: since the APP-167 cutover release images are built only by the promotion's `qualify` job, on a hosted runner with a new `docker-container` builder and no cache import.
+
+**The check.** That is now checked instead of assumed. `ops/promotion/build.py` refuses the build unless the service image's build log shows cargo compiling `parser-guest` and `parser-host` at the image's fixed paths (`parser_record.compiled_cold`). A parser stage served from a cached layer or from a stale target directory prints neither line. The operator image's parser must equal the service image's (`ops/beta/image_record.py`), so one proof covers both. Tests hold the patterns against the lines of run 47022560148 (`#35 27.23    Compiling parser-guest v0.1.0 (/source/parser/guest)`, `#35 224.3    Compiling parser-host v0.1.0 (/source/parser/host)`), a cached stage and a stale target directory, and pin the qualify job to a hosted runner, a `docker-container` builder and no cache flags.
+
+**The build is reproducible.** Three cold `push` runs of `parser-release.yml` on `main` (43808743215 on 2026-11-16, 47022522136 and 47022560148 on 2026-12-03 UTC, three commits) produced the same guest `3e1ea7b8…`, host `144a5679…` and whole manifest. A record composed at one commit therefore admits the image of a later commit while `parser/` is unchanged.
+
+Limits: a local image (`just images`) can still carry the m1 hazard; local images are never released. The log check has not run in the `qualify` job yet: the first promotion after this merges is its first real run. If buildx there prints cargo's lines in another form, `qualify` fails before any AWS call and the fix is in `ops/promotion/parser_record.py`.
+
+## 3. The record check in the activation preflight (m5)
+
+**What is wired.** `Runner.prepare` is the activation preflight of a promotion. Right after the bundle is validated, and before the lease, the reservation and the change set, it gives the bundle's `parser-manifest-service.json` (the manifest of the exact service image) to `ops/promotion/parser_record.py`, which runs `scripts/check-parser-record.py --manifest` with the job's authenticated `gh`. The module cannot pass `--github-api-fixture`, and an answer that does not say `origin_verification: github-api` never admits. The verdict is stored in the prepared packet as `parser_record`.
+
+**It reports; it does not refuse yet.** `ENFORCED = False`. This is a decision, for three reasons:
+
+1. Uploads already reach the parser on beta (`app/src/boxes/inspect.rs`, since APP-108), and no beta image has ever had a record. Refusing now would stop every promotion.
+2. No record could admit a beta image before this change: beta runs `linux/arm64` and `parser-release.yml` qualified `linux/amd64`. The workflow now builds `linux/arm64` on `ubuntu-24.04-arm`, the platform and runner type of the promotion's build.
+3. Arming carries a duty that needs an owner. A record can be verified only while its run's artifact exists (90 days). A fresh record must be committed before then, and after any change to `parser/`, its toolchain or its base image, or promotion stops.
+
+**Arming it** (three small steps, in order): commit the record that a `main` push run uploads as `app-017-parser-record` to `evidence/APP-017/parser-records/`; see a promotion whose packet shows `admitted: true`; set `ENFORCED = True` in a reviewed change and give the promotion suites' runners an admitting check.
+
+**Shown with enforcement on.** Tests: a manifest with no record is refused `parser record refused: no_record` by the shipped script; `prepare` then stops before the lease and before any change; with the switch on, the default check refuses.
+
+**Shown through the live GitHub API** (read-only, 2026-12-03 UTC), with the manifest extracted from the image that cold run 47022560148 built (`app-017-parser-evidence`) and that run's record (`app-017-parser-record`) in a scratch records directory:
+
+    python3 scripts/check-parser-record.py --manifest <parser-manifest.json of that image> --records <dir with the run's record>
+    {"admitted": true, "wasm_sha256": "3e1ea7b8620254e91944780b080baba3e54ec0a84a6219bef67a09c3ceb8a900", "host_sha256": "144a5679b52d574d2ad33c8b4bed247dfd3b7840ea24eb0f5dfb3b00f794325b", "origin_verification": "github-api", "run_url": "https://github.com/getforma-dev/forma-app-platform/actions/runs/47022560148/attempts/1", "reasons": []}   exit 0
+    python3 scripts/check-parser-record.py --manifest <the same> --records <empty dir>
+    {"admitted": false, ..., "origin_verification": "github-api", "reasons": ["no_record"]}   exit 1
+    parser_record.gate(manifest, records=<dir with the record>, enforced=True)  ->  admitted True, enforced True
+    parser_record.gate(manifest, records=<empty dir>, enforced=True)            ->  Refused: parser record refused: no_record
+
+That record is `linux/amd64`, so it is not committed: it could never admit a beta image, and the first `linux/arm64` record will have the same file name.
+
+Limits: no `linux/arm64` record exists yet, and the `ubuntu-24.04-arm` job has not run before this branch's own push. The acceptance clause "the activation preflight refuses an image whose manifest has no record" is met in code and tests and is switched off on beta until the three steps above are done.
+
+## 4. Run 40963687082, later runs and the foundation timeout
+
+**`provenance_document_drift` explained.** At `e195ebf` the APP-011 fixture manifest (`fixtures/phase-one/v1/manifest.json`) named three provenance documents at paths that later work rewrites: `contracts/implementation-lock.json`, `contracts/fixtures/northstar.json` and `contracts/fixtures/spend-review.json`. Commit `90c7d3b8` (edition `impl-2026-10-29.2`) changed those files, so their digests no longer matched and `fixtures/verify.py:71` refused. The parser was not involved. Checked by hashing each named document at `e195ebf`: two match, those three differ.
+
+**Fixed** by `faf4b6cb` (2026-10-29), which binds the provenance to the retained edition-one fixtures under `contracts/fixtures/impl-2026-10-28.1/`. At `94369e2f` all four named documents match.
+
+**A later push run composes a record.** Run 47022560148 (`push`, `main`, `9e5ccd77`): success, artifact `app-017-parser-record` (id 15682771512, digest `sha256:9f0b4fec…7116`), record `passed: true`, sections `tests/job.rs` 9 and `tests/qualification.rs` 23.
+
+**The foundation timeout is confirmed on real runs.** `f3e1655a` raised it from 20 to 30 minutes. The job that builds the parser stage took 17 min 54 s in run 47028953689 (`main`, `94369e2f`) and 17 min 34 s in run 47022560300.
+
+## 5. m7 and the nits
+
+| Item | Disposition |
+| --- | --- |
+| m7, the 1.5 GiB line at the output cap | **Recorded as a limit, partly measured.** The 128 MiB output cap cannot be reached inside the fuel budget: the heaviest files that still parse produce 32.1 MB (CSV 10,000 × 5, 128-character cells) and 30.9 MB (CSV 15,000 × 5) of JSON, with the parser child at 446 MiB peak RSS or less. By the review's factor of about 12 for the `serde_json::Value` decode, the service holds roughly 0.4 GiB for such a file, well inside the line. That factor was not re-measured in the serving process; APP-017 measures it when the import job exists and takes the typed decode if it is tight. |
+| n1, `set_var` in a parallel test binary | **Limit.** Test-only, and the leak probe has been stable; changing it touches `imports/sandbox.rs`, a Tier A file, for no behaviour. Left for the next change there. |
+| n2, exit 1 drops the child's closed reason | **Limit.** The member sees `parser_failure`; `wasm_digest_mismatch` is also caught by the startup manifest check and by the parent's digest comparison. Mapping the closed set into the refusal is a Tier A change; it belongs with APP-017's failure codes. |
+| n3, stdout `Vec` capacity | **Recorded.** For a 129 MiB stdout the capacity reached 224 MiB. Under the fuel budget stdout stays near 32 MB, so the capacity stays near 64 MiB. |
+| n4, `GENUI_PARSER_MANIFEST_FILE` absence fatal in `serve` | **Limit.** The image sets the variable and `app/runtime/qualify_image.py` asserts it; a set variable with wrong bytes already refuses startup. Without it the folder routes have no parser and refuse to parse. Making absence fatal changes how the binary starts in local runs and tests; APP-017 does it with the import job. |
+| n5, evidence path | **Fixed.** The plan now names `evidence/APP-017/parser-packaging/`. |
+| n6, the shipped operator CLI form | **Recorded as intended.** It is reachable only by exec inside the container, and the operator image uses it on purpose (`app/operator/operator.py`, `ParserBinding.run`). |
+| m6, the foundation timeout | Confirmed (section 4). |
+
+## 6. Open items
+
+- **SR8 "signed release"** stays open. The record is verified through the API and is not a signature. Attestation needs a public repository or GitHub Enterprise Cloud; signing at the release step is the release owner's decision.
+- **Plan Task A4's interface line** now names `--manifest` (fixed in the plan).
+- **An independent review** of this change has not happened. Tier A applies to the test added in `app/src/imports/sandbox.rs`.

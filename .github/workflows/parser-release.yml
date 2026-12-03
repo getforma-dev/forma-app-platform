@@ -46,7 +46,9 @@ jobs:
 
   image-bytes:
     name: qualify the parser bytes extracted from the built image
-    runs-on: ubuntu-24.04
+    # The platform beta runs and ops/promotion/build.py builds (APP-087): a
+    # record binds the host bytes, so it must come from a native ARM64 build.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
       CARGO_BUILD_JOBS: '2'
@@ -63,7 +65,7 @@ jobs:
       - name: Build the runtime image
         # The record names this platform; a release image for another one has
         # a different host digest and needs its own record (review M3).
-        run: docker build --platform linux/amd64 --tag genui-parser-release --file app/Dockerfile .
+        run: docker build --platform linux/arm64 --tag genui-parser-release --file app/Dockerfile .
       - name: Extract the image's parser bytes and manifest
         run: |
           EXTRACTED="$RUNNER_TEMP/image-parser"
@@ -94,7 +96,7 @@ jobs:
         if: github.event_name == 'push'
         run: |
           python3 scripts/check-parser-record.py compose --wasm "$EXTRACTED/parser_guest.wasm" --host "$EXTRACTED/parser-host" \
-            --manifest "$EXTRACTED/parser-manifest.json" --platform linux/amd64 \
+            --manifest "$EXTRACTED/parser-manifest.json" --platform linux/arm64 \
             --suite-log "$EXTRACTED/hostile-suite.log" --qualify-summary "$EXTRACTED/fixtures/summary.json" \
             --output-dir evidence/APP-017/parser-records \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --commit "$GITHUB_SHA"

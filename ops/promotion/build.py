@@ -13,6 +13,7 @@ import subprocess
 
 from .artifacts import NAMES, REPORTS, inspect_oci, sha, validate_bundle
 from .candidate import SHA, git, require, source_binding
+from .parser_record import compiled_cold
 
 
 def run(command, log):
@@ -41,6 +42,10 @@ def build(candidate, output, input_dir, logs):
             "--file", dockerfile, "--tag", tag,
             "--output", "type=oci,dest=" + str(output / (name + ".oci.tar")),
             "--output", "type=docker", "."], logs / ("build-" + name + ".log"))
+    # APP-087 m1: the parser in a release image is compiled in this build. The operator image's
+    # parser must equal the service image's (image_record.py), so the service log proves both.
+    require(compiled_cold((logs / "build-service.log").read_text(errors="replace")),
+        "the service image's parser was not compiled in this build; a release image is built cold")
     runtime = "app/runtime/.venv/bin/python"
     operator = "app/operator/.venv/bin/python"
     commands = [
