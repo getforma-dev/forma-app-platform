@@ -1,5 +1,8 @@
 """Inspect or abandon a confirmed, never-executed promotion after fencing.
 
+Also the operator recoveries of a held schema release: restore-after-failed-migration
+(schema_recovery.py) and the read-only read-schema-version (schema_read.py, APP-201).
+
 There is no automatic force-unlock. Unknown mutations or any execution require
 operator reconciliation, not this command. Cancellation needs the original run
 completed for 65 minutes, beyond the bootstrap roles' one-hour STS maximum.
@@ -440,23 +443,30 @@ def abandon(runner, expected_state_sha256, read_run=api, reconcile_failed_create
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=['inspect','abandon','release-rolled-back','restore-after-failed-migration'])
+    parser.add_argument('command',choices=['inspect','abandon','release-rolled-back','restore-after-failed-migration','read-schema-version'])
     parser.add_argument('--state-bucket',required=True);parser.add_argument('--state-prefix',default='beta')
     parser.add_argument('--expected-state-sha256')
     parser.add_argument('--reconcile-bootstrap-create-rejection',action='store_true',help='Only the verified bootstrap-SSM CreateChangeSet rejection; no replay or general unknown-outcome bypass')
-    parser.add_argument('--output',type=Path,help='restore-after-failed-migration: a new private plan/result file, never overwritten')
+    parser.add_argument('--output',type=Path,help='restore-after-failed-migration, read-schema-version: a new private plan/result file, never overwritten')
     parser.add_argument('--apply',action='store_true',help='restore-after-failed-migration: perform the reviewed restore; without it, plan only')
     args=parser.parse_args(argv)
     restore=args.command=='restore-after-failed-migration'
-    if not restore and (args.apply or args.output):
-        parser.error('--apply and --output belong to restore-after-failed-migration')
-    if restore and not (args.output and args.expected_state_sha256):
-        parser.error('restore-after-failed-migration needs --output and --expected-state-sha256')
+    schema_read=args.command=='read-schema-version'  # APP-201: read-only, lock-aware
+    private=restore or schema_read
+    if not restore and args.apply:
+        parser.error('--apply belongs to restore-after-failed-migration')
+    if not private and args.output:
+        parser.error('--output belongs to restore-after-failed-migration and read-schema-version')
+    if private and not (args.output and args.expected_state_sha256):
+        parser.error(args.command+' needs --output and --expected-state-sha256')
     output=None
     try:
-        if restore:
+        if private:
             # Reserve the private output before any AWS work; never overwrite an attempt.
             output=os.fdopen(os.open(args.output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb')
+        if schema_read:
+            # Before any AWS call, including the caller-identity read below.
+            require(os.environ.get('GITHUB_ACTIONS','').lower()!='true','the schema read is not a workflow operation')
         aws=AWS();aws.identity();store=Store(aws.client('s3'),args.state_bucket,args.state_prefix)
         if args.command=='inspect':
             state=store.load();active=state.get('active')
@@ -468,6 +478,11 @@ def main(argv=None):
             runner=Runner(aws,store)
             if args.command=='release-rolled-back':
                 result=release_rolled_back_execution(runner,args.expected_state_sha256)
+            elif schema_read:
+                from .schema_read import read
+                detail=read(runner,args.expected_state_sha256)
+                output.write(encoded(detail));output.flush();os.fsync(output.fileno());output.close()
+                result=detail['public']
             elif restore:
                 from .schema_recovery import apply, plan
                 detail=(apply if args.apply else plan)(runner,args.expected_state_sha256)
@@ -482,7 +497,7 @@ def main(argv=None):
                 # Never an AWS exception text, identity or claim that nothing was written. A
                 # Refused reason is a fixed string from this code, so the private file names it.
                 failure={'status':'refused-or-outcome-unknown',
-                    'instruction':'Inspect the lock, journal and restore receipts before any retry; nothing is repeated automatically.'}
+                    'instruction':'Inspect the lock, journal and '+('read' if schema_read else 'restore')+' receipts before any retry; nothing is repeated automatically.'}
                 if isinstance(error,Refused):failure['reason']=str(error)
                 output.seek(0);output.truncate()
                 output.write(encoded(failure))

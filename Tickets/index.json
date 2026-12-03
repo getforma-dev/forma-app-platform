@@ -6295,10 +6295,10 @@
       "Depends on": "APP-196",
       "External dependencies": "None",
       "Assignee": "Claude \u2014 GenUI",
-      "Branch / PR": "none yet",
+      "Branch / PR": "`ops/app-201-schema-read`; PR pending (see Log)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
-      "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
+      "Unblock evidence": "APP-196 is Done. The ticket stays in `0-backlog/` while its change is in review, because the immutable `evidence/APP-196/fixes-2026-11-14.md` links this path and the board refuses a broken link.",
       "dependencies": [
         "APP-196"
       ]
