@@ -243,11 +243,11 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 241 | [APP-222: AI usage done the professional way: typed caller, durable usage ledger, warnings, and allowances as plan data](0-backlog/APP-222.md) | [PH09](phases/PH09.md) | S15 | OPS | P1 | L | Backlog | APP-215, APP-219, APP-229 |
 | 242 | [APP-239: Membership length as plan data, a plan-length renewal, and a warning before a lapse](0-backlog/APP-239.md) | [PH09](phases/PH09.md) | S15 | IAM | P1 | M | Backlog | APP-222, APP-229 |
 | 243 | [APP-231: The free-plan AI switch at class end (allowances as data)](0-backlog/APP-231.md) | [PH09](phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-222, APP-227 |
-| 244 | [APP-242: Participation validation rules: matches rankings require one entry per creator; transition creates cannot write key fields](0-backlog/APP-242.md) | [PH09](phases/PH09.md) | S15 | FND | P1 | M | Backlog | None |
 | 245 | [APP-243: Canvas leftovers carried from APP-105](0-backlog/APP-243.md) | [PH08](phases/PH08.md) | S14 | UX | P2 | M | Backlog | None |
 | 246 | [APP-244: Move the AWS account and database pins out of the images and the promotion guard](0-backlog/APP-244.md) | [PH09](phases/PH09.md) | S15 | OPS | P3 | M | Backlog | APP-237 |
 | 247 | [APP-245: Prove source references and a missing reference target on a general definition](0-backlog/APP-245.md) | [PH02](phases/PH02.md) | S05 | REC | P1 | S | Backlog | APP-030 |
 | 248 | [APP-236: Already graded: a distinct, plain refusal when a locked entry is changed](0-backlog/APP-236.md) | [PH09](phases/PH09.md) | S15 | FND | P1 | M | Backlog | APP-213 |
 | 249 | [APP-240: Remove an erased member's guest identity (`genui_identity.accounts`)](0-backlog/APP-240.md) | [PH09](phases/PH09.md) | S15 | IAM | P2 | M | Backlog | APP-230 |
 | 250 | [APP-241: Live third-party client runs: the OpenAI Responses client and a live Slack act](0-backlog/APP-241.md) | [PH08](phases/PH08.md) | S14 | AI | P2 | S | Backlog | None |
-| 251 | [APP-246: Erase follow-ups outside the database: the note in task results and the invitation input secret's two puts](0-backlog/APP-246.md) | [PH09](phases/PH09.md) | S15 | IAM | P1 | S | Backlog | APP-230 |
+| 251 | [APP-242: Participation validation rules: matches rankings require one entry per creator; transition creates cannot write key fields](0-backlog/APP-242.md) | [PH09](phases/PH09.md) | S15 | FND | P1 | M | Backlog | APP-236 |
+| 252 | [APP-246: Erase follow-ups outside the database: the note in task results and the invitation input secret's two puts](0-backlog/APP-246.md) | [PH09](phases/PH09.md) | S15 | IAM | P1 | S | Backlog | APP-230 |

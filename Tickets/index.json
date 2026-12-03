@@ -411,9 +411,10 @@
         "APP-244",
         "APP-236",
         "APP-240",
-        "APP-242"
+        "APP-242",
+        "APP-246"
       ],
-      "ticket_count": 78,
+      "ticket_count": 79,
       "done_count": 43,
       "blocked_count": 0
     }
@@ -7549,6 +7550,34 @@
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
       "dependencies": [
         "APP-236"
+      ]
+    },
+    {
+      "id": "APP-246",
+      "title": "Erase follow-ups outside the database: the note in task results and the invitation input secret's two puts",
+      "path": "0-backlog/APP-246.md",
+      "Field": "Value",
+      "---": "---",
+      "Epic": "IAM",
+      "Status": "Backlog",
+      "Priority": "P1",
+      "Type": "Task",
+      "Sprint": "S15",
+      "Phase": "PH09",
+      "Order": "252",
+      "Size": "S",
+      "Repos": "forma-app-platform",
+      "Decision": "Victor's coordinator, 2026-12-03: MINORs 1 and 4 of the final recheck of [PR #163](https://github.com/getforma-dev/forma-app-platform/pull/163) (APP-230's erase) are built here. The number APP-244 first given for it was already the pins ticket from PR #177, so the work was recorded as APP-230 item 8 and moved here when the coordinator assigned APP-246.",
+      "Requirements": "SR1, SR8",
+      "Depends on": "APP-230",
+      "External dependencies": "None",
+      "Assignee": "Claude \u2014 GenUI",
+      "Branch / PR": "`ops/app-244-erase-receipts` (named before the renumbering), [PR #191](https://github.com/getforma-dev/forma-app-platform/pull/191), open, stacked on PR #188",
+      "Team": "GenUI",
+      "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
+      "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
+      "dependencies": [
+        "APP-230"
       ]
     }
   ]
