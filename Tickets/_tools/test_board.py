@@ -138,5 +138,44 @@ class MovedClauses(unittest.TestCase):
         self.assertIn('APP-187', [t for t, _, _ in self.lines('APP-235')[1]])
 
 
+# The commits that changed the code the box campaign tests after its last recorded pass before
+# 2026-12-02 (2026-11-14, at f9e64421): boxes/inspect.rs, ask.rs, brief.rs, intent.rs, routes.rs
+# and one line of the campaign itself.
+BOX_CODE_CHANGES = ('2a48d53b', '3db613ce', '2fcca114', '18961326')
+BOX_RUN_RECORD = 'evidence/APP-124/box-campaign-2026-12-02.md'
+
+
+class RunEvidence(unittest.TestCase):
+    """A tick says the check passed on a tree that holds the code it tests (PR #176 review, MAJOR)."""
+
+    def test_no_ticked_box_says_its_check_was_not_run_today(self):
+        for folder in board.STATES:
+            for path in sorted((BOARD / folder).glob('APP-*.md')):
+                for line in path.read_text().splitlines():
+                    if line.startswith('- [x] ') and re.search(r'\bnot run today\b', line):
+                        self.fail(f'{path.name}: a ticked box rests on a check that was not run: {line[:90]}')
+
+    def test_app_124_campaign_boxes_rest_on_a_run_after_the_code_last_changed(self):
+        path = ticket('APP-124')
+        boxes = [l for l in path.read_text().splitlines()
+                 if re.match(r'- \[[ x]\] (Ask on a folder reads|Make a card creates)', l)]
+        self.assertEqual(len(boxes), 2)
+        ticked = [l for l in boxes if l.startswith('- [x] ')]
+        if not ticked:
+            # Without a run on the current tree both boxes are open and the ticket is not Done.
+            self.assertNotEqual(path.parent.name, '4-done')
+            return
+        self.assertEqual(len(ticked), 2)
+        for line in ticked:
+            self.assertIn(f'(../../{BOX_RUN_RECORD})', line)
+        record = (BOARD.parent / BOX_RUN_RECORD).read_text()
+        for commit in BOX_CODE_CHANGES:
+            self.assertIn(commit, record)
+        # The record quotes the run itself: the campaign's own test result line, and both checks by name.
+        self.assertRegex(record, r'(?m)^test result: ok\. 1 passed; 0 failed')
+        for check in ('Ask on a folder (APP-124)', 'Make a card (APP-124)'):
+            self.assertIn(check, record)
+
+
 if __name__ == '__main__':
     unittest.main()

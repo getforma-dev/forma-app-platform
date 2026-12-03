@@ -46,3 +46,9 @@ Not recorded: the dev-stand browser walk that APP-123's Verification section nam
 
 - The box campaign is the only proof of the server half of APP-124's boxes 3 and 4, and it is not in CI. The ticks rest on its recorded passes of 2026-11-02 and 2026-11-14 and on the checks being unchanged in the code read today; a fresh run needs Docker and the sealed parser.
 - No browser ran anything here.
+
+## Correction and fresh run, 2026-12-02 (review of PR #176)
+
+The first Limits bullet above is incomplete. It says APP-124's boxes 3 and 4 rest on the campaign's recorded passes "and on the checks being unchanged in the code read today". The checks were unchanged, but the code they test was not: four commits on `main` changed it after the last recorded pass of 2026-11-14 (`f9e64421`): `2a48d53b` (parser concurrency), `3db613ce` (the per-member AI allowance), `2fcca114` (typed model-call callers) and `18961326` (organization roles, with one line of `box_campaign.rs`). Recorded passes older than those commits are not evidence for the current tree.
+
+The campaign was therefore run once on the current tree: **ok, 20 of 20 checks**, including "Ask on a folder (APP-124)" and "Make a card (APP-124)". The record, with the tree, the commands and the two checks quoted in full, is [`evidence/APP-124/box-campaign-2026-12-02.md`](../APP-124/box-campaign-2026-12-02.md). Where the table and the lists above say the box campaign was "not run on 2026-12-02", read: not run in the first pass; run later the same day.
