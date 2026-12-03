@@ -278,6 +278,8 @@ NOTE_BYTES_MAX = 200
 # APP-230 item 8 (final recheck of PR #163): the issue result says a note was stored without
 # printing it. The managed task's printed result goes to the operator log for a month
 # and into the back office's receipts; the caller already holds the note it passed.
+# Effective on the beta from the first app release whose operator image carries it;
+# issue results printed by an earlier image keep the note in the log for 30 days.
 # `list` still prints every note: showing them is that command's job.
 NOTE_PRINTED = "[redacted]"
 CODE_DOMAIN = b"forma:access-code:v1"

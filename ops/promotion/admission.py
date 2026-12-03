@@ -173,6 +173,10 @@ def stack_ready(stack, organization, state):
     return outputs
 
 
+class StageCheckUnreadable(Exception):
+    """Both empty puts of the invitation input landed, but `describe_secret` raised (APP-230 item 8 review)."""
+
+
 class Trial:
     """One reviewed operator session: identity, idle canonical state, stack outputs and receipts."""
 
@@ -272,16 +276,25 @@ class Trial:
     def clear_input(self, arn):
         """Empty the one-shot invitation input as ADR-003 says (APP-230 item 8): two puts of the empty document, each with
         its own client request token, because one put only moves the address-bearing version to AWSPREVIOUS; the
-        second moves it out of every staging label. True only when the current value is the empty document and
-        `describe_secret` shows no version but the two empty ones carrying a stage. An unlabeled version is
-        deprecated and deleted by Secrets Manager on its own schedule (versions are fully deleted only with the
-        secret; APP-084)."""
-        cleared = {self.put_secret(arn, EMPTY_INPUT, 'invitation-input-cleared'),
-                   self.put_secret(arn, EMPTY_INPUT, 'invitation-input-cleared-2')}
-        stages = self.aws.call('secretsmanager', 'describe_secret', SecretId=arn).get('VersionIdsToStages')
+        second moves it out of every staging label. True only when both puts returned two distinct version ids,
+        `describe_secret` shows no version but those two carrying a stage, and the current value is the empty document.
+        A `describe_secret` that raises (an operator identity without `secretsmanager:DescribeSecret` on the input,
+        infra/README.md) raises `StageCheckUnreadable` after both puts landed, so the refusal can say the secret was
+        emptied and only its stages are unconfirmed. An unlabeled version is deprecated, not deleted: Secrets Manager
+        removes deprecated versions only once the secret holds more than 100 versions (and none created in the last
+        24 hours), so the address-bearing version stays readable by its version id (the `invitation-input-written`
+        receipt records it) until then or until the secret is deleted and recreated (APP-084, now APP-174)."""
+        cleared = [self.put_secret(arn, EMPTY_INPUT, 'invitation-input-cleared'),
+                   self.put_secret(arn, EMPTY_INPUT, 'invitation-input-cleared-2')]
+        try:
+            stages = self.aws.call('secretsmanager', 'describe_secret', SecretId=arn).get('VersionIdsToStages')
+        except Exception as error:
+            self.receipt('invitation-input-staged', {'secret_arn': arn, 'staged_versions': None, 'cleared_versions': sorted(v for v in cleared if v),
+                                                     'check_error': type(error).__name__})
+            raise StageCheckUnreadable(type(error).__name__) from error
         staged = sorted(version for version, labels in (stages or {}).items() if labels)
         self.receipt('invitation-input-staged', {'secret_arn': arn, 'staged_versions': staged, 'cleared_versions': sorted(v for v in cleared if v)})
-        return (isinstance(stages, dict) and None not in cleared and len(cleared) == 2 and set(staged) <= cleared
+        return (isinstance(stages, dict) and None not in cleared and len(set(cleared)) == 2 and set(staged) <= set(cleared)
                 and json.loads(self.secret(arn)) == {})
 
     def issue(self, recipients, identifiers, count, with_notes, expires_days, output):
@@ -325,8 +338,10 @@ class Trial:
                   'handling': 'Deliver each code privately once, by your own email. Never paste it into a task, log, ticket, chat or evidence.'}
         _write(output, record)  # The codes exist on disk before anything reaches AWS.
         issued = failed = 0
-        self.put_secret(input_arn, text, 'invitation-input-written')
         try:
+            # Inside the try (APP-230 item 8 review): a put that lands but whose response or receipt fails still leaves
+            # the addresses as AWSCURRENT, so the finally clears after an ambiguous write too.
+            self.put_secret(input_arn, text, 'invitation-input-written')
             for index, entry in enumerate(record['codes']):
                 sets = [('--organization', self.organization), ('--code-digest', entry['code_digest']), ('--expires-days', str(expires_days))]
                 if with_notes:
@@ -346,11 +361,16 @@ class Trial:
             # Always: the input holds the addresses and must not outlive the wave.
             try:
                 record['input_cleared'] = self.clear_input(input_arn)
+            except StageCheckUnreadable:
+                record['input_cleared'], record['input_stage_check'] = False, 'unreadable'
             except Exception:
                 record['input_cleared'] = False
             record['status'] = 'issued' if failed == 0 and issued == count else 'incomplete'
             record['issued'], record['failed'] = issued, failed
             _write(output, record)
+        require(record.get('input_stage_check') != 'unreadable',
+                'invitation input secret was emptied twice but its staging labels could not be read (the identity needs '
+                'secretsmanager:DescribeSecret on it): run describe-secret as runbook section 4 says before anything else')
         require(record['input_cleared'] is True, 'invitation input secret was not confirmed empty; clear it before anything else')
         require(failed == 0 and issued == count, 'wave incomplete: the private output names each code\'s outcome; issue the rest in a new wave')
         after = self.runtime.capability_map(self.secret(capability_arn))

@@ -372,6 +372,92 @@ class AdmissionTests(unittest.TestCase):
         staged = next(v for k, v in self.receipts().items() if k.endswith('/invitation-input-staged.json'))
         self.assertEqual((staged['staged_versions'], staged['cleared_versions']), (['v-foreign', 'v2', 'v3'], ['v2', 'v3']))
 
+    def test_a_denied_stage_check_after_both_empty_puts_refuses_with_its_own_text(self):
+        """APP-230 item 8 review: an operator identity without secretsmanager:DescribeSecret on the input. Both empty
+        puts land, `input_cleared` is false and the refusal says the stages are unconfirmed, not that a leftover exists."""
+        trial = self.trial()
+        self.aws.results = self.issue_results(2)
+        original = self.aws._call
+        def denied_describe(s, o, a):
+            if s == 'secretsmanager' and o == 'describe_secret':
+                raise PermissionError('AccessDeniedException')
+            return original(s, o, a)
+        self.aws._call = denied_describe
+        with self.assertRaises(Refused) as refused:
+            trial.issue(self.recipients, self.identifiers, 2, True, 14, self.output)
+        self.assertIn('staging labels could not be read', str(refused.exception))
+        self.assertIn('DescribeSecret', str(refused.exception))
+        self.assertEqual([text for _, text in self.aws.puts][1:], ['{}', '{}'])
+        self.assertEqual(self.aws.stages[INPUT_ARN], {'AWSCURRENT': 'v3', 'AWSPREVIOUS': 'v2'})
+        record = json.loads(self.output.read_bytes())
+        self.assertEqual((record['input_cleared'], record['input_stage_check'], len(record['codes'])), (False, 'unreadable', 2))
+        staged = next(v for k, v in self.receipts().items() if k.endswith('/invitation-input-staged.json'))
+        self.assertEqual((staged['staged_versions'], staged['cleared_versions'], staged['check_error']), (None, ['v2', 'v3'], 'PermissionError'))
+
+    def test_the_clear_needs_two_distinct_version_ids_and_an_empty_current_value(self):
+        """APP-230 item 8 review: each conjunct of the clear's verdict is proven. A put response without a VersionId,
+        or two puts answering one id, with describe_secret showing nothing staged, is not a clear; nor is a clean
+        stage map whose current value is not the empty document."""
+        def run(patch_call):
+            self.setUp()
+            trial = self.trial()
+            self.aws.results = self.issue_results(2)
+            original, empties = self.aws._call, []
+            self.aws._call = lambda s, o, a: patch_call(original, empties, s, o, a)
+            with self.assertRaises(Refused) as refused:
+                trial.issue(self.recipients, self.identifiers, 2, True, 14, self.output)
+            self.assertIn('not confirmed empty', str(refused.exception))
+            self.assertEqual(len(empties), 2)
+            self.assertFalse(json.loads(self.output.read_bytes())['input_cleared'])
+
+        def no_version_id(original, empties, s, o, a):
+            response = original(s, o, a)
+            if s == 'secretsmanager' and o == 'put_secret_value' and a['SecretString'] == '{}':
+                empties.append(a['ClientRequestToken'])
+                return {} if len(empties) == 2 else response
+            if s == 'secretsmanager' and o == 'describe_secret':
+                return {'ARN': a['SecretId'], 'VersionIdsToStages': {}}
+            return response
+        run(no_version_id)
+
+        def one_id_twice(original, empties, s, o, a):
+            response = original(s, o, a)
+            if s == 'secretsmanager' and o == 'put_secret_value' and a['SecretString'] == '{}':
+                empties.append(a['ClientRequestToken'])
+                return {'VersionId': 'v-same'}
+            if s == 'secretsmanager' and o == 'describe_secret':
+                return {'ARN': a['SecretId'], 'VersionIdsToStages': {'v-same': ['AWSCURRENT']}}
+            return response
+        run(one_id_twice)
+
+        def current_not_empty(original, empties, s, o, a):
+            if s == 'secretsmanager' and o == 'put_secret_value' and a['SecretString'] == '{}':
+                empties.append(a['ClientRequestToken'])
+            if s == 'secretsmanager' and o == 'get_secret_value' and a['SecretId'] == INPUT_ARN and len(empties) == 2:
+                return {'SecretString': '{"invitations": []}'}
+            return original(s, o, a)
+        run(current_not_empty)
+
+    def test_a_written_put_whose_receipt_fails_is_still_cleared(self):
+        """APP-230 item 8 review: the input put lands but its receipt write fails. The addresses would stay AWSCURRENT;
+        the put sits inside the try, so the finally empties the secret twice and the command still refuses."""
+        trial = self.trial()
+        self.aws.results = self.issue_results(2)
+        immutable = self.store.immutable
+        def failing_written(key, value):
+            if key.endswith('/invitation-input-written.json'):
+                raise TimeoutError('receipt lost')
+            return immutable(key, value)
+        self.store.immutable = failing_written
+        with self.assertRaises(TimeoutError):
+            trial.issue(self.recipients, self.identifiers, 2, True, 14, self.output)
+        self.assertIn('ada@example.test', self.aws.puts[0][1])
+        self.assertEqual([text for _, text in self.aws.puts][1:], ['{}', '{}'])
+        self.assertEqual(self.aws.secrets[INPUT_ARN], '{}')
+        self.assertEqual(self.aws.run_requests, [])
+        record = json.loads(self.output.read_bytes())
+        self.assertEqual((record['status'], record['input_cleared'], len(record['codes'])), ('incomplete', True, 2))
+
     def test_list_keeps_every_note_out_of_its_receipts_and_gives_them_to_the_caller(self):
         """APP-230 item 8 (final recheck of PR #163, MINOR 1): every code in a list result carries its note beside the
         redeemer's principal id. The caller's output keeps the notes; the list's stopped receipt carries every one
