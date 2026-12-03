@@ -711,18 +711,8 @@ mod tests {
         // APP-219: the request id is fresh per answer, like `Date`; it is
         // checked well-formed and kept in place under a fixed value, so the
         // header order is still compared.
-        let mut headers = axum::http::HeaderMap::new();
-        for (name, value) in &all {
-            if name == genui::http::REQUEST_ID {
-                assert!(genui::http::is_request_id(value.to_str().unwrap()));
-                headers.append(
-                    name.clone(),
-                    axum::http::HeaderValue::from_static("<request-id>"),
-                );
-            } else if name != header::DATE {
-                headers.append(name.clone(), value.clone());
-            }
-        }
+        let headers =
+            genui::http::fixed_request_id(all.iter().filter(|(name, _)| *name != header::DATE));
         (status, headers, body)
     }
     /// The answer as hyper writes it (status, every header in map order,
