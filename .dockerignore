@@ -314,6 +314,8 @@ app/admin/src/canvas/**
 !app/admin/src/canvas/section-favorites.ts
 !app/admin/src/canvas/section-menu.ts
 !app/admin/src/canvas/shortcut-tab.ts
+# APP-151: middle click opens focus.
+!app/admin/src/canvas/middle-click.ts
 # APP-120: the address chip (`/expenses`), one component wherever an app appears.
 !app/admin/src/canvas/address-chip.ts
 # APP-121: naming (/rename, /alias, the Library's ✎, double-click a card title).
