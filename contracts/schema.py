@@ -269,7 +269,7 @@ DEFS["record_components_receipt"] = receipt_schema(UUID, DIGEST, ID, INT, POS)
 ENTITIES = ("record_components_receipt", "app_definition", "publication", "saved_work", "source_revision", "query_receipt", "command_request", "command_outcome", "job_state",
             "app_definition_v2", "publication_v2", "source_revision_v2", "query_receipt_v2", "job_state_v2",
             "recovery_view", "command_claim")
-SCHEMA = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://getforma.dev/contracts/impl-2026-12-02.1/schema.json", "$defs": DEFS,
+SCHEMA = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://getforma.dev/contracts/impl-2026-12-03.1/schema.json", "$defs": DEFS,
           "oneOf": [ref(n) for n in ENTITIES]}
 
 if __name__ == "__main__":

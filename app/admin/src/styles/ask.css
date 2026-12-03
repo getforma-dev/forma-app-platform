@@ -4,7 +4,12 @@
 .context-ask-form { display:flex; gap:8px; }
 .context-ask-form input { min-width:0; flex:1; border:1px solid #c8d4c5; border-radius:8px; padding:10px 12px; background:#fff; color:#1a271e; font:inherit; }
 .context-ask-form button { border:0; border-radius:8px; padding:10px 18px; background:#263e30; color:#fff; font:inherit; cursor:pointer; }
-.context-ask-form button:disabled { opacity:.6; cursor:wait; }
+/* APP-090 (review round 4): a busy control keeps its text at full strength; the placeholder is drawn, not the browser's own. */
+.context-ask-form :is(button, input):disabled { opacity:1; cursor:wait; -webkit-text-fill-color:currentColor; }
+/* APP-090 (review round 5): the Ask button has no border, so a busy one shows a dashed line inside its edge; the busy field dashes its edge. */
+.context-ask-form button:disabled { outline:1px dashed currentColor; outline-offset:-4px; }
+.context-ask-form input:disabled { border-style:dashed; }
+.context-ask-form input::placeholder { color:#5d6a61; opacity:1; }
 .context-ask-output { max-height:32vh; overflow:auto; overflow-wrap:anywhere; }
 .context-ask-output:not(:empty) { margin-top:14px; }
 .context-ask-answer p { margin:0 0 10px; white-space:pre-wrap; }

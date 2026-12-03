@@ -2109,5 +2109,189 @@
     "value": 2,
     "expected": "only a 429, in_flight or busy does",
     "fixture": "locked-entry"
+  },
+  {
+    "name": "matches ranking over a list without one_per_creator refused",
+    "path": [
+      "definition",
+      "content",
+      "record_schemas",
+      1,
+      "one_per_creator"
+    ],
+    "operation": "remove",
+    "expected": "matches measure requires a one_per_creator schema",
+    "fixture": "keyed-review",
+    "rehash_definition": true,
+    "new_content": true
+  },
+  {
+    "name": "matches summary over a list without one_per_creator refused",
+    "path": [
+      "multi_select",
+      "content",
+      "title"
+    ],
+    "value": "Multi-select, authored now",
+    "expected": "matches measure requires a one_per_creator schema",
+    "fixture": "participation",
+    "rehash_definition": true,
+    "new_content": true
+  },
+  {
+    "name": "matches ranking fields omitting a key field refused",
+    "path": [
+      "definition",
+      "content",
+      "views",
+      4,
+      "records",
+      "measure",
+      "fields"
+    ],
+    "value": [
+      "choice"
+    ],
+    "expected": "matches fields must include every key field",
+    "fixture": "keyed-review",
+    "rehash_definition": true,
+    "new_content": true
+  },
+  {
+    "name": "matches summary fields omitting a key field refused",
+    "path": [
+      "definition",
+      "content",
+      "views",
+      5,
+      "records",
+      "measure",
+      "fields"
+    ],
+    "value": [
+      "choice"
+    ],
+    "expected": "matches fields must include every key field",
+    "fixture": "keyed-review",
+    "rehash_definition": true,
+    "new_content": true
+  },
+  {
+    "name": "one_per_creator key in a transition create's writable fields refused",
+    "path": [
+      "definition",
+      "content",
+      "commands",
+      5,
+      "writable_fields"
+    ],
+    "value": [
+      "item",
+      "status"
+    ],
+    "expected": "a transition create on a keyed schema cannot write a key field",
+    "fixture": "keyed-review",
+    "rehash_definition": true,
+    "new_content": true
+  },
+  {
+    "name": "set_now naming a one_per_creator key refused",
+    "path": [
+      "definition",
+      "content",
+      "record_schemas",
+      1,
+      "one_per_creator"
+    ],
+    "value": [
+      "item",
+      "answered_at"
+    ],
+    "expected": "set_now cannot name a key field",
+    "fixture": "keyed-review",
+    "rehash_definition": true,
+    "new_content": true
+  },
+  {
+    "name": "initial naming a one_per_creator key refused",
+    "path": [
+      "definition",
+      "content",
+      "record_schemas",
+      1,
+      "one_per_creator"
+    ],
+    "value": [
+      "item",
+      "status"
+    ],
+    "expected": "initial cannot name a key field",
+    "fixture": "keyed-review",
+    "rehash_definition": true,
+    "new_content": true
+  },
+  {
+    "name": "multi_enum field on a source input refused",
+    "path": [
+      "definition",
+      "content",
+      "inputs",
+      1,
+      "fields",
+      0,
+      "value_type"
+    ],
+    "value": {
+      "type": "multi_enum",
+      "values": [
+        "a",
+        "b"
+      ]
+    },
+    "expected": "source input field cannot be multi_enum",
+    "fixture": "northstar",
+    "rehash_definition": true,
+    "new_content": true
+  },
+  {
+    "name": "duplicate transition in new content refused",
+    "path": [
+      "definition",
+      "content",
+      "commands",
+      5,
+      "transitions"
+    ],
+    "value": [
+      {
+        "field_id": "status",
+        "from": "filed",
+        "to": "accepted"
+      },
+      {
+        "field_id": "status",
+        "from": "filed",
+        "to": "accepted"
+      }
+    ],
+    "expected": "duplicate transition",
+    "fixture": "keyed-review",
+    "rehash_definition": true,
+    "new_content": true
+  },
+  {
+    "name": "filing create writing a governed enum field without initial refused",
+    "path": [
+      "definition",
+      "content",
+      "commands",
+      3,
+      "initial"
+    ],
+    "operation": "remove",
+    "expected": "create writing a governed enum field requires initial",
+    "fixture": "keyed-review",
+    "rehash_definition": true,
+    "new_content": true
   }
 ]

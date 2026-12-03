@@ -777,6 +777,50 @@ fn generated_content_meets_the_authoring_verdict_and_offers_an_entry_form() {
     }
 }
 
+/// APP-242 review, minor 1: the authoring verdict is validate.py's whole, so
+/// edition impl-2026-10-31.4's rules are judged at validate.py's position (the
+/// command loop, before views) and the first refusal is validate.py's. Keyed
+/// review with no `one_per_creator` and `accept`'s transition declared twice:
+/// validate.py says `duplicate transition` before the `matches` rule.
+#[test]
+fn generated_content_reports_validate_py_first_authoring_refusal() {
+    let specimen: Value = serde_json::from_str(include_str!(
+        "../../../contracts/fixtures/keyed-review.json"
+    ))
+    .unwrap();
+    // The composer envelopes schema version 1, which carries no `coverage`.
+    let mut specimen = specimen["definition"]["content"].clone();
+    for input in specimen["inputs"].as_array_mut().unwrap() {
+        input.as_object_mut().unwrap().remove("coverage");
+    }
+    let mut content = specimen.clone();
+    content["record_schemas"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("one_per_creator");
+    let again = content["commands"][5]["transitions"][0].clone();
+    content["commands"][5]["transitions"]
+        .as_array_mut()
+        .unwrap()
+        .push(again);
+    plan::admit(&content, ORG, APP).expect("stored verdict admits it");
+    let refusal = plan::plan_generated(&content.to_string(), &[], ORG, APP).unwrap_err();
+    assert_eq!(refusal.code, "authoring_rule");
+    // A filing create writing the governed status without `initial`, with
+    // the matches rule also broken: the command loop runs first.
+    let mut content = specimen.clone();
+    content["record_schemas"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("one_per_creator");
+    content["commands"][3]
+        .as_object_mut()
+        .unwrap()
+        .remove("initial");
+    let refusal = plan::plan_generated(&content.to_string(), &[], ORG, APP).unwrap_err();
+    assert_eq!(refusal.code, "authoring_rule");
+}
+
 /// Words of the member's domain that no generated id carries.
 const CLASSROOM: [&str; 9] = [
     "quiz",
@@ -1046,7 +1090,9 @@ fn set_field(content: Value, slot: usize, field: usize, value: Value) -> Value {
 /// APP-207: every definition rule of edition impl-2026-11-14.2 is broken
 /// once in a fixture output; admission refuses it, the planner reports the
 /// rule's own static code (`participation_rule: <the edition's message>`),
-/// and the hint is that rule's fix. All 28 rules are covered.
+/// and the hint is that rule's fix. All 28 rules are covered, and (APP-242)
+/// the five participation rules of edition impl-2026-12-03.1's authoring
+/// verdict the same way.
 #[test]
 fn each_participation_rule_is_refused_with_its_own_static_hint() {
     let example = prompt::participation_example;
@@ -1262,6 +1308,46 @@ fn each_participation_rule_is_refused_with_its_own_static_hint() {
                 multi_select(),
                 "/commands/0/transitions",
                 json!([{"field_id": "options", "from": "x", "to": "y"}]),
+            ),
+        ),
+        // Edition impl-2026-12-03.1 (APP-242): the authoring verdict.
+        (
+            "a transition create on a keyed schema cannot write a key field",
+            push_at(
+                example(),
+                "/commands",
+                json!({"id": "shift", "record_schema_id": "responses", "operation": "create", "writable_fields": ["item", "choice"],
+                    "transitions": [{"field_id": "choice", "from": "a", "to": "b"}], "reviewer_only": true}),
+            ),
+        ),
+        ("set_now cannot name a key field", {
+            let at = json!({"id": "at", "value_type": {"type": "timestamp"}, "nullable": false});
+            let c = push_at(example(), "/inputs/1/fields", at.clone());
+            let mut c = push_at(c, "/record_schemas/1/fields", at);
+            c["record_schemas"][1]["one_per_creator"] = json!(["item", "at"]);
+            c["commands"][3]["set_now"] = json!(["at"]);
+            c
+        }),
+        ("initial cannot name a key field", {
+            let mut c = example();
+            c["record_schemas"][1]["one_per_creator"] = json!(["item", "choice"]);
+            c["commands"][3]["initial"] = json!([{"field_id": "choice", "value": "a"}]);
+            c
+        }),
+        ("matches measure requires a one_per_creator schema", {
+            let mut c = example();
+            c["record_schemas"][1]
+                .as_object_mut()
+                .unwrap()
+                .remove("one_per_creator");
+            c
+        }),
+        (
+            "matches fields must include every key field",
+            set_at(
+                example(),
+                "/views/4/records/measure/fields",
+                json!(["choice"]),
             ),
         ),
     ];

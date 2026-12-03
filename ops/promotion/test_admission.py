@@ -45,6 +45,10 @@ class TrialAWS(FakeAWS):
         self.phase = 'operator'
         self.secrets = {INPUT_ARN: '{}', CAPABILITY_ARN: '{}'}
         self.puts = []
+        # Secrets Manager's staging labels: a put makes the new version AWSCURRENT, moves the old AWSCURRENT to
+        # AWSPREVIOUS and leaves the old AWSPREVIOUS with no label (deprecated); describe_secret lists only staged versions.
+        self.stages = {arn: {'AWSCURRENT': 'v0-' + arn.rsplit('-', 1)[-1]} for arn in self.secrets}
+        self.extra_staged = {}  # arn -> {version: [labels]} a describe_secret also reports (a version the front did not write)
         self.tasks = {}
         self.results = []  # (exit_code, printed result) per RunTask, in order
         self.run_requests = []
@@ -65,7 +69,17 @@ class TrialAWS(FakeAWS):
             if o == 'put_secret_value':
                 self.puts.append((a['SecretId'], a['SecretString']))
                 self.secrets[a['SecretId']] = a['SecretString']
-                return {'VersionId': 'v%d' % len(self.puts)}
+                version, stages = 'v%d' % len(self.puts), self.stages.setdefault(a['SecretId'], {})
+                if 'AWSCURRENT' in stages:
+                    stages['AWSPREVIOUS'] = stages['AWSCURRENT']
+                stages['AWSCURRENT'] = version
+                return {'VersionId': version}
+            if o == 'describe_secret':
+                staged = {}
+                for label, version in self.stages.get(a['SecretId'], {}).items():
+                    staged.setdefault(version, []).append(label)
+                staged.update(self.extra_staged.get(a['SecretId'], {}))
+                return {'ARN': a['SecretId'], 'VersionIdsToStages': staged}
         if s == 'ecs' and o == 'run_task':
             self.run_requests.append(copy.deepcopy(a))
             if not self.results:
@@ -187,6 +201,8 @@ class AdmissionTests(unittest.TestCase):
             if s == 'ecs' and o == 'run_task' and self.aws.results:
                 command = a['overrides']['containerOverrides'][0]['command']
                 self.aws.results[0][1]['code_digest'] = command[command.index('--code-digest') + 1]
+                if '--note' in command:  # APP-246: as an operator image before APP-246 prints it, the note echoed
+                    self.aws.results[0][1]['note'] = command[command.index('--note') + 1]
             return original(s, o, a)
         self.aws._call = bind
         self.aws.results = results
@@ -196,15 +212,19 @@ class AdmissionTests(unittest.TestCase):
         trial, public = self.run_issue()
         self.assertEqual((public['status'], public['issued'], public['failed'], public['not_issued']), ('issued', 2, 0, 0))
         self.assertEqual((public['capabilities_before'], public['capabilities_max'], public['input_cleared']), (0, 128, True))
-        # The one-shot input: written once with both entries, then the empty document, in that order.
-        self.assertEqual([arn for arn, _ in self.aws.puts], [INPUT_ARN, INPUT_ARN])
+        # The one-shot input: written once with both entries, then the empty document twice (ADR-003, APP-246), in that order.
+        self.assertEqual([arn for arn, _ in self.aws.puts], [INPUT_ARN, INPUT_ARN, INPUT_ARN])
         written = json.loads(self.aws.puts[0][1])
         self.assertEqual(written['format'], 'forma:operator-invitation-input:v1')
         self.assertEqual([e['email'] for e in written['invitations']], ['ada@example.test', 'bob@example.test'])
         self.assertTrue(all(e['role'] == 'user' and e['issuer'] == self.identifiers['jwt_iss'] and e['tenant'] == 'ten_trial' and e['organization_id'] == ORG
                             for e in written['invitations']))
-        self.assertEqual(self.aws.puts[1][1], '{}')
+        self.assertEqual((self.aws.puts[1][1], self.aws.puts[2][1]), ('{}', '{}'))
         self.assertEqual(self.aws.secrets[INPUT_ARN], '{}')
+        # The address-bearing version (v1) carries no staging label any more: only the two empty versions do.
+        self.assertEqual(self.aws.stages[INPUT_ARN], {'AWSCURRENT': 'v3', 'AWSPREVIOUS': 'v2'})
+        staged = next(v for k, v in self.receipts().items() if k.endswith('/invitation-input-staged.json'))
+        self.assertEqual((staged['staged_versions'], staged['cleared_versions']), (['v2', 'v3'], ['v2', 'v3']))
         # One task per code, the documented override with only its flag values replaced, in the documented request shape.
         self.assertEqual(len(self.aws.run_requests), 2)
         for index, request in enumerate(self.aws.run_requests):
@@ -232,7 +252,8 @@ class AdmissionTests(unittest.TestCase):
         for private in [c['code'] for c in record['codes']] + ['ada@example.test', 'bob@example.test']:
             self.assertNotIn(private, everything)
         names = sorted(k.rsplit('/', 1)[-1] for k in self.receipts())
-        self.assertEqual(names, ['invitation-input-cleared.json', 'invitation-input-written.json', 'issue-1-run.json', 'issue-1-stopped.json',
+        self.assertEqual(names, ['invitation-input-cleared-2.json', 'invitation-input-cleared.json', 'invitation-input-staged.json',
+                                 'invitation-input-written.json', 'issue-1-run.json', 'issue-1-stopped.json',
                                  'issue-2-run.json', 'issue-2-stopped.json', 'issue-summary.json'])
         self.assertEqual(public['code_digests'], [i['code_digest'] for i in written['invitations']])
         self.assertEqual(self.s3.objects['beta/state.json'], encoded(self.state))  # the canonical state is never changed
@@ -254,11 +275,22 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(run['response']['tasks'][0]['overrides']['containerOverrides'][0]['command'], redacted)
             self.assertEqual(stopped['command'], redacted)
             self.assertEqual(dict(run['request'], overrides=None), dict(request, overrides=None))
+            # APP-246: the task's printed result echoed the note (the fake prints it as the operator did); the stopped
+            # receipt keeps the result with that one value redacted and every other field as printed.
+            printed = self.aws.tasks[stopped['task_arn']][1]
+            self.assertEqual(printed['note'], notes[index])
+            self.assertEqual(stopped['result'], dict(printed, note=admission.NOTE_REDACTED))
         # The helper alone: both flag forms, at any depth, and nothing else touched (the input is not changed).
         raw = {'a': [['admission', 'issue', '--note', 'Ada L.', '--expires-days', '14'], {'command': ['--note=Bob K.', '--note']}], 'note': 'kept: not a flag'}
         self.assertEqual(admission.redact_notes(raw), {'a': [['admission', 'issue', '--note', '[redacted]', '--expires-days', '14'],
                                                              {'command': ['--note=[redacted]', '--note']}], 'note': 'kept: not a flag'})
         self.assertEqual(raw['a'][0][3], 'Ada L.')
+        # And the result helper: every `note` key with a string value, at any depth; null, other keys and the input untouched.
+        result = {'note': 'Ada L.', 'codes': [{'code_id': 'c1', 'note': 'Bob K.'}, {'code_id': 'c2', 'note': None}], 'notes': 'x', 'code_notes_cleared': 1}
+        self.assertEqual(admission.redact_result_notes(result), {'note': '[redacted]', 'codes': [{'code_id': 'c1', 'note': '[redacted]'},
+                         {'code_id': 'c2', 'note': None}], 'notes': 'x', 'code_notes_cleared': 1})
+        self.assertEqual((result['note'], result['codes'][0]['note']), ('Ada L.', 'Bob K.'))
+        self.assertIsNone(admission.redact_result_notes(None))
 
     def test_issue_without_notes_uses_the_unnoted_override_and_ignores_notes(self):
         _, public = self.run_issue(with_notes=False, recipients=[{'email': 'ada@example.test'}, {'email': 'bob@example.test', 'note': 'x'}])
@@ -273,7 +305,8 @@ class AdmissionTests(unittest.TestCase):
             trial.issue(self.recipients, self.identifiers, 2, True, 14, self.output)
         self.assertEqual(len(self.aws.run_requests), 1)
         self.assertEqual(self.aws.secrets[INPUT_ARN], '{}')
-        self.assertEqual([arn for arn, _ in self.aws.puts], [INPUT_ARN, INPUT_ARN])
+        self.assertEqual([arn for arn, _ in self.aws.puts], [INPUT_ARN, INPUT_ARN, INPUT_ARN])
+        self.assertEqual(self.aws.stages[INPUT_ARN], {'AWSCURRENT': 'v3', 'AWSPREVIOUS': 'v2'})
         record = json.loads(self.output.read_bytes())
         self.assertEqual((record['status'], record['issued'], record['failed'], record['input_cleared']), ('incomplete', 0, 1, True))
         self.assertEqual([c['outcome'] for c in record['codes']], ['failed', 'not-issued'])
@@ -303,6 +336,147 @@ class AdmissionTests(unittest.TestCase):
         self.assertFalse(record['input_cleared'])
         self.assertNotEqual(self.aws.secrets[INPUT_ARN], '{}')
         self.assertEqual(len(record['codes']), 2)
+
+    def test_one_empty_put_is_not_a_clear_the_address_bearing_version_must_leave_every_stage(self):
+        """APP-246 (ADR-003): emptying the input takes two puts, because one only moves the address-bearing version
+        to AWSPREVIOUS. A lost second put, or a staged version the front did not write, leaves `input_cleared` false
+        and the command refuses, with the codes kept in the private file."""
+        trial = self.trial()
+        self.aws.results = self.issue_results(2)
+        original, empties = self.aws._call, []
+        def second_clear_lost(s, o, a):
+            if s == 'secretsmanager' and o == 'put_secret_value' and a['SecretString'] == '{}':
+                empties.append(a['ClientRequestToken'])
+                if len(empties) == 2:
+                    raise TimeoutError('lost')
+            return original(s, o, a)
+        self.aws._call = second_clear_lost
+        with self.assertRaises(Refused) as refused:
+            trial.issue(self.recipients, self.identifiers, 2, True, 14, self.output)
+        self.assertIn('not confirmed empty', str(refused.exception))
+        self.assertEqual(len(set(empties)), 2)  # each put has its own client request token
+        self.assertEqual(self.aws.secrets[INPUT_ARN], '{}')  # the current value is empty ...
+        self.assertIn('ada@example.test', self.aws.puts[0][1])
+        self.assertEqual(self.aws.stages[INPUT_ARN]['AWSPREVIOUS'], 'v1')  # ... and the addresses are still AWSPREVIOUS
+        record = json.loads(self.output.read_bytes())
+        self.assertEqual((record['input_cleared'], len(record['codes'])), (False, 2))
+        # Both puts land, but describe_secret shows another staged version (one the front did not write): not a clear.
+        self.setUp()
+        trial = self.trial()
+        self.aws.extra_staged[INPUT_ARN] = {'v-foreign': ['custom-label']}
+        with self.assertRaises(Refused):
+            self.aws.results = self.issue_results(2)
+            trial.issue(self.recipients, self.identifiers, 2, True, 14, self.output)
+        self.assertEqual(self.aws.stages[INPUT_ARN], {'AWSCURRENT': 'v3', 'AWSPREVIOUS': 'v2'})
+        self.assertFalse(json.loads(self.output.read_bytes())['input_cleared'])
+        staged = next(v for k, v in self.receipts().items() if k.endswith('/invitation-input-staged.json'))
+        self.assertEqual((staged['staged_versions'], staged['cleared_versions']), (['v-foreign', 'v2', 'v3'], ['v2', 'v3']))
+
+    def test_a_denied_stage_check_after_both_empty_puts_refuses_with_its_own_text(self):
+        """APP-246 review: an operator identity without secretsmanager:DescribeSecret on the input. Both empty
+        puts land, `input_cleared` is false and the refusal says the stages are unconfirmed, not that a leftover exists."""
+        trial = self.trial()
+        self.aws.results = self.issue_results(2)
+        original = self.aws._call
+        def denied_describe(s, o, a):
+            if s == 'secretsmanager' and o == 'describe_secret':
+                raise PermissionError('AccessDeniedException')
+            return original(s, o, a)
+        self.aws._call = denied_describe
+        with self.assertRaises(Refused) as refused:
+            trial.issue(self.recipients, self.identifiers, 2, True, 14, self.output)
+        self.assertIn('staging labels could not be read', str(refused.exception))
+        self.assertIn('DescribeSecret', str(refused.exception))
+        self.assertEqual([text for _, text in self.aws.puts][1:], ['{}', '{}'])
+        self.assertEqual(self.aws.stages[INPUT_ARN], {'AWSCURRENT': 'v3', 'AWSPREVIOUS': 'v2'})
+        record = json.loads(self.output.read_bytes())
+        self.assertEqual((record['input_cleared'], record['input_stage_check'], len(record['codes'])), (False, 'unreadable', 2))
+        staged = next(v for k, v in self.receipts().items() if k.endswith('/invitation-input-staged.json'))
+        self.assertEqual((staged['staged_versions'], staged['cleared_versions'], staged['check_error']), (None, ['v2', 'v3'], 'PermissionError'))
+
+    def test_the_clear_needs_two_distinct_version_ids_and_an_empty_current_value(self):
+        """APP-246 review: each conjunct of the clear's verdict is proven. A put response without a VersionId,
+        or two puts answering one id, with describe_secret showing nothing staged, is not a clear; nor is a clean
+        stage map whose current value is not the empty document."""
+        def run(patch_call):
+            self.setUp()
+            trial = self.trial()
+            self.aws.results = self.issue_results(2)
+            original, empties = self.aws._call, []
+            self.aws._call = lambda s, o, a: patch_call(original, empties, s, o, a)
+            with self.assertRaises(Refused) as refused:
+                trial.issue(self.recipients, self.identifiers, 2, True, 14, self.output)
+            self.assertIn('not confirmed empty', str(refused.exception))
+            self.assertEqual(len(empties), 2)
+            self.assertFalse(json.loads(self.output.read_bytes())['input_cleared'])
+
+        def no_version_id(original, empties, s, o, a):
+            response = original(s, o, a)
+            if s == 'secretsmanager' and o == 'put_secret_value' and a['SecretString'] == '{}':
+                empties.append(a['ClientRequestToken'])
+                return {} if len(empties) == 2 else response
+            if s == 'secretsmanager' and o == 'describe_secret':
+                return {'ARN': a['SecretId'], 'VersionIdsToStages': {}}
+            return response
+        run(no_version_id)
+
+        def one_id_twice(original, empties, s, o, a):
+            response = original(s, o, a)
+            if s == 'secretsmanager' and o == 'put_secret_value' and a['SecretString'] == '{}':
+                empties.append(a['ClientRequestToken'])
+                return {'VersionId': 'v-same'}
+            if s == 'secretsmanager' and o == 'describe_secret':
+                return {'ARN': a['SecretId'], 'VersionIdsToStages': {'v-same': ['AWSCURRENT']}}
+            return response
+        run(one_id_twice)
+
+        def current_not_empty(original, empties, s, o, a):
+            if s == 'secretsmanager' and o == 'put_secret_value' and a['SecretString'] == '{}':
+                empties.append(a['ClientRequestToken'])
+            if s == 'secretsmanager' and o == 'get_secret_value' and a['SecretId'] == INPUT_ARN and len(empties) == 2:
+                return {'SecretString': '{"invitations": []}'}
+            return original(s, o, a)
+        run(current_not_empty)
+
+    def test_a_written_put_whose_receipt_fails_is_still_cleared(self):
+        """APP-246 review: the input put lands but its receipt write fails. The addresses would stay AWSCURRENT;
+        the put sits inside the try, so the finally empties the secret twice and the command still refuses."""
+        trial = self.trial()
+        self.aws.results = self.issue_results(2)
+        immutable = self.store.immutable
+        def failing_written(key, value):
+            if key.endswith('/invitation-input-written.json'):
+                raise TimeoutError('receipt lost')
+            return immutable(key, value)
+        self.store.immutable = failing_written
+        with self.assertRaises(TimeoutError):
+            trial.issue(self.recipients, self.identifiers, 2, True, 14, self.output)
+        self.assertIn('ada@example.test', self.aws.puts[0][1])
+        self.assertEqual([text for _, text in self.aws.puts][1:], ['{}', '{}'])
+        self.assertEqual(self.aws.secrets[INPUT_ARN], '{}')
+        self.assertEqual(self.aws.run_requests, [])
+        record = json.loads(self.output.read_bytes())
+        self.assertEqual((record['status'], record['input_cleared'], len(record['codes'])), ('incomplete', True, 2))
+
+    def test_list_keeps_every_note_out_of_its_receipts_and_gives_them_to_the_caller(self):
+        """APP-246 (final recheck of PR #163, MINOR 1): every code in a list result carries its note beside the
+        redeemer's principal id. The caller's output keeps the notes; the list's stopped receipt carries every one
+        as `[redacted]`, and a code with no note keeps its null."""
+        trial = self.trial()
+        codes = [{'code_id': '00000000-0000-4000-8000-0000000000c1', 'status': 'redeemed', 'note': 'Ada L.',
+                  'redemptions': [{'principal_id': PRINCIPAL}]},
+                 {'code_id': '00000000-0000-4000-8000-0000000000c2', 'status': 'active', 'note': 'Bob M.', 'redemptions': []},
+                 {'code_id': '00000000-0000-4000-8000-0000000000c3', 'status': 'active', 'note': None, 'redemptions': []}]
+        self.aws.results = [(0, {'organization_id': ORG, 'codes': copy.deepcopy(codes), 'truncated': False})]
+        listed = trial.list_codes()
+        self.assertEqual(listed['codes'], codes)
+        receipts = self.receipts()
+        self.assertEqual(sorted(k.rsplit('/', 1)[-1] for k in receipts), ['list-1-run.json', 'list-1-stopped.json'])
+        for name in ['Ada L.', 'Bob M.']:
+            self.assertNotIn(name, json.dumps(receipts))
+        stopped = next(v for k, v in receipts.items() if k.endswith('/list-1-stopped.json'))
+        self.assertEqual([c['note'] for c in stopped['result']['codes']], ['[redacted]', '[redacted]', None])
+        self.assertEqual([dict(c, note=None) for c in stopped['result']['codes']], [dict(c, note=None) for c in codes])
 
     def test_every_precondition_refuses_before_any_write(self):
         cases = []

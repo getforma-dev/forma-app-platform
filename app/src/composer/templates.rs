@@ -233,9 +233,8 @@ impl Template {
             self.title,
             description
         ));
-        let admitted = plan::admit(&content, organization, app)?;
+        let admitted = plan::admit_new(&content, organization, app)?;
         plan::require_runnable(&content)?;
-        plan::require_authored(&content)?;
         plan::require_entry(&content)?;
         Ok(plan::Planned {
             title: content["title"].as_str().unwrap_or(self.title).to_owned(),

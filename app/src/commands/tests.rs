@@ -1516,6 +1516,162 @@ fn money_forms_use_exact_major_units_while_json_remains_minor_units() {
     );
 }
 
+/// APP-090 review: an enum's select never picks a value the member did not
+/// choose. A field that may be empty offers "Not set" first, selected while
+/// it is empty, so a submit that edits another field keeps it empty (the
+/// empty value posts as null). A held value no longer among the declared
+/// values stays offered and selected, so a submit keeps it and storage judges
+/// it. Only a field that must hold a value starts on its first value.
+#[test]
+fn offered_choices_keep_an_empty_or_stale_enum_as_it_is() {
+    let row = |value: &str, nullable: bool| super::FieldRow {
+        id: "status".into(),
+        kind: "enum".into(),
+        value: value.into(),
+        input: "value.status".into(),
+        spec: r#"{"type":"enum"}"#.into(),
+        spec_input: "spec.status".into(),
+        options: "needs_context | reviewed".into(),
+        nullable,
+        writable: true,
+        choices: Vec::new(),
+        nothing_to_choose: false,
+    };
+    let shown = |row: &super::FieldRow| {
+        super::offered_choices(row)
+            .into_iter()
+            .map(|c| (c.value, c.label, c.selected))
+            .collect::<Vec<_>>()
+    };
+    let choice =
+        |value: &str, label: &str, selected: bool| (value.to_owned(), label.to_owned(), selected);
+    // May be empty and is empty: "Not set" first and selected.
+    assert_eq!(
+        shown(&row("", true)),
+        [
+            choice("", "Not set", true),
+            choice("needs_context", "needs_context", false),
+            choice("reviewed", "reviewed", false),
+        ]
+    );
+    // May be empty and holds a value: that value selected, "Not set" offered.
+    assert_eq!(
+        shown(&row("reviewed", true)),
+        [
+            choice("", "Not set", false),
+            choice("needs_context", "needs_context", false),
+            choice("reviewed", "reviewed", true),
+        ]
+    );
+    // Must hold a value and is empty (a new record): the first value.
+    assert_eq!(
+        shown(&row("", false)),
+        [
+            choice("needs_context", "needs_context", true),
+            choice("reviewed", "reviewed", false),
+        ]
+    );
+    // Holds a value the schema no longer declares: kept, selected, first.
+    for nullable in [false, true] {
+        let offered = shown(&row("archived", nullable));
+        assert_eq!(offered[0], choice("archived", "archived", true));
+        assert_eq!(offered.iter().filter(|c| c.2).count(), 1, "{offered:?}");
+        assert_eq!(offered.len(), if nullable { 4 } else { 3 });
+    }
+}
+
+/// APP-090 review round 2: the whole path of the earlier finding, from the
+/// select the record page draws to the request storage receives. An enum
+/// that may be empty and is empty shows "Not set" selected; a browser posts
+/// the selected option's value under the field's name; the form boundary
+/// types that empty text as the null value, never as the first declared
+/// value. So a submit that leaves the select alone writes no value for it
+/// (storage admits the null value only for a nullable field: `compatible`).
+/// Choosing a value posts that value, and a field that must hold a value
+/// still starts on its first one.
+#[test]
+fn an_empty_nullable_enum_posts_the_null_value_from_its_select() {
+    let (command, _) = fixture_request();
+    let (app, work, id) = (
+        command["app_id"].as_str().unwrap(),
+        command["work_id"].as_str().unwrap(),
+        command["command_id"].as_str().unwrap(),
+    );
+    let spec = r#"{"type":"enum","values":["low","high"]}"#;
+    let row = |value: &str, nullable: bool| super::FieldRow {
+        id: "priority".into(),
+        kind: "enum".into(),
+        value: value.into(),
+        input: "value.priority".into(),
+        spec: spec.into(),
+        spec_input: "spec.priority".into(),
+        options: "low | high".into(),
+        nullable,
+        writable: true,
+        choices: Vec::new(),
+        nothing_to_choose: false,
+    };
+    // What a browser posts for an untouched select: its selected option.
+    let untouched = |row: &super::FieldRow| {
+        let offered = super::offered_choices(row);
+        let selected: Vec<_> = offered.iter().filter(|c| c.selected).collect();
+        assert_eq!(selected.len(), 1, "{offered:?}");
+        selected[0].value.clone()
+    };
+    let field = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+    let posted = |row: &super::FieldRow, chosen: &str| {
+        let fields = vec![
+            field("csrf", "token"),
+            field("idempotency_key", "0123456789abcdef0123456789abcdef"),
+            field("collection_id", "00000000-0000-4000-8000-0000000000ce"),
+            field(
+                "publication_id",
+                command["publication_id"].as_str().unwrap(),
+            ),
+            field("schema_id", "decision"),
+            field("schema_version_expected", "1"),
+            field("record_id", command["record_id"].as_str().unwrap()),
+            field("expected_record_version", "1"),
+            field("expected_work_version", "1"),
+            field(&row.input, chosen),
+            field(&row.spec_input, &row.spec),
+            field("value.note", "Edited note"),
+            field("spec.note", "{\"type\":\"text\"}"),
+        ];
+        let (request, _) = routes::parse_form_for_tests(&fields, app, work, id).unwrap();
+        request.values
+    };
+    // May be empty, is empty, left alone: the null value; the note is written.
+    let empty = row("", true);
+    assert_eq!(untouched(&empty), "");
+    assert_eq!(
+        posted(&empty, &untouched(&empty)),
+        json!([
+            {"field_id": "priority", "value": {"type": "null"}},
+            {"field_id": "note", "value": {"type": "text", "value": "Edited note"}},
+        ])
+    );
+    // A member who picks a value posts it.
+    assert_eq!(
+        posted(&empty, "high")[0],
+        json!({"field_id": "priority", "value": {"type": "enum", "value": "high"}})
+    );
+    // May be empty and holds a value, left alone: the held value, unchanged.
+    let held = row("high", true);
+    assert_eq!(
+        posted(&held, &untouched(&held))[0]["value"],
+        json!({"type": "enum", "value": "high"})
+    );
+    // A member who clears it ("Not set") posts the null value.
+    assert_eq!(posted(&held, "")[0]["value"], json!({"type": "null"}));
+    // Must hold a value and holds none: the first declared value.
+    let required = row("", false);
+    assert_eq!(
+        posted(&required, &untouched(&required))[0]["value"],
+        json!({"type": "enum", "value": "low"})
+    );
+}
+
 // --- APP-030: general generated forms --------------------------------------
 // The vector (`storage::command_qualification::FORM_PARITY`) holds three
 // forms of a general definition as the server renders them and the one

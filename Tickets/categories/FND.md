@@ -28,11 +28,11 @@ Released framework qualification, typed contracts and reproducible application s
 | 201 | [APP-199: Fewer transactions per read, and a server-advised refresh spread](../0-backlog/APP-199.md) | [PH09](../phases/PH09.md) | S15 | FND | P2 | M | Backlog | APP-191, APP-197 |
 | 202 | [APP-200: Record snapshot capacity follows the query worker's admission](../4-done/APP-200.md) | [PH09](../phases/PH09.md) | S15 | FND | P1 | S | Done | APP-198 |
 | 204 | [APP-202: Contract edition impl-2026-11-14.2: the participation grammar in both validators](../4-done/APP-202.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | M | Done | None |
-| 205 | [APP-203: One entry per person per key, and "open while" guards with server time](../0-backlog/APP-203.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | L | Backlog | APP-202 |
+| 205 | [APP-203: One entry per person per key, and "open while" guards with server time](../4-done/APP-203.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | L | Done | APP-202 |
 | 206 | [APP-204: Countdown, and a ranking by person scored against a reviewer-only key list](../4-done/APP-204.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | M | Done | APP-202 |
 | 207 | [APP-205: The reference picker in forms, and read-only stamped fields](../4-done/APP-205.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | S | Done | APP-202 |
-| 210 | [APP-208: Multi-select fields (stretch): checkboxes with per-option counts](../0-backlog/APP-208.md) | [PH09](../phases/PH09.md) | S15 | FND | P2 | S | Backlog | APP-202, APP-203, APP-204, APP-205 |
+| 210 | [APP-208: Multi-select fields (stretch): checkboxes with per-option counts](../4-done/APP-208.md) | [PH09](../phases/PH09.md) | S15 | FND | P2 | S | Done | APP-202, APP-203, APP-204, APP-205 |
 | 213 | [APP-211: No misleading score for a viewer who cannot read the key; grading by name in the record chooser](../4-done/APP-211.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | S | Done | APP-204, APP-205 |
-| 214 | [APP-213: A replacing entry keeps a reviewer's work; generated answer keys are private](../0-backlog/APP-213.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | S | Backlog | APP-203, APP-207 |
-| 244 | [APP-242: Participation validation rules: matches rankings require one entry per creator; transition creates cannot write key fields](../0-backlog/APP-242.md) | [PH09](../phases/PH09.md) | S15 | FND | P1 | M | Backlog | None |
+| 214 | [APP-213: A replacing entry keeps a reviewer's work; generated answer keys are private](../4-done/APP-213.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | S | Done | APP-203, APP-207 |
 | 248 | [APP-236: Already graded: a distinct, plain refusal when a locked entry is changed](../0-backlog/APP-236.md) | [PH09](../phases/PH09.md) | S15 | FND | P1 | M | Backlog | APP-213 |
+| 251 | [APP-242: Participation validation rules: matches rankings require one entry per creator; transition creates cannot write key fields](../0-backlog/APP-242.md) | [PH09](../phases/PH09.md) | S15 | FND | P1 | M | Backlog | APP-236 |
