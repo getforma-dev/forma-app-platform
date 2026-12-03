@@ -209,7 +209,6 @@ The independent review of this pull request found one MAJOR, three MINORs and th
 - **NIT, the head of #188:** this pull request merges only after #188. #188's head was still `c0e2262c` when these fixes were pushed; if it moves, the head in this pass's introduction is updated before the merge.
 - **NIT, generated files shared with #185 and #186:** no change. Whichever of #185, #186 and this pull request lands later reruns `board.py render` after rebasing.
 
-
 ## Pass 4 (2026-12-03)
 
 This pass goes through 23 tickets whose implementation is on `main` (integrations [#188](https://github.com/getforma-dev/forma-app-platform/pull/188) and [#195](https://github.com/getforma-dev/forma-app-platform/pull/195)) but which were not Done. For each it finds the exact reason, then either closes the ticket or writes one dated line that names what remains. Seven of the 23 close and 16 stay open; APP-105, which was not on the list, closes too, because it waited only on APP-099 and APP-100. The coordinator's delegate made these calls under Victor's 2026-11-28 delegation. The conventions of passes 1 to 3 apply, and so does pass 3's rule for a closing: every box ticked with evidence, moved, or `- [~]` with a dated note; every predecessor Done; and nothing missing that the ticket's own Verification asks for.
@@ -294,6 +293,7 @@ The independent review of this pull request found one MAJOR, one MINOR and four 
 - NIT, APP-235: "What changes" now says the list also holds one read-only operator check (APP-233), which the coordinator may run with Victor's word.
 - NIT, APP-221: its Log records that the review of this pull request read the review file against the merged diff and agreed.
 - NIT, commit trailers: **not changed.** The commits of this pull request carry "Co-Authored-By: Claude Fable 5.2", the name of the model that wrote them and the one the session's attribution rule gives; the workflow brief names "Claude Opus 5.5". Pushed history is not rewritten for this. The coordinator decides which name later briefs should carry.
+
 ## Pass 4 (2026-12-03): composed-app closure
 
 This pass maps the composed-app group, APP-155 to APP-160, to evidence clause by clause. The code is PR #38 (`d10cf899`), live since `9ee4a01` (2026-11-02) and extended since. The conventions of passes 1 to 3 apply. No migration, contract edition, infrastructure or deployment changed, no AWS call and no live model call was made, and no browser was driven. Tests were added, and one campaign's checks were extended; no production code changed.
