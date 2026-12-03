@@ -231,6 +231,9 @@ pub(crate) mod qualification;
 pub(crate) mod qualification_cases;
 #[cfg(test)]
 mod query_qualification;
+// APP-080 box 1: the two-process race coordinator (beacons, lock observations).
+#[cfg(test)]
+mod race_coordinator;
 #[cfg(test)]
 mod race_qualification;
 #[cfg(test)]

@@ -79,6 +79,8 @@ jobs:
         run: GENUI_COMMAND_REPORT="$RUNNER_TEMP/tenant-foundation/command.json" cargo test --locked -p forma-app-platform --lib storage::command_qualification::native_command_campaign -- --ignored --exact --nocapture
       - name: Qualify command races, revocation and restart (APP-014)
         run: GENUI_RACE_REPORT="$RUNNER_TEMP/tenant-foundation/race.json" cargo test --locked -p forma-app-platform --lib storage::race_qualification::native_race_campaign -- --ignored --exact --nocapture
+      - name: Qualify the two-process race coordinator (APP-080 box 1)
+        run: GENUI_RACE_COORDINATOR_REPORT="$RUNNER_TEMP/tenant-foundation/race-coordinator.json" cargo test --locked -p forma-app-platform --lib storage::race_coordinator::native_race_coordinator_campaign -- --ignored --exact --nocapture
       - name: Qualify the confined query child (APP-012)
         run: GENUI_QUERY_PYTHON="$GITHUB_WORKSPACE/app/runtime/.venv/bin/python" cargo test --locked -p forma-app-platform --lib query::tests::engine_child_campaign -- --ignored --exact --nocapture
       - name: Qualify authorized queries, receipts and release (APP-012)
