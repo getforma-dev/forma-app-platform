@@ -28,8 +28,8 @@ The [composition brief](../planning/app-model/composed-app.md) maps the referenc
 
 | Ticket | Outcome |
 | --- | --- |
-| [APP-155](../../Tickets/0-backlog/APP-155.md) | Coherent app shell and component placement across presentations |
-| [APP-156](../../Tickets/0-backlog/APP-156.md) | Typed component actions, builder target picker and safe modal forms |
+| [APP-155](../../Tickets/4-done/APP-155.md) | Coherent app shell and component placement across presentations |
+| [APP-156](../../Tickets/4-done/APP-156.md) | Typed component actions, builder target picker and safe modal forms |
 | [APP-157](../../Tickets/0-backlog/APP-157.md) | Persisted bounded appearance and accessible presets |
 | [APP-158](../../Tickets/0-backlog/APP-158.md) | Admitted record lists and explicit filter scope |
 | [APP-159](../../Tickets/0-backlog/APP-159.md) | Qualified record totals, trends, rankings and progress |

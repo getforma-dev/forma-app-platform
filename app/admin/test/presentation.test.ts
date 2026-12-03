@@ -159,3 +159,151 @@ test('preferences survive another member page/controller and storage events, but
  }
  a.dispose();b.dispose();assert.equal(first.root.querySelector('[data-component="summary"]')?.hidden,false,'disposing local presentation restores only its own hidden flags before view moves');
 })));
+
+// The focused checks of the 2026-12-03 composed-app closure (APP-155 boxes 2 to 4,
+// APP-156 boxes 2, 3 and 7, APP-157 box 5). They drive the one dispatcher above.
+const CSS = () => readFileSync(new URL('../src/styles/presentation.css', import.meta.url), 'utf8');
+function withoutRequests(run: (requests: unknown[]) => void) {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'fetch'), requests: unknown[] = [];
+  Object.defineProperty(globalThis, 'fetch', { configurable: true, writable: true, value: (...call: unknown[]) => { requests.push(call); return Promise.reject(new Error('no request is expected here')); } });
+  try { run(requests); } finally { if (prior) Object.defineProperty(globalThis, 'fetch', prior); else Reflect.deleteProperty(globalThis, 'fetch'); }
+}
+/** An app of any domain: one form (a field and its hidden command key) and read components. */
+function appFixture(definition: object, formId: string, readIds: string[]) {
+  const d = new D(), root = d.root; root.dataset.presentation = JSON.stringify(definition);
+  const header = d.createElement('div'); header.dataset.appPresentationHeader = '';
+  const parts = d.createElement('div'); parts.dataset.documentParts = '';
+  const components = new Map<string, E>();
+  for (const id of [...readIds, formId]) { const part = d.createElement('article'); part.dataset.component = id; components.set(id, part); parts.append(part); }
+  const input = d.createElement('input'); input.value = 'Unsent draft'; const key = d.createElement('input'); key.type = 'hidden'; key.value = 'original-key';
+  components.get(formId)!.append(input, key); root.append(header, parts);
+  return { root, parts, components, input, key };
+}
+
+test('a definition without presentation keeps every component in place and shows no action', () => dom(() => withoutRequests(requests => {
+  const { root, parts, form, input, key } = fixture(), summary = parts.children[0]; root.dataset.presentation = '{}';
+  const c = presentationFor(root as unknown as HTMLElement);
+  assert.equal(root.dataset.appPresentation, 'default');
+  assert.deepEqual([root.dataset.appMode, root.dataset.appAccent, root.dataset.appDensity, root.dataset.appFont], ['default', 'default', 'default', 'default']);
+  assert.equal(parts.children.length, 2); assert.equal(parts.children[0], summary); assert.equal(parts.children[1], form);
+  assert.equal(root.querySelector('[data-app-section]'), null); assert.equal(root.querySelector('[data-app-dialog-pool]'), null);
+  assert.equal(form.hidden, false); assert.equal(input.value, 'Unsent draft'); assert.equal(key.value, 'original-key');
+  // No action is declared, so no button exists; the empty area takes no room.
+  assert.equal(root.querySelector('[data-app-action]'), null);
+  assert.equal(root.querySelector('[data-app-actions]')!.children.length, 0);
+  assert.equal(root.querySelector('.app-description')!.hidden, true);
+  assert.ok(CSS().includes('.app-actions:empty { display:none; }'));
+  assert.equal(root.querySelector('dialog'), null); assert.equal(requests.length, 0); c.dispose();
+})));
+
+test('one dispatcher serves two unrelated apps from their definitions alone', () => dom(() => withoutRequests(requests => {
+  const expenses = { version: 1, sections: [{ id: 'main', components: ['spending'] }], actions: [
+    { id: 'primary', label: 'New expense', behavior: 'dialog', target: 'expense_form' }, { id: 'see', label: 'See spending', behavior: 'navigate', target: 'spending' }] };
+  const stock = { version: 1, sections: [{ id: 'main', components: ['stock_levels'] }], actions: [
+    { id: 'primary', label: 'Receive stock', behavior: 'dialog', target: 'stock_form' }, { id: 'who', label: 'Customer details', behavior: 'dialog', target: 'customer_details' },
+    { id: 'see', label: 'Stock levels', behavior: 'navigate', target: 'stock_levels' }] };
+  for (const [definition, formId, readIds] of [[expenses, 'expense_form', ['spending']], [stock, 'stock_form', ['stock_levels', 'customer_details']]] as const) {
+    const { root, components, input, key } = appFixture(definition, formId, [...readIds]);
+    const c = presentationFor(root as unknown as HTMLElement);
+    // Labels, order and behaviors are the definition's, nothing more.
+    assert.deepEqual(root.querySelectorAll('[data-app-action]').map(button => [button.dataset.appAction, button.textContent, button.attributes['aria-haspopup'] ?? '']),
+      definition.actions.map(action => [action.id, action.label, action.behavior === 'dialog' ? 'dialog' : '']));
+    for (const action of definition.actions) {
+      const target = components.get(action.target)!;
+      root.emit('click', root.querySelector(`[data-app-action="${action.id}"]`)!);
+      const dialog = root.querySelector('dialog');
+      if (action.behavior === 'navigate') { assert.equal(dialog, null); assert.equal(root.ownerDocument.activeElement, target); continue; }
+      assert.ok(dialog?.open); assert.equal(dialog.attributes['aria-label'], action.label);
+      // Exactly the declared component moved in, and no second copy exists.
+      assert.equal(dialog.querySelector('[data-component]'), target); assert.equal(root.querySelectorAll(`[data-component="${action.target}"]`).length, 1);
+      dialog.emit('cancel'); assert.equal(root.querySelector('dialog'), null);
+    }
+    assert.equal(input.value, 'Unsent draft'); assert.equal(key.value, 'original-key'); assert.equal(requests.length, 0); c.dispose();
+  }
+  // The dispatcher, the editor and the native header name no app domain.
+  for (const file of ['presentation.ts', 'editor.ts', 'header.tsx'])
+    assert.doesNotMatch(readFileSync(new URL(`../src/presentation/${file}`, import.meta.url), 'utf8'), /dining|meal|restaurant|expense|equipment/i, file);
+})));
+
+test('a forged button and a reader projection open nothing and send nothing', () => dom(() => withoutRequests(requests => {
+  // What the server releases to a reader who is not given the form: its action is gone.
+  const reader = { ...source, actions: source.actions.filter(action => action.target !== 'form') };
+  const { root, parts, form, input, key } = fixture(); root.dataset.presentation = JSON.stringify(reader);
+  const c = presentationFor(root as unknown as HTMLElement);
+  assert.deepEqual(root.querySelectorAll('[data-app-action]').map(button => button.dataset.appAction), ['overview']);
+  for (const forged of ['create', 'unknown', '../other_work', '']) {
+    const button = root.ownerDocument.createElement('button'); button.dataset.appAction = forged; parts.append(button);
+    const event = root.emit('click', button);
+    assert.equal(event.defaultPrevented, false, forged); assert.equal(root.querySelector('dialog'), null, forged);
+    assert.equal(root.querySelectorAll('[data-component="form"]').length, 1); assert.ok(parts.contains(form));
+    button.remove();
+  }
+  // The permitted read navigation still works, and nothing was submitted or requested.
+  root.emit('click', root.querySelector('[data-app-action="overview"]')!);
+  assert.equal(root.ownerDocument.activeElement, root.querySelector('[data-component="summary"]')); assert.equal(root.querySelector('dialog'), null);
+  assert.equal(input.value, 'Unsent draft'); assert.equal(key.value, 'original-key'); assert.equal(requests.length, 0); c.dispose();
+  // Opening, closing and reopening the declared form sends nothing either.
+  const member = fixture(), m = presentationFor(member.root as unknown as HTMLElement);
+  for (let round = 0; round < 3; round++) {
+    member.root.emit('click', member.root.querySelector('[data-app-action="create"]')!);
+    const dialog = member.root.querySelector('dialog')!; assert.equal(dialog.querySelector('[data-component="form"]'), member.form);
+    dialog.emit('cancel'); assert.equal(member.root.querySelector('dialog'), null);
+  }
+  assert.equal(member.key.value, 'original-key'); assert.equal(member.input.value, 'Unsent draft'); assert.equal(requests.length, 0); m.dispose();
+})));
+
+test('no theme combination changes the actions, the dialog or the invalidation', () => dom(() => {
+  const modes = ['default', 'light', 'dark'], accents = ['default', 'green', 'crimson', 'amber', 'cyan', 'violet', 'rose', 'ice', 'slate'];
+  const densities = ['default', 'compact', 'comfortable', 'spacious'], fonts = [undefined, 'default', 'mono'];
+  let combinations = 0;
+  for (const mode of modes) for (const accent of accents) for (const density of densities) for (const font of fonts) {
+    const theme = font === undefined ? { mode, accent, density } : { mode, accent, density, font };
+    const { root, form, input, key } = fixture(); root.dataset.presentation = JSON.stringify({ ...source, theme });
+    const c = presentationFor(root as unknown as HTMLElement);
+    assert.deepEqual([root.dataset.appMode, root.dataset.appAccent, root.dataset.appDensity, root.dataset.appFont], [mode, accent, density, font ?? 'default']);
+    assert.deepEqual(root.querySelectorAll('[data-app-action]').map(button => [button.dataset.appAction, button.textContent]), [['create', 'Log something'], ['overview', 'Overview']]);
+    root.emit('click', root.querySelector('[data-app-action="create"]')!);
+    const dialog = root.querySelector('dialog')!; assert.ok(dialog.open); assert.ok(dialog.contains(form));
+    // Losing authority clears the header, the dialog and the definition under every theme.
+    invalidatePresentation(root as unknown as HTMLElement);
+    assert.equal(root.querySelector('dialog'), null); assert.equal(root.querySelector('[data-app-action]'), null); assert.equal(root.dataset.presentation, '{}');
+    assert.equal(input.value, 'Unsent draft'); assert.equal(key.value, 'original-key'); c.dispose(); combinations++;
+  }
+  assert.equal(combinations, 3 * 9 * 4 * 3);
+  // A token outside the lists is no theme at all: the whole presentation falls back.
+  for (const theme of [{ mode: 'dark', accent: 'green', density: 'compact', font: 'serif' }, { mode: 'dark;--app-ink:url(x)' }, { accent: 'green', onclick: 'x' }, { density: '0' }]) {
+    const { root } = fixture(); applyPresentationTheme(root as unknown as HTMLElement, JSON.stringify({ ...source, theme }));
+    assert.deepEqual([root.dataset.appPresentation, root.dataset.appMode, root.dataset.appAccent, root.dataset.appDensity, root.dataset.appFont], ['default', 'default', 'default', 'default', 'default']);
+  }
+}));
+
+test('reduced motion and the narrow layout cover the composed app and its dialog whatever the theme', () => {
+  const css = CSS();
+  const reduced = css.split('\n').find(line => line.startsWith('@media(prefers-reduced-motion:reduce)')) ?? '';
+  assert.equal(reduced, '@media(prefers-reduced-motion:reduce) { .composed-app *,.app-component-dialog * { scroll-behavior:auto;transition:none!important;animation:none!important; } }');
+  const narrow = css.split('\n').find(line => line.startsWith('@media(max-width:640px)')) ?? '';
+  for (const rule of ['.app-section-grid { grid-template-columns:minmax(0,1fr); }', '.app-section-grid>[data-component] { grid-column:1!important; }', '.app-component-dialog { width:calc(100vw - 1rem);max-height:calc(100dvh - 1rem); }'])
+    assert.ok(narrow.includes(rule), rule);
+  // Neither rule is keyed on a theme token, so no published theme can switch it off.
+  assert.doesNotMatch(reduced + narrow, /data-app-(mode|accent|density|font)/);
+  // No theme rule sets motion back or hides the focus ring, a receipt or a refusal.
+  for (const line of css.split('\n').filter(line => /\[data-app-(mode|accent|density|font)=/.test(line)))
+    assert.doesNotMatch(line, /transition|animation|outline:\s*(none|0)|display:\s*none|visibility:\s*hidden|pointer-events/, line);
+});
+
+test('accent text, refusals and muted text keep 4.5:1 on the page and the panel for every accent and mode', () => {
+  const css = CSS();
+  const lum = (hex: string) => { const c = hex.slice(1).match(/../g)!.map(v => parseInt(v, 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return c[0]! * .2126 + c[1]! * .7152 + c[2]! * .0722; };
+  const ratio = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const long = (hex: string) => hex.length === 7 ? hex : '#' + [...hex.slice(1)].map(c => c + c).join('');
+  const base = (selector: string) => { const line = css.split('\n').find(line => line.startsWith(selector + ' {')) ?? ''; return (name: string) => long(line.match(new RegExp(`--app-${name}:(#[a-f0-9]{3,6})`))![1]!); };
+  let measured = 0;
+  for (const [mode, token] of [['light', base('.composed-app,[data-presentation]')], ['dark', base('[data-app-mode=dark]')]] as const) {
+    const grounds = [token('bg'), token('panel')];
+    // Links and receipt summaries draw the accent; refusals draw --app-bad; labels and states draw the muted ink.
+    const accents = [token('accent'), ...[...css.matchAll(/(\[data-app-mode=dark\])?\[data-app-accent=[a-z]+\] \{ --app-accent:(#[a-f0-9]{6})/g)].filter(m => (mode === 'dark') === !!m[1]).map(m => m[2]!)];
+    assert.equal(accents.length, 9, mode);
+    for (const ground of grounds) for (const ink of [...accents, token('bad'), token('muted'), token('ink')]) { assert.ok(ratio(ink, ground) >= 4.5, `${mode} ${ink} on ${ground}`); measured++; }
+  }
+  assert.equal(measured, 2 * 2 * 12);
+});

@@ -208,3 +208,40 @@ The independent review of this pull request found one MAJOR, three MINORs and th
 - **NIT, `ISO_DATE`:** the comment and this record now say "well-formed", and `test_every_moved_or_carried_date_on_the_board_is_a_real_day` parses each date with `datetime.date.fromisoformat`.
 - **NIT, the head of #188:** this pull request merges only after #188. #188's head was still `c0e2262c` when these fixes were pushed; if it moves, the head in this pass's introduction is updated before the merge.
 - **NIT, generated files shared with #185 and #186:** no change. Whichever of #185, #186 and this pull request lands later reruns `board.py render` after rebasing.
+
+
+## Pass 4 (2026-12-03): composed-app closure
+
+This pass maps the composed-app group, APP-155 to APP-160, to evidence clause by clause. The code is PR #38 (`d10cf899`), live since `9ee4a01` (2026-11-02) and extended since. The conventions of passes 1 to 3 apply. No migration, contract edition, infrastructure or deployment changed, no AWS call and no live model call was made, and no browser was driven. Tests were added, and one campaign's checks were extended; no production code changed.
+
+**The review.** [`evidence/APP-160/independent-review-2026-12-03.md`](../../evidence/APP-160/independent-review-2026-12-03.md) is the independent review these tickets ask for, of the code on `main` at `14a5cd03`: who may make a button do something, who may read record lists and summaries as a member and as a guest, whether an appearance token can give a right, and whether refusals are uniform. Verdict GO_WITH_NITS: no blocker, no major, three minor findings and four nits. The minor findings are follow-up lines in APP-160's Log, which stays open.
+
+**Tests added.** Four Rust tests in `app/src/composer/presentation.rs`, six tests in `app/admin/test/presentation.test.ts`, and one set of assertions in the composer campaign (`app/src/storage/work_presentation_checks.rs`). Each Rust and browser test was shown to fail against a deliberate break, once. The composer campaign passed with the added assertions (26 checks).
+
+### Closed: 2
+
+| Ticket | What closed it |
+| --- | --- |
+| [APP-155](../../Tickets/4-done/APP-155.md) | Five boxes ticked, box 4 carried to APP-235. Every predecessor was Done. |
+| [APP-156](../../Tickets/4-done/APP-156.md) | Seven boxes ticked, box 6 carried to APP-235. APP-155 closed first. |
+
+### Not closed, and what remains
+
+| Ticket | Ticked or carried today | What remains |
+| --- | --- | --- |
+| APP-157 | Boxes 2 to 5 | **Box 1.** The clause says a member "previews and explicitly saves". Edit app saves and has no preview. This needs a preview, or a recorded decision that a save with no preview is accepted. It is the only thing holding APP-157. |
+| APP-158 | Box 6; box 7 carried | Boxes 1 to 5, each with a named gap in its Log. Predecessors APP-020 and APP-025. |
+| APP-159 | Boxes 6, 7 and 8 | Box 1 (a mixed-currency refusal and other negatives are not mapped). Predecessors APP-158, APP-021, APP-023 and APP-024. |
+| APP-160 | Boxes 1, 2, 4 and 9; box 5 carried | Boxes 3, 6, 7 and 8, each with a named gap in its Log. Predecessors APP-157, APP-158 and APP-159. |
+
+### Calls made here
+
+1. **A screen-reader clause is carried whole.** Four boxes mix a screen-reader pass with keyboard, narrow-width and other checks (APP-155 box 4, APP-156 box 6, APP-158 box 7, APP-160 box 5). Each is carried whole and verbatim to APP-235, as APP-027's was, and not split. The source box lists the parts already proven, and the words in brackets on APP-235 say what is left.
+2. **The hosted guest page is APP-234's.** APP-155 box 1 says "authorized guest URL" and its Verification keeps local evidence apart from hosted acceptance. It is ticked from the local guest run with that limit written on the box. No clause moved to APP-234. A Log line there asks that its recipient-view item be run on a composed app.
+3. **APP-156 box 2 is ticked with a limit.** In the 2026-11-01 browser run the second app's button came from its template. Changing a button in two unrelated apps is proven at the editor, admission and dispatcher seams by tests, not by a second browser journey.
+4. **A chart's exact alternative is its own list of exact values, with the receipt** (APP-159 box 8, APP-160 box 4). There is no separate table.
+5. **APP-157 box 1 is not ticked** for the one word "previews". The coordinator may decide the save without a preview is enough; that decision is not made here.
+6. **Two leftover boxes under Verification** (APP-156 and APP-157, "Complete the manual…" and "Complete the remaining…") are `- [~]` Superseded: each only pointed back at the acceptance boxes.
+
+**Counts.** Closed: 2. Boxes ticked: 24 (APP-155 five, APP-156 seven, APP-157 four, APP-158 one, APP-159 three, APP-160 four). Clauses carried to APP-235: 4. New tickets: none.
+

@@ -1,6 +1,6 @@
 //! Real storage regressions reused by the composer campaign.
 use super::{
-    definition_qualification::request,
+    definition_qualification::{request, AUTHOR},
     qualification::Fixture,
     qualification_cases::{check, ORG, OTHER, PRINCIPAL},
     *,
@@ -100,6 +100,41 @@ pub(super) async fn run(
             .await,
         Err(Error::Denied)
     ));
+    // 2026-12-03 composed-app closure (APP-157 box 3): an active member of
+    // the same organization who does not own the app is never offered the
+    // editor, and cannot adopt a publication by replaying the owner's exact
+    // premises. The work is read back unchanged below.
+    let unrelated = request(stores, ORG, AUTHOR, 1);
+    match stores
+        .workspace
+        .work_presentation(&unrelated, app, work)
+        .await
+    {
+        Err(Error::Denied) => {}
+        Ok(seen) => assert!(!seen.can_edit),
+        Err(other) => panic!("a member who is not the owner: {other:?}"),
+    }
+    for candidate in [&left, &right] {
+        assert_eq!(
+            stores
+                .workspace
+                .adopt_presentation(&unrelated, app, work, &before, candidate)
+                .await,
+            Err(Error::Denied)
+        );
+    }
+    assert_eq!(
+        stores
+            .workspace
+            .work_presentation(member, app, work)
+            .await
+            .map(|now| (now.publication, now.version, now.digest)),
+        Ok((
+            before.publication.clone(),
+            before.version,
+            before.digest.clone()
+        ))
+    );
     let (a, b) = tokio::join!(
         stores
             .workspace

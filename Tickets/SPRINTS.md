@@ -2,7 +2,7 @@
 
 Sprints are ordered scope batches within the [implementation phases](PHASES.md), not calendar promises. Scheduling and capacity are agreed at sprint entry. Later batches are forecasts; split work before selection when it exceeds five focused days.
 
-Current board: Backlog: 115, Selected: 0, In progress: 4, In review: 4, Done: 118, Blocked: 4.
+Current board: Backlog: 113, Selected: 0, In progress: 4, In review: 4, Done: 120, Blocked: 4.
 
 | Sprint | Phase | Outcome | Tickets |
 |---|---|---|---|
