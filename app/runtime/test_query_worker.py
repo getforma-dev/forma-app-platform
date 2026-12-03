@@ -227,7 +227,7 @@ class EngineChild(unittest.TestCase):
         unknown = self.child(self.request(self.typed(nowhere, counted, self.ratio("total", {"type": "constant", "value": "10", "unit": "minute"}))))
         self.assertEqual(unknown["rows"], [[None, "0", None]])
         # 0 events over ten minutes is an exact zero.
-        none = self.child(self.request(self.typed(nowhere, counted, self.ratio("events"))))
+        none = self.child(self.request(self.typed(nowhere, counted, self.ratio("events", output_unit="event_per_minute"))))
         self.assertEqual(none["rows"], [[None, "0", "0/10"]])
 
     def test_ratio_over_an_unknown_value_is_refused_never_computed_over_the_rest(self):
@@ -254,15 +254,16 @@ class EngineChild(unittest.TestCase):
         self.assertNotIn("rows", refused)
         for numerator, denominator in (("events", "times"), ("times", "events")):
             counted = run(self.aggregate(events=("count", "bytes"), times=("count", "time")),
-                          self.ratio(numerator, {"type": "measure", "id": denominator}))
+                          self.ratio(numerator, {"type": "measure", "id": denominator}, output_unit="event_per_row"))
             self.assertEqual((counted["outcome"], counted["reason"]), ("refused", "unknown_value_in_aggregate"), numerator)
         # APP-021 (ADR-009 D9.7, m9): a `sum` no ratio reads refuses as well; until APP-021 it was
         # computed over the known values (`5`). A `max` no ratio reads is over the known values,
         # and a ratio over known columns runs.
-        summed = run(self.aggregate(total=("sum", "bytes"), times=("count", "time")), self.ratio("times"))
+        # (Review of PR #212: a count's own word is never `byte`, the unit of a field of this input.)
+        summed = run(self.aggregate(total=("sum", "bytes"), times=("count", "time")), self.ratio("times", output_unit="row_per_minute"))
         self.assertEqual((summed["outcome"], summed["reason"]), ("refused", "unknown_value_in_aggregate"))
         self.assertNotIn("rows", summed)
-        known = run(self.aggregate(largest=("max", "bytes"), times=("count", "time")), self.ratio("times"))
+        known = run(self.aggregate(largest=("max", "bytes"), times=("count", "time")), self.ratio("times", output_unit="row_per_minute"))
         self.assertEqual(known["rows"], [["5", "2", "2/10"]])
 
     def test_ratio_shapes_outside_the_grammar_are_refused_with_one_code(self):
@@ -322,7 +323,7 @@ class EngineChild(unittest.TestCase):
             self.assertEqual(str(refusal.exception), "ratio_refused", label)
         # APP-021: the declared unit follows the operands (`test_a_ratio_unit_is_derived_...`).
         for operation in (self.ratio("payments", by("total_bytes"), output_unit="payment_per_byte"), self.ratio("total_bytes", by("payments")),
-                          self.ratio("payments")):
+                          self.ratio("payments", output_unit="payment_per_minute")):
             derived = query_engine.compile_plan(self.typed(measures, operation), "unread.parquet", fields=fields)[2]
             self.assertEqual([ratio["output"] for ratio in derived["ratios"]], ["rate"])
 
@@ -583,9 +584,29 @@ class EngineChild(unittest.TestCase):
             "no counted side": self.ratio(denominator=by("events"), output_unit="byte_per_"),
             "a count over a count with no relation": self.ratio("events", by("events"), output_unit="ratio"),
             "another constant unit": self.ratio(denominator={"type": "constant", "value": "10", "unit": "minute"}, output_unit="byte_per_second"),
+            # Review of PR #212: a count's own word is never the unit of a field of the input, and never a rate.
+            "a count shown as bytes a minute": self.ratio("events", output_unit="byte_per_minute"),
+            "a count shown as a rate a minute": self.ratio("events", output_unit="byte_per_minute_per_minute"),
+            "a count over a count shown as bytes": self.ratio("events", by("events"), output_unit="byte_per_row"),
+            "a count over a count shown per byte": self.ratio("events", by("events"), output_unit="event_per_byte"),
+            "a count over a constant shown as bytes": self.ratio("events", thousand, output_unit="byte_per_kilobyte"),
+            "a counted side that is itself a rate": self.ratio(denominator=by("events"), output_unit="byte_per_event_per_row"),
+            "a count over a count in three words": self.ratio("events", by("events"), output_unit="event_per_row_per_row"),
+            "a counted side that is the word per": self.ratio(denominator=by("events"), output_unit="byte_per_per"),
         }
         for label, operation in refused.items():
             self.refusal(self.request(self.typed(total, operation)), "unit_refused", label)
+        # The same for a decimal field's unit and a money field's currency: a count of expenses is not dollars.
+        ledger = [{"id": "time", "value_type": {"type": "timestamp"}, "nullable": False},
+                  {"id": "amount", "value_type": {"type": "money", "currency": "USD", "minor_unit_exponent": 2}, "nullable": False},
+                  {"id": "share", "value_type": {"type": "decimal", "scale": 4, "unit": "percent"}, "nullable": False}]
+        counted = {"type": "aggregate", "group_by": [], "measures": [
+            {"id": "expenses", "operation": "count", "field": {"input_id": "events", "field_id": "amount"}}]}
+        query_engine.compile_plan(self.typed(counted, self.ratio("expenses", output_unit="expense_per_minute")), "unread.parquet", fields=ledger)
+        for unit in ("usd_per_minute", "percent_per_minute"):
+            with self.assertRaises(query_engine.Refused, msg=unit) as refused_unit:
+                query_engine.compile_plan(self.typed(counted, self.ratio("expenses", output_unit=unit)), "unread.parquet", fields=ledger)
+            self.assertEqual(str(refused_unit.exception), "unit_refused", unit)
         # A filter literal in another unit, or a decimal literal at another scale, is never compared as a bare number.
         bits = {"type": "filter", "field": {"input_id": "events", "field_id": "bytes"}, "comparison": "gte",
                 "value": {"type": "integer", "unit": "bit", "value": "8"}}
@@ -639,6 +660,17 @@ class EngineChild(unittest.TestCase):
             query["window"].update({"start": "2026-10-21T10:00:00Z", "end": text})
             self.refusal(self.request(query), "window_refused", repr(text))
             self.refusal(self.request(self.typed(self.at("gte", text), total, window=False)), "literal_not_qualified", repr(text))
+        # A date literal is the contract's fixed-width `YYYY-MM-DD` in ASCII digits (review of PR #212):
+        # `date.fromisoformat` alone also reads the basic format and an ISO week date.
+        due = [{"id": "due", "value_type": {"type": "date"}, "nullable": False}]
+        on = lambda value: self.typed({"type": "filter", "field": {"input_id": "events", "field_id": "due"}, "comparison": "lt",  # noqa: E731
+                                       "value": {"type": "date", "value": value}}, window=False)
+        query_engine.compile_plan(on("2026-10-22"), "unread.parquet", fields=due)
+        for text in ("20261022", "2026-W43-4", "2026W434", "２０２６-10-22", "2026-10-2٢", "2026-1-2", "2026-10-22T00:00:00",
+                     "2026-10-22 ", "2026-10-22\n", "2026-02-31", "0000-01-01", 20261022, None):
+            with self.assertRaises(query_engine.Refused, msg=repr(text)) as refused_date:
+                query_engine.compile_plan(on(text), "unread.parquet", fields=due)
+            self.assertEqual(str(refused_date.exception), "literal_not_qualified", repr(text))
         # A stored time column that is not the normalized naive-UTC TIMESTAMP is not read as one.
         stored = {
             "a zoned column": "TIMESTAMPTZ '2026-10-22 10:01:00+02'",

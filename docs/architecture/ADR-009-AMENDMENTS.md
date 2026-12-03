@@ -212,3 +212,28 @@ Victor delegated product and design calls on 2026-11-28. Claude decided these wh
 The ledger's "Cancel authority", R-M1, R-m1 and R-m3 sections and E11 are unchanged. J5 replaces the claim order within an organization.
 
 Revised 2026-12-02, before merge, after an independent review of the design's pull request (#172): the J4, J5, J7, J8, J9, J10, J11 and J12 rows above carry the review's fixes. Three more rules sit in the design and supersede nothing here: a finish that fails on a constraint writes `failed` / `commit_refused` in a new fenced transaction, and a panic `handler_panic` (design §3.3); a key outside staging is minted per claim and a refused finish deletes it (§3.4); revoking an agent token stops the jobs it enqueued, and a composer handler rereads the member's standing before each model call (§3.6).
+
+## 2026-12-03: a plain count of a field counts its known values (D9.7; APP-021, review of PR #212)
+
+Victor delegated product and design calls on 2026-11-28. Claude decided this while applying the independent review of [APP-021](../../Tickets/0-backlog/APP-021.md)'s pull request (#212), which found that the engine and ADR-009 disagreed. It takes effect when that pull request merges.
+
+**Amended:** ADR-009:120, "A sum, count or ratio over a column holding any unknown value is refused with `unknown_value_in_aggregate`, never computed over the rest (m9)."
+
+**The rule from this date.**
+- A `sum` over a column holding any unknown value is refused with `unknown_value_in_aggregate`, with or without a ratio.
+- A `ratio` is refused with the same code when any measure it reads, a `count` or a `sum`, is over a column holding an unknown value.
+- A plain `count` of a field, one that no ratio reads, is the number of rows whose value is known. It is not refused. `min` and `max` of a field are over its known values, as before.
+
+**Why.**
+- A sum that leaves a value out shows a total that treats the missing value as zero. That is a hidden assumption, so it refuses.
+- A count of a field says how many values are known. It assumes nothing about the missing ones.
+- A ratio divides one measure by another. If one of them left rows out, the two would describe different sets of rows, so a ratio refuses.
+- Refusing a plain count would turn working cards into refusals: the pitch library's `incident-timeline` `totals` view counts `minutes_to_resolve`, which is empty for an open incident, and so would any member's card that counts an optional field.
+
+**Cost.**
+- The same `count(field)` runs alone and refuses when a ratio reads it.
+- A card that counts an optional field does not say how many rows had no value. A definition that means "rows" counts a field that is never empty.
+
+**The other choice, not taken:** keep D9.7's sentence, refuse every count over an unknown value, and change `incident-timeline` to count a field that is never empty. It changes a published library definition and every member card that counts an optional field, for no gain in truth: the count shown today is already exact for what it counts.
+
+**Tests** (`app/runtime/test_query_worker.py`): `test_a_sum_over_an_unknown_value_is_refused_with_or_without_a_ratio` (the sum refuses alone, per group and beside a `max`; `count`, `min` and `max` of the same column are `1`, `5`, `5`) and `test_ratio_over_an_unknown_value_is_refused_never_computed_over_the_rest` (a count that a ratio reads refuses). `app/runtime/query_engine.py`, deviation 8, "Unknown values", cites this section.

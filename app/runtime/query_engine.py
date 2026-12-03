@@ -69,7 +69,10 @@ evidence/APP-012/README.md, are:
    - Units. A ratio's `output_unit` is `<numerator unit>_per_<denominator
      unit>`: the unit of the summed integer field, `minute` for the window,
      the declared unit of a constant; a `count` has no declared unit, so its
-     side is the definition's own word. Anything else is `unit_refused`
+     side is the definition's own word. That word is never the unit of an
+     integer or decimal field of the input, never the currency of a money
+     field, and never holds the word `per` (a count of events is not
+     `byte_per_minute`; review of PR #212). Anything else is `unit_refused`
      (bytes are never relabelled bits or kilobytes). A filter literal in
      another unit or at another decimal scale is `unit_refused`.
    - Currency. A money field that is not USD at exponent 2, and a money
@@ -77,13 +80,25 @@ evidence/APP-012/README.md, are:
    - Instants. A window bound and a timestamp literal are the contract's
      fixed-width `YYYY-MM-DDTHH:MM:SSZ` in ASCII digits (`INSTANT`);
      `strptime` alone also reads a short field, a lowercase `t`/`z` and a
-     non-ASCII digit.
+     non-ASCII digit. A date literal is the fixed-width `YYYY-MM-DD` in
+     ASCII digits (`DATE`); `date.fromisoformat` alone also reads the basic
+     format and an ISO week date.
    - Stored types. Before the query runs, every declared column of the
      Parquet file must be stored as its normalized type (`PHYSICAL`): a
      timestamp as naive-UTC TIMESTAMP (`timestamp_refused`), a number as an
      exact signed integer of at most 64 bits (`inexact_number_refused`),
-     anything else `source_type_refused`. A records input declares its own
-     column types in `read_json` and is not described again.
+     anything else `source_type_refused`.
+   - Record cells (review of PR #212). A records input has no stored types:
+     `read_json` casts whatever the snapshot holds (it reads the JSON number
+     1.5 as 2, `true` as 1 and `"0x10"` as 16, drops an offset and reads a
+     short hour). Before the query runs, the raw JSON of every declared cell
+     of the snapshot must therefore be the scalar the parent writes
+     (`RECORD_CELL`, `storage/record_query.rs`): a number as the contract's
+     canonical integer text of at most 38 digits (`inexact_number_refused`),
+     an instant as the fixed-width text of a real calendar second
+     (`timestamp_refused`), a date as `YYYY-MM-DD`, a boolean as a JSON
+     boolean and a text as a JSON string (`source_type_refused`). An unknown
+     value is JSON null.
    - Numbers. A JSON number in the request is a safe integer or the request
      is `number_refused`; `limit.rows` and `time_bucket.seconds` are JSON
      integers. A released integer has at most 38 digits
@@ -92,9 +107,13 @@ evidence/APP-012/README.md, are:
      fraction of a second (`timestamp_refused`).
    - Unknown values. Every `sum` counts its field's unknown values in a
      hidden column and refuses with `unknown_value_in_aggregate` (ADR-009
-     D9.7, m9), with or without a ratio. `count`, `min` and `max` of a field
-     are over its known values, which is what they are declared to be; a
-     `count` or a `sum` a ratio reads still refuses.
+     D9.7, m9), with or without a ratio. `min` and `max` of a field are over
+     its known values. So is a plain `count` of a field. ADR-009 D9.7's
+     locked sentence also refuses a count; its amendment of 2026-12-03
+     (docs/architecture/ADR-009-AMENDMENTS.md, "a plain count of a field
+     counts its known values") controls, and this engine follows the
+     amendment, not the locked sentence. A `count` or a `sum` a ratio reads
+     still refuses.
 
 Protocol: one JSON request on stdin, exactly one JSON line on stdout. The
 child runs with an empty environment, its three pipes and nothing else
@@ -132,6 +151,8 @@ LOCAL_ID = re.compile(r"[a-z][a-z0-9_]{0,63}")
 INTEGER_LITERAL = re.compile(r"-?[0-9]{1,64}")
 # The contract's instant (deviation 8): fixed-width UTC whole seconds in ASCII digits.
 INSTANT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+# The contract's date (deviation 8): fixed-width in ASCII digits, then the calendar.
+DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 # forma-json-v1's safe integer, the only JSON number a request may carry (deviation 8).
 MAX_SAFE_INTEGER = 2**53 - 1
 # The normalized stored type of each contract type (`library_sources.py`, `box_normalize.py`;
@@ -142,6 +163,18 @@ PHYSICAL = {"text": ("VARCHAR",), "enum": ("VARCHAR",), "boolean": ("BOOLEAN",),
             "decimal": EXACT_INTEGERS, "date": ("DATE",), "timestamp": ("TIMESTAMP",)}
 STORED_REFUSAL = {"timestamp": "timestamp_refused", "integer": "inexact_number_refused", "money": "inexact_number_refused",
                   "decimal": "inexact_number_refused"}
+# The raw JSON of a records snapshot cell, as the Rust parent writes it (deviation 8, "Record
+# cells"): fixed RE2 patterns of this engine, matched whole. The integer is the contract's
+# canonical text (`contracts/schema.json`: no leading zero, no `-0`, at most 38 digits).
+RECORD_INTEGER = '"(0|-?[1-9][0-9]{0,37})"'
+RECORD_TEXT = '(?s)".*"'
+RECORD_CELL = {"text": RECORD_TEXT, "enum": RECORD_TEXT, "multi_enum": RECORD_TEXT, "boolean": "true|false",
+               "integer": RECORD_INTEGER, "money": RECORD_INTEGER, "decimal": RECORD_INTEGER,
+               "date": '"[0-9]{4}-[0-9]{2}-[0-9]{2}"', "timestamp": '"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"'}
+# The calendar check of a cell that matched: its text inside the quotes (first character, length)
+# must be what DuckDB writes back for the value it read, so `24:00:00` (read as the next day) and
+# 31 February are no cells; year 0000 is no contract year.
+RECORD_CALENDAR = {"date": (2, 10, "DATE", "%Y-%m-%d"), "timestamp": (2, 20, "TIMESTAMP", "%Y-%m-%dT%H:%M:%SZ")}
 MAX_FIELDS = 32
 POLICY = {"threads": 2, "memory_limit": "1GiB", "max_temp_directory_size": "2GiB", "enable_external_access": False,
           "autoinstall_known_extensions": False, "autoload_known_extensions": False, "allow_unsigned_extensions": False,
@@ -209,17 +242,34 @@ def unsafe_number(text):
     raise Refused("number_refused")
 
 
-def ratio_unit(output_unit, numerator, denominator):
+def declared_units(types):
+    """The words a field of this input already gives a meaning (deviation 8): the unit of each
+    integer and decimal field, and each money field's currency in lower case."""
+    words = set()
+    for value_type in types.values():
+        word = value_type.get("unit") if value_type["type"] in ("integer", "decimal") else value_type.get("currency")
+        if value_type["type"] in NUMERIC and isinstance(word, str):
+            words.add(word.lower())
+    return words
+
+
+def counted_side(word, declared):
+    """A count's side of a ratio unit: the definition's own word. It is never empty, never a word
+    a field of the input declares (a count of events is not bytes), and never a rate itself."""
+    return bool(word) and word not in declared and "per" not in word.split("_")
+
+
+def ratio_unit(output_unit, numerator, denominator, declared=frozenset()):
     """Whether a ratio's declared unit is `<numerator>_per_<denominator>` (deviation 8). `None` is a
-    count: it has no declared unit, so its side is any non-empty word of the definition."""
+    count: it has no declared unit, so its side is the definition's own word (`counted_side`)."""
     if numerator is not None and denominator is not None:
         return output_unit == f"{numerator}_per_{denominator}"
     if numerator is not None:
-        return output_unit.startswith(numerator + "_per_") and len(output_unit) > len(numerator) + 5
+        return output_unit.startswith(numerator + "_per_") and counted_side(output_unit[len(numerator) + 5:], declared)
     if denominator is not None:
-        return output_unit.endswith("_per_" + denominator) and len(output_unit) > len(denominator) + 5
+        return output_unit.endswith("_per_" + denominator) and counted_side(output_unit[:-len(denominator) - 5], declared)
     head, separator, tail = output_unit.partition("_per_")
-    return bool(head and separator and tail)
+    return bool(separator) and counted_side(head, declared) and counted_side(tail, declared)
 
 
 def integer_literal(text):
@@ -246,7 +296,9 @@ def literal_parameter(value, value_type):
             raise Refused("literal_not_qualified") from None
         return value["value"], "::TIMESTAMP"
     if kind == "date":
-        require(isinstance(value.get("value"), str), "literal_not_qualified")
+        # Deviation 8: the fixed-width grammar first; `fromisoformat` alone also reads `20261022`
+        # and an ISO week date, which would reach `?::DATE` and end as an engine failure.
+        require(isinstance(value.get("value"), str) and DATE.fullmatch(value["value"]) is not None, "literal_not_qualified")
         try:
             datetime.date.fromisoformat(value["value"])
         except ValueError:
@@ -465,7 +517,7 @@ def compile_plan(query, source_path, input_id="events", fields=FIELDS, records=F
             else:
                 raise Refused("ratio_refused")
             # Deviation 8: the declared unit is derived from the operands, never a conversion.
-            require(ratio_unit(op["output_unit"], unit_of(op["numerator"]), per), "unit_refused")
+            require(ratio_unit(op["output_unit"], unit_of(op["numerator"]), per, declared_units(types)), "unit_refused")
             ratios.append({"output": output, "numerator": op["numerator"], **divisor})
         else:
             raise Refused(f"operator {kind} is not qualified (no fallback)")
@@ -561,6 +613,27 @@ def check_stored_types(connection, path, types):
         require(stored[name] in PHYSICAL[value_type["type"]], STORED_REFUSAL.get(value_type["type"], "source_type_refused"))
 
 
+def check_record_cells(connection, path, types):
+    """Deviation 8, "Record cells": every declared cell of the snapshot is the scalar the parent
+    writes, or the query does not run. Each column is read as its raw JSON, so nothing is cast
+    before it is judged; only field identifiers and this engine's fixed patterns enter the SQL."""
+    counts = []
+    for name, value_type in types.items():
+        raw = f'CAST("{name}" AS VARCHAR)'
+        known = f"regexp_full_match({raw}, '{RECORD_CELL[value_type['type']]}')"
+        if value_type["type"] in RECORD_CALENDAR:
+            first, length, sql_type, written = RECORD_CALENDAR[value_type["type"]]
+            inner = f"substr({raw}, {first}, {length})"
+            # `IS NOT DISTINCT FROM`: a text DuckDB cannot read gives NULL, which must count as a bad cell.
+            known += (f" AND strftime(TRY_CAST({inner} AS {sql_type}), '{written}') IS NOT DISTINCT FROM {inner}"
+                      f" AND substr({inner}, 1, 4) <> '0000'")
+        counts.append(f'count(*) FILTER (WHERE "{name}" IS NOT NULL AND NOT ({known}))')
+    columns = ",".join("'%s':'JSON'" % name for name in types)
+    sql = "SELECT %s FROM read_json(?, format='newline_delimited', columns={%s}, maximum_object_size=1048576)" % (", ".join(counts), columns)
+    for (name, value_type), count in zip(types.items(), connection.execute(sql, [str(path)]).fetchone()):
+        require(count == 0, STORED_REFUSAL.get(value_type["type"], "source_type_refused"))
+
+
 def encode_rows(rows):
     def encode(value):
         if isinstance(value, datetime.datetime):
@@ -603,7 +676,10 @@ def run_sql(scratch, allowed, sql, params, deadline_seconds=DEADLINE_SECONDS, st
         timer.start()
         try:
             if stored is not None:
-                check_stored_types(connection, *stored)
+                # Deviation 8: `(check, path, types)`, the stored types of a Parquet revision or
+                # the cells of a records snapshot, inside the same deadline as the query.
+                check, *source = stored
+                check(connection, *source)
             cursor = connection.execute(sql, params)
             columns = [item[0] for item in cursor.description]
             rows = cursor.fetchall()
@@ -663,7 +739,8 @@ def execute(request, start):
         path = cached_source(request["cache_root"], request["organization_id"], request["source"])
     query = request["query"]
     sql, params, derived = compile_plan(query, path, request["source"]["input_id"], request["source"]["fields"], records=records)
-    stored = None if records else (path, parse_fields(request["source"]["fields"]))
+    stored = ((check_record_cells, path, parse_fields(request["source"]["fields"], RECORD_COLUMN_TYPES)) if records
+              else (check_stored_types, path, parse_fields(request["source"]["fields"])))
     columns, rows = run_sql(scratch, [path], sql, params, deadline_seconds=request["deadline_ms"] / 1000, start=start, stored=stored)
     last = query["operations"][-1]
     limit = last.get("rows") if last["type"] == "limit" else None

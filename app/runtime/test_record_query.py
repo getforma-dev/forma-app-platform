@@ -91,7 +91,8 @@ class RecordQueryTests(unittest.TestCase):
                 self.run_query(rows, [measures, operation])
             self.assertEqual(str(refusal.exception), "ratio_refused")
         # `name` holds an unknown value: a ratio that reads its count is refused, never computed over the rest.
-        for operation in (ratio("named", {"type": "measure", "id": "rows"}), ratio("total", {"type": "measure", "id": "named"})):
+        # (Review of PR #212: `count` is the unit of `amount`, so the count of names takes its own word.)
+        for operation in (ratio("named", {"type": "measure", "id": "rows"}, "name_per_row"), ratio("total", {"type": "measure", "id": "named"})):
             with self.assertRaises(engine.Refused) as refusal:
                 run(rows, [measures, operation])
             self.assertEqual(str(refusal.exception), "unknown_value_in_aggregate")
@@ -114,6 +115,50 @@ class RecordQueryTests(unittest.TestCase):
         with self.assertRaises(engine.Refused) as refusal:
             run(groups, page("asc"))
         self.assertEqual(str(refusal.exception), "ratio_zero_denominator")
+
+    def test_a_record_cell_that_is_not_the_parents_scalar_is_refused_never_cast(self):
+        """APP-021 (review of PR #212): `read_json` casts whatever the snapshot holds. It reads the
+        JSON number 1.5 as 2, `true` as 1 and `"0x10"` as 16, drops an offset and reads a short hour.
+        The parent writes each cell as its contract scalar; the engine checks every declared cell
+        of the snapshot before the query runs, whether or not the query reads the column."""
+        fields = [{"id": "amount", "value_type": {"type": "integer", "unit": "count"}, "nullable": True},
+                  {"id": "price", "value_type": {"type": "money", "currency": "USD", "minor_unit_exponent": 2}, "nullable": True},
+                  {"id": "share", "value_type": {"type": "decimal", "scale": 2, "unit": "percent"}, "nullable": True},
+                  {"id": "seen", "value_type": {"type": "timestamp"}, "nullable": True},
+                  {"id": "due", "value_type": {"type": "date"}, "nullable": True},
+                  {"id": "active", "value_type": {"type": "boolean"}, "nullable": True},
+                  {"id": "name", "value_type": {"type": "text"}, "nullable": True}]
+        good = {"amount": "15", "price": "-1250", "share": "0", "seen": "2026-10-22T10:00:00Z", "due": "2026-10-22",
+                "active": True, "name": "a"}
+        ref = lambda name: {"input_id": "app_data", "field_id": name}  # noqa: E731
+        project = [{"type": "project", "fields": [ref(name) for name in good]}]
+        named = [{"type": "aggregate", "group_by": [], "measures": [{"id": "n", "operation": "count", "field": ref("name")}]}]
+        # The parent's own cells, an unknown value in every column and the widest integer run.
+        widest = {**good, "amount": "9" * 38, "price": "-" + "9" * 38}
+        edges = {**good, "seen": "2028-02-29T23:59:59Z", "due": "0001-01-01", "active": False, "name": ""}
+        self.assertEqual(self.run_query([good, dict.fromkeys(good), widest, edges], project, fields)["rows"],
+                         [["15", "-1250", "0", "2026-10-22T10:00:00Z", "2026-10-22", True, "a"], [None] * 7,
+                          ["9" * 38, "-" + "9" * 38, "0", "2026-10-22T10:00:00Z", "2026-10-22", True, "a"],
+                          ["15", "-1250", "0", "2028-02-29T23:59:59Z", "0001-01-01", False, ""]])
+        number, instant, other = "inexact_number_refused", "timestamp_refused", "source_type_refused"
+        cells = [("amount", cell, number) for cell in (
+                     1.5, 2.5, 1e3, 15, 0, True, "1.5", "1e3", "0x10", " 7", "7 ", "+7", "007", "-0", "1_000", "", "١٥", "9" * 39,
+                     12345678901234567890123, ["15"], {"value": "15"})]
+        cells += [("price", 1250, number), ("price", "12.50", number), ("share", 0.5, number), ("share", "0.50", number)]
+        cells += [("seen", cell, instant) for cell in (
+                     "2026-10-22T10:00:00+02:00", "2026-10-22T10:00:00+00:00", "2026-10-22T10:00:00", "2026-10-22 10:00:00Z",
+                     "2026-10-22T10:00:00.5Z", "2026-10-22T1:00:00Z", "2026-10-22T10:00Z", "2026-10-22", "2026-10-22t10:00:00z",
+                     "2026-02-31T10:00:00Z", "2026-10-22T10:00:60Z", "2026-10-22T24:00:00Z", "2026-10-22T10:60:00Z",
+                     "0000-01-01T00:00:00Z", "２０２６-10-22T10:00:00Z", 1792663200, True)]
+        cells += [("due", cell, other) for cell in ("2026-10-22T10:00:00Z", "2026-1-2", "20261022", "2026-W43-4", "2026-02-31",
+                                                    "2026-13-01", "0000-01-01", 20261022)]
+        cells += [("active", cell, other) for cell in ("true", 1, 0, "")]
+        cells += [("name", cell, other) for cell in (15, True, ["a"])]
+        for field, cell, reason in cells:
+            for operations in (project, named):
+                with self.assertRaises(engine.Refused, msg=(field, cell)) as refusal:
+                    self.run_query([good, {**good, field: cell}, good], operations, fields)
+                self.assertEqual(str(refusal.exception), reason, (field, cell))
 
     def test_page_limit_does_not_change_whole_input_aggregation(self):
         result = self.run_query([{"amount": str(i), "name": "row", "active": True} for i in range(600)],
