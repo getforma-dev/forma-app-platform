@@ -35,7 +35,7 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 27 | [APP-025: Link views by exact context and filter epoch](0-backlog/APP-025.md) | [PH02](phases/PH02.md) | S04 | UX | P1 | L | Backlog | APP-023, APP-024 |
 | 28 | [APP-026: Company home, spaces, catalogs, click/slash navigation](4-done/APP-026.md) | [PH02](phases/PH02.md) | S05 | UX | P1 | L | Done | APP-009, APP-010 |
 | 29 | [APP-027: Port measured canvas interaction and structured alternative](4-done/APP-027.md) | [PH02](phases/PH02.md) | S05 | UX | P1 | L | Done | APP-003, APP-010 |
-| 30 | [APP-028: Complete the trusted native renderer catalog](0-backlog/APP-028.md) | [PH02](phases/PH02.md) | S05 | UX | P1 | L | Backlog | APP-027 |
+| 30 | [APP-028: Complete the trusted native renderer catalog](4-done/APP-028.md) | [PH02](phases/PH02.md) | S05 | UX | P1 | L | Done | APP-027 |
 | 31 | [APP-029: Verify accessible component states and equivalent focused workflows](0-backlog/APP-029.md) | [PH02](phases/PH02.md) | S05 | UX | P1 | M | Backlog | APP-028 |
 | 32 | [APP-030: Generalize forms and commands without weakening transaction invariants](0-backlog/APP-030.md) | [PH02](phases/PH02.md) | S05 | REC | P0 | L | Backlog | APP-013, APP-014, APP-028, APP-029 |
 | 33 | [APP-031: Separate saved work from personal presentation](0-backlog/APP-031.md) | [PH02](phases/PH02.md) | S05 | GOV | P1 | L | Backlog | APP-026, APP-030 |
@@ -174,7 +174,7 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 167 | [APP-167: Promote merged beta releases through GitHub Actions](4-done/APP-167.md) | [PH08](phases/PH08.md) | S14 | OPS | P0 | L | Done | None |
 | 168 | [APP-168: One whole app on the canvas and an Apps, Widgets, Cards Library](4-done/APP-168.md) | [PH09](phases/PH09.md) | S15 | UX | P1 | L | Done | None |
 | 169 | [APP-169: Persist artifact classification and retire legacy app placement after compatibility review](4-done/APP-169.md) | [PH09](phases/PH09.md) | S15 | UX | P2 | M | Done | APP-168 |
-| 170 | [APP-170: Publish component visibility consistently across app views and recipients](0-backlog/APP-170.md) | [PH09](phases/PH09.md) | S15 | UX | P2 | M | Backlog | APP-168 |
+| 170 | [APP-170: Publish component visibility consistently across app views and recipients](4-done/APP-170.md) | [PH09](phases/PH09.md) | S15 | UX | P2 | M | Done | APP-168 |
 | 171 | [APP-171: Evaluate a desktop icon presentation for App Cards](3-in-review/APP-171.md) | [PH09](phases/PH09.md) | S15 | UX | P3 | S | In review | APP-168 |
 | 172 | [APP-172: Upgrade GenUI and GateWasm PostgreSQL from 16.13 to 16.15 after the image release](4-done/APP-172.md) | [PH08](phases/PH08.md) | S14 | OPS | P1 | L | Done | APP-167 |
 | 173 | [APP-173: Review the November 5 base-image scan findings so beta promotion can continue](4-done/APP-173.md) | [PH08](phases/PH08.md) | S14 | OPS | P0 | S | Done | APP-167 |

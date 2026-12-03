@@ -54,7 +54,7 @@ Decided by Claude (Fable 5.2) for [APP-243](../../Tickets/0-backlog/APP-243.md),
 
 ## Amendment, 2026-12-03: published component visibility (APP-170)
 
-Decided by Claude (Fable 5.2) under Victor's delegation of product and design calls of 2026-11-28, for [APP-170](../../Tickets/0-backlog/APP-170.md). Victor can reverse any item. The contract change is edition `impl-2026-12-03.2` ([ADR-002](ADR-002-CONTRACT-EDITION.md#edition-note-2026-12-03-impl-2026-12-032-app-170)).
+Decided by Claude (Fable 5.2) under Victor's delegation of product and design calls of 2026-11-28, for [APP-170](../../Tickets/4-done/APP-170.md). Victor can reverse any item. The contract change is edition `impl-2026-12-03.2` ([ADR-002](ADR-002-CONTRACT-EDITION.md#edition-note-2026-12-03-impl-2026-12-032-app-170)).
 
 **The question.** This ADR left published hiding to APP-170: how an owner hides a component for everyone, what happens to sections, buttons and dialogs that name it, and how that stays apart from the browser-local personal preference.
 

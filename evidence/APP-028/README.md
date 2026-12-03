@@ -1,6 +1,6 @@
 # APP-028 — the trusted renderer catalog on native SSR and after adoption
 
-Run 2026-12-03 UTC. Base `3c7340d6` (`integration/2026-12-03`, PR #188); branch `feat/app-028-renderer-proofs`. Local only: Apple M1 Pro, rustc 1.93.1 (01f6ddf75 2026-02-11), Node v22.21.0, `@getforma/core` 3.2.0. No browser ran, no database, no hosted run, no model call. The ticket is [APP-028](../../Tickets/0-backlog/APP-028.md).
+Run 2026-12-03 UTC. Base `3c7340d6` (`integration/2026-12-03`, PR #188); branch `feat/app-028-renderer-proofs`. Local only: Apple M1 Pro, rustc 1.93.1 (01f6ddf75 2026-02-11), Node v22.21.0, `@getforma/core` 3.2.0. No browser ran, no database, no hosted run, no model call. The ticket is [APP-028](../../Tickets/4-done/APP-028.md).
 
 ## What was missing, and what this adds
 
