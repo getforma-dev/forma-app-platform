@@ -63,7 +63,7 @@ export function buildAppWindow(document_: Document, app: string, work: string, t
   const root = el(document_, 'article', {class: 'cv-unite', 'data-unite': work, 'data-kind': 'unite', 'data-presentation': presentation, 'data-app': app, 'data-work': work, 'aria-label': title},
     window, el(document_, 'aside', {id: `app-assistant-${work}`, class: 'cv-app-companion', 'data-app-companion': '', hidden: '', 'aria-label': `Assistant for ${title}`}),
     el(document_, 'div', {'data-app-view-parking': ''}),
-    el(document_, 'button', {type: 'button', class: 'cv-unite-resize', 'data-unite-resize': '', 'aria-label': 'Resize the app', title: 'Drag to resize this app'}));
+    el(document_, 'button', {type: 'button', class: 'cv-unite-resize', 'data-unite-resize': '', 'aria-label': 'Resize the app', title: 'Drag to resize this app, or press the arrow keys'}));
   root.dataset.placementKind = standalone ? 'card' : 'app';
   const parking = root.querySelector<HTMLElement>('[data-app-view-parking]')!; parking.hidden = true; parking.inert = true;
   root.querySelector<HTMLElement>('[data-app-companion]')!.hidden = true;

@@ -40,7 +40,8 @@ import { focusFromItem, isFocusOpen } from './focus';
 import { isModalOpen } from './box-viewer';
 import { isNoteItem, newNote, removeNoteItem } from './notes';
 import { toggleTimings } from './timing';
-import { dismissPageShare, frameCardsOfItem, isUniteItem, appViewOf, setAppView, shuffleAppView, uniteFromItem } from './unite';
+import { dismissPageShare, frameCardsOfItem, isUniteItem, appViewOf, resizeAppViewBy, setAppView, shuffleAppView, uniteFromItem } from './unite';
+import { PAGE_KEY_STEP, PAGE_KEY_STEP_LARGE } from './page';
 import { primeAsk } from './address-chip';
 
 /** APP-122: what ⋯ → Ask about this and ⋯ → Shape… do with the chosen item (set by `talk.ts`). */
@@ -296,6 +297,21 @@ export function onKey(event: KeyboardEvent): void {
     if (key === 'l') toggleLibrary();
     else setTool(key === 'h' ? 'hand' : 'move');
     return;
+  }
+  // APP-027: on an Open app's resize corner the arrows resize it (Shift: farther),
+  // the keyboard twin of dragging that corner. They never nudge the app from there.
+  const corner = (event.target as Element | null)?.closest?.<HTMLElement>('[data-unite-resize]');
+  if (corner) {
+    const by = event.shiftKey ? PAGE_KEY_STEP_LARGE : PAGE_KEY_STEP;
+    const grow: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
+    const change = grow[event.key];
+    if (change) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const outcome = resizeAppViewBy(corner.closest<HTMLElement>('.cv-item-unite'), change[0], change[1]);
+      if (outcome) announce(outcome);
+      return;
+    }
   }
   // Inside the library pane and the toolbar, keys belong to their controls.
   if ((event.target as Element | null)?.closest?.('#cv-library, .cv-tools, .cv-dock')) return;
