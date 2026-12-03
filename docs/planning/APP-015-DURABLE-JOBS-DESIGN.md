@@ -1,6 +1,6 @@
 # APP-015 design: durable jobs, leases and cancellation
 
-Date: 2026-12-02. Owner: GenUI. Status: design for review. It authorizes no implementation, no migration and no release. Ticket: [APP-015](../../Tickets/0-backlog/APP-015.md). Source read at `main` `9e5ccd77`; PR #163 (migration 0026) read at `5cbeb12d` and still changing. Revised 2026-12-02 after an independent review: twelve findings, each applied in place.
+Date: 2026-12-02. Owner: GenUI. Status: design for review. It authorizes no implementation, no migration and no release. Ticket: [APP-015](../../Tickets/0-backlog/APP-015.md). Source read at `main` `9e5ccd77`; PR #163 (migration 0026) read at `5cbeb12d` and still changing. Revised 2026-12-02 after an independent review: thirteen findings, each applied in place.
 
 Controlling records: [ADR-009](../architecture/ADR-009-PHASE-2-DATA-PLANE.md) D9.4 with its [amendment ledger](../architecture/ADR-009-AMENDMENTS.md), [ADR-004](../architecture/ADR-004-TENANT-TRANSACTIONS.md) (pool and transaction bounds), [ADR-007](../architecture/ADR-007-PHASE-1-WRITE-AUTHORITY.md) (D7.8 audit chains, D7.9 lock classification, D7.12 catalog budget, D7.18 one task) and [ADR-021](../architecture/ADR-021-ORGANIZATION-ROLES.md) (roles). D9.4 was written on 2026-10-29, before folders, the composer, organization roles and the class beta existed. This design keeps D9.4's core and amends it where the code has moved. Each amendment is labelled J1–J12, listed in §2 and recorded in the ledger's 2026-12-02 section.
 
