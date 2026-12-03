@@ -13,7 +13,7 @@ import { buildRecordsCard, type RecordsCardJson } from './records';
 import { buildLedgerCard, type LedgerCardJson } from './ledger';
 import { scopeOf } from './linked';
 import {
-  amount, columnTypes, decimalValue, integer, label, money, receivedAt, when,
+  amount, columnTypes, decimalValue, integer, label, money, rational, receivedAt, when,
   type ColumnType, type Shown,
 } from './display';
 
@@ -227,7 +227,8 @@ export function released(value: unknown): QueryResponse | null {
 /**
  * The one formatter of a released cell (pivot/fix-093's seam): from the
  * column's declared type when the result carries one; money with its
- * currency at its minor-unit exponent, decimal at its scale, integers
+ * currency at its minor-unit exponent, decimal at its scale, a ratio as its
+ * exact fraction (`114000/1` is `114,000`), integers
  * grouped (compact with bytes when the column's name says bytes), dates and
  * timestamps readable, text never grouped. Without a type, a cell shows as
  * released (a date or timestamp readable). An unknown cell is "unknown",
@@ -253,6 +254,11 @@ export function formatValue(value: unknown, type: ColumnType | undefined, column
       return parsed ? shown(decimalValue(parsed[0], parsed[1], type.scale)) : shown([raw, raw]);
     case 'integer':
       return parsed ? shown(amount(column.toLowerCase().includes('bytes'), parsed[0], parsed[1])) : shown([raw, raw]);
+    case 'exact_rational': {
+      // APP-020: exact, never rounded; text that is not a ratio pair shows as released.
+      const fraction = rational(raw) ?? raw;
+      return shown([fraction, fraction]);
+    }
     case 'text':
     case 'boolean':
       return shown([raw, raw]);
@@ -316,6 +322,9 @@ function scopeSection(document_: Document, result: QueryResponse, selectable: bo
       : null);
 }
 
+/** What a released card of a view with its own window says (`page::OWN_WINDOW_NOTE`). */
+export const OWN_WINDOW_NOTE = 'This card has its own time range. The time range you choose does not change it.';
+
 /** A released result with its receipt: `ready` or `empty` (`page::card`). */
 export function renderReleased(card: HTMLElement, result: QueryResponse): void {
   const document_ = card.ownerDocument;
@@ -336,6 +345,8 @@ export function renderReleased(card: HTMLElement, result: QueryResponse): void {
   const notice = [
     result.receipt.partial === true ? 'Results are partial.' : '',
     result.truncated_page ? 'Showing the first page of rows.' : '',
+    // APP-020 review: the group's time range was not sent to this card (`queries.ts` `parametersFor`).
+    card.dataset.ownWindow === 'true' ? OWN_WINDOW_NOTE : '',
   ].filter(Boolean).join(' ');
   if (empty) {
     setState(card, 'empty', 'empty');
@@ -386,6 +397,8 @@ export function renderReleased(card: HTMLElement, result: QueryResponse): void {
 export type CardJson = {
   id: string; view: string; title: string; kind: string; state: string; badge: string;
   message: string; query: string; integer_columns: string;
+  /** APP-020 review: the view declares its own window; the card is sent no window parameter. */
+  own_window?: boolean;
 };
 export type FieldJson = {
   input_mode: string;
@@ -541,7 +554,7 @@ export function buildGroup(document_: Document, group: GroupJson, labels: string
   for (const card of group.cards) {
     section.append(el(document_, 'article', {
       class: 'cv-card cv-view', id: card.id, 'data-card': card.id, 'data-view': card.view, 'data-component': card.view, 'data-kind': card.kind,
-      'data-state': card.state, 'data-query': card.query, 'data-integers': card.integer_columns, 'aria-label': card.title,
+      'data-state': card.state, 'data-query': card.query, 'data-integers': card.integer_columns, 'data-own-window': String(card.own_window === true), 'aria-label': card.title,
     },
     el(document_, 'header', { class: 'cv-card-head' }, el(document_, 'h3', {}, card.title), el(document_, 'span', { class: 'badge' }, card.badge)),
     el(document_, 'div', { class: 'cv-card-body', 'data-body': '' }, el(document_, 'p', { class: 'cv-message', role: 'status' }, card.message))));

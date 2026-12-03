@@ -353,3 +353,43 @@ test('two first-epoch views race: once one answer pins the organization, the oth
   assert.match(chart.textContent, /another organization/);
   assert.doesNotMatch(chart.textContent, /900/);
 });
+
+test('a linked view with its own window is sent no window, and its receipt without one belongs to the run (APP-020 with APP-025)', async () => {
+  const { runLinked } = await import('../src/canvas/queries.ts');
+  const work = freshWork();
+  const route = heldRoute();
+  const window = { start: '2026-10-22T10:00:00Z', end: '2026-10-22T10:10:00Z' };
+  const windowed = [
+    { field_id: 'window_end', value: { type: 'timestamp', value: window.end } },
+    { field_id: 'window_start', value: { type: 'timestamp', value: window.start } },
+  ];
+  const [total, rate] = [viewCard(work, 'total'), viewCard(work, 'rate')];
+  rate.dataset.ownWindow = 'true';
+  const runs = runLinked(APP, work, [total as never, rate as never], { window }, route.request);
+  await settle();
+  // Both run at the work's one filter epoch; only the view without its own window is sent the group's.
+  assert.deepEqual(route.sent.map((s) => [s.url.split('/').pop(), s.parameters]),
+    [['total', { window, filter_epoch: 0 }], ['rate', { filter_epoch: 0 }]]);
+  const windowedTotal = answer(work, 'total', 0, '600000');
+  windowedTotal.receipt.parameters = windowed;
+  route.take('total', 0).answer(windowedTotal);
+  // `routes::view_parameters`: the receipt of a view with its own window records no window parameter.
+  route.take('rate', 0).answer(answer(work, 'rate', 0, '1140000'));
+  await Promise.all(runs);
+  for (const card of [total, rate]) {
+    assert.equal(card.dataset.state, 'ready');
+    assert.equal(card.dataset.filterEpoch, '0');
+  }
+  assert.match(rate.textContent, /has its own time range/);
+  assert.doesNotMatch(total.textContent, /own time range/);
+  // A receipt that ran over the group's window is not the run this card sent: no number.
+  const again = runLinked(APP, work, [rate as never], { window }, route.request);
+  await settle();
+  const claimed = answer(work, 'rate', 0, '999000');
+  claimed.receipt.parameters = windowed;
+  route.take('rate', 0).answer(claimed);
+  await Promise.all(again);
+  assert.equal(rate.dataset.state, 'failed');
+  assert.match(rate.textContent, /another filter or app/);
+  assert.doesNotMatch(rate.textContent, /999/);
+});

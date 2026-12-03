@@ -813,7 +813,7 @@ async fn guest_view(
             view,
             Outcome::Failed(match error {
                 QueryError::NarrowTheQuery => Reason::NarrowTheQuery,
-                QueryError::Refused(_) => Reason::NotQualified,
+                QueryError::Refused(code) => Reason::refused(code.as_str()),
                 QueryError::SourceUnavailable => Reason::SourceUnavailable,
                 QueryError::Failed(Failure::Deadline | Failure::Killed) => Reason::Deadline,
                 _ => Reason::Engine,

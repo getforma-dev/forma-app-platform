@@ -173,7 +173,7 @@ app/src/query/**
 !app/src/query/scope.rs
 !app/src/query/worker.rs
 # query/tests.rs, query/route_tests.rs, query/canvas_tests.rs, storage/query_qualification.rs,
-# storage/race_qualification.rs (APP-014), storage/canvas_campaign.rs, storage/composer_qualification.rs,
+# storage/race_qualification.rs (APP-014), storage/race_coordinator.rs (APP-080), storage/canvas_campaign.rs, storage/composer_qualification.rs,
 # storage/sharing_qualification.rs, storage/pitch_qualification.rs, storage/mcp_campaign.rs and
 # mcp/tests.rs (APP-099) are cfg(test) only; the
 # qualification context lists them.

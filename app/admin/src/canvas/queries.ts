@@ -72,11 +72,22 @@ export function parametersOf(form: HTMLFormElement | null, read: (input: HTMLInp
 }
 
 /**
- * APP-025: the parameters the server rendered the form with (each input's
+* APP-025: the parameters the server rendered the form with (each input's
  * `value` attribute), which are the ones its server-run views used.
  */
 export function serverParametersOf(form: HTMLFormElement | null): Parameters | null {
   return parametersOf(form, (input) => input.defaultValue);
+}
+
+/**
+ * The group's parameters as `card` takes them (`routes::view_parameters`,
+ * APP-020 review): a card whose view declares its own window
+ * (`data-own-window`) runs over that window. The server refuses a window
+ * parameter for it, so none is sent; the destination filter still is.
+ */
+export function parametersFor(card: HTMLElement, parameters: Parameters): Parameters {
+  if (card.dataset.ownWindow !== 'true' || !parameters.window) return parameters;
+  return parameters.destination ? { destination: parameters.destination } : {};
 }
 
 const NO_NUMBER = 'No number is shown.';
@@ -88,6 +99,13 @@ function failure(status: number, code: string): [string, string, string] {
   }
   if (status === 422 && code === 'narrow_the_query') {
     return ['failed', 'failed', 'Too much data for one card. Narrow the time range.'];
+  }
+  // APP-021: a condition of the data, not a calculation that is unsupported.
+  if (status === 422 && code === 'unknown_value_in_aggregate') {
+    return ['failed', 'failed', `This card adds up a value that is empty in the data. ${NO_NUMBER}`];
+  }
+  if (status === 422 && code === 'ratio_zero_denominator') {
+    return ['failed', 'failed', `This card would divide by zero. ${NO_NUMBER}`];
   }
   if (status === 422 && code === 'query_refused') {
     return ['failed', 'failed', 'This card uses a calculation that isn’t supported yet.'];
@@ -116,7 +134,12 @@ export async function runView(card: HTMLElement, parameters: Parameters, request
   const epoch = String(Number(card.dataset.epoch ?? '0') + 1);
   card.dataset.epoch = epoch;
   const current = () => card.dataset.epoch === epoch && (link?.current() ?? true);
-  const sent = link ? { ...parameters, filter_epoch: link.epoch } : parameters;
+  // APP-020 with APP-025: a card with its own window is sent no window, and
+  // its receipt records none, so its link expects none; the work's filter
+  // epoch (which the group's window still moves) and destination still apply.
+  const taken = parametersFor(card, parameters);
+  const expected = link && taken !== parameters ? { ...link, window: null } : link;
+  const sent = link ? { ...taken, filter_epoch: link.epoch } : taken;
   renderNoValue(card, 'loading', 'loading', 'Loading…');
   for (let attempt = 0; ; attempt += 1) {
     let response: Response | null;
@@ -151,7 +174,7 @@ export async function runView(card: HTMLElement, parameters: Parameters, request
     if (!current()) return;
     if (response.ok) {
       const result = released(body);
-      const why = result && link ? mismatch(link, result.receipt) : null;
+      const why = result && expected ? mismatch(expected, result.receipt) : null;
       if (!result) renderNoValue(card, 'failed', 'failed', `This result came without its proof. ${NO_NUMBER}`);
       else if (why === 'organization') renderNoValue(card, 'denied', 'denied', `This app now answers for another organization. Reload the page to see it. ${NO_NUMBER}`);
       else if (why) renderNoValue(card, 'failed', 'failed', `This answer was for another filter or app, so it isn’t shown. ${NO_NUMBER}`);

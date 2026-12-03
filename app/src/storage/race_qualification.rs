@@ -88,7 +88,7 @@ fn body(command: &CommandRequest) -> String {
 
 /// Revisions, outcomes and data-chain events naming `record`, as the
 /// superuser counts them: one intended write is exactly `[n, n, n]`.
-async fn tally(fixture: &Fixture, record: &str) -> [i64; 3] {
+pub(super) async fn tally(fixture: &Fixture, record: &str) -> [i64; 3] {
     [
         scalar(fixture, &format!("SELECT count(*) FROM genui.internal_record_revisions WHERE organization_id='{ORG}' AND record_id='{record}'")).await,
         scalar(fixture, &format!("SELECT count(*) FROM genui.command_outcomes WHERE organization_id='{ORG}' AND record_id='{record}'")).await,

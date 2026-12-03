@@ -177,12 +177,29 @@ pub enum Reason {
     SourceUnavailable,
     /// The typed query is outside the qualified operator subset.
     NotQualified,
+    /// APP-021: a value under a total is unknown (empty) in the data
+    /// (`unknown_value_in_aggregate`, ADR-009 D9.6, D9.7). A condition of the
+    /// data, not of the operation.
+    UnknownValue,
+    /// APP-021: the result would divide by zero (`ratio_zero_denominator`).
+    /// A condition of the data, not of the operation.
+    ZeroDenominator,
     /// More than one page without pagination.
     NarrowTheQuery,
     /// The workspace store is unavailable.
     Store,
 }
 impl Reason {
+    /// The reason for an engine refusal, from its fixed code (APP-021). The
+    /// two conditions of the data have their own sentence; every other code
+    /// is a query outside the qualified subset.
+    pub fn refused(code: &str) -> Self {
+        match code {
+            "unknown_value_in_aggregate" => Self::UnknownValue,
+            "ratio_zero_denominator" => Self::ZeroDenominator,
+            _ => Self::NotQualified,
+        }
+    }
     fn message(self) -> &'static str {
         match self {
             Self::Deadline => {
@@ -194,6 +211,12 @@ impl Reason {
             }
             Self::NotQualified => {
                 "This view uses an operation that is not qualified yet. No number is shown."
+            }
+            Self::UnknownValue => {
+                "This result could not be computed: a value it adds up is empty in the data. No number is shown."
+            }
+            Self::ZeroDenominator => {
+                "This result could not be computed: it would divide by zero. No number is shown."
             }
             Self::NarrowTheQuery => {
                 "This result is larger than one page. Narrow the window. No number is shown."
@@ -281,12 +304,33 @@ fn currency_prefix(currency: &str) -> String {
     }
 }
 
+/// What a released card of a view with its own window says (APP-020 review):
+/// the page's time range does not change it.
+pub const OWN_WINDOW_NOTE: &str =
+    "This view has its own time range. The time range you choose does not change it.";
+
 /// An exact engine value as its column type displays it (APP-093 review
 /// M4): money minor units as currency (`26262004`, USD, 2 → `$262,620.04`),
 /// a decimal coefficient at its scale, an integer digit-grouped; text
 /// (digits included), dates, timestamps and booleans verbatim. A value that
 /// is not an exact integer string is shown verbatim, never reinterpreted.
+/// A ratio (APP-020) is shown exactly, never rounded: `114000/1` as
+/// `114,000` and `1140000/7` as `1,140,000/7`.
 pub fn format_value(value: &str, kind: &ColumnType) -> String {
+    if matches!(kind, ColumnType::Rational { .. }) {
+        let Some((numerator, denominator)) = value.split_once('/') else {
+            return value.to_owned();
+        };
+        let (Some(_), Some((false, _))) = (exact_integer(numerator), exact_integer(denominator))
+        else {
+            return value.to_owned();
+        };
+        return if denominator == "1" {
+            display(numerator)
+        } else {
+            format!("{}/{}", display(numerator), display(denominator))
+        };
+    }
     let numeric = match kind {
         ColumnType::Integer | ColumnType::Money { .. } | ColumnType::Decimal { .. } => {
             exact_integer(value)
@@ -527,6 +571,11 @@ pub fn card(view: &WorkView, outcome: Outcome<'_>) -> CardProps {
                 "empty"
             } else {
                 card.ready = true;
+                if view.own_window {
+                    // The page's time range was not sent to this view
+                    // (`routes::view_parameters`); the card says so.
+                    card.message = OWN_WINDOW_NOTE.into();
+                }
                 let integer = |column: usize| {
                     result
                         .columns
@@ -705,7 +754,7 @@ pub(crate) fn document_parts(
         let view = views.iter().find(|view| view.id == part.id).cloned().or_else(|| {
             (!matches!(part.kind.as_str(), "form" | "note") && !super::record_routes::is_record_kind(&part.kind)).then(|| card(&WorkView {
                 id: part.id.clone(), title: part.title.clone(), kind: part.kind.clone(),
-                integer_columns: Vec::new(), column_types: Default::default(),
+                integer_columns: Vec::new(), column_types: Default::default(), own_window: false,
             }, Outcome::Failed(Reason::NotQualified)))
         });
         PartProps {

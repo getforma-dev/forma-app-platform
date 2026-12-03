@@ -748,6 +748,7 @@ impl Engine {
             }
             let mut result = parse_result(&output.stdout)?;
             result.column_types = typed_column_types(run.query(), run.fields());
+            reduce_ratios(&mut result)?;
             result.integer_columns = integer_backed(&result.column_types);
             result.wall = started.elapsed();
             result.peak_rss_bytes = output.peak_rss_bytes;
@@ -965,6 +966,19 @@ pub type Authority<'a> = std::pin::Pin<
 /// the inner result is the execution's.
 pub type Reauthorized = Result<Result<WorkerResult, QueryError>, crate::storage::Error>;
 
+/// The problem code of an engine refusal the caller sees (APP-021). The two
+/// conditions of the data keep their own code: the contract registers
+/// `unknown_value_in_aggregate` (ADR-009 D9.6), and `ratio_zero_denominator`
+/// is this layer's own, like `query_refused`. Every other engine code is a
+/// query outside the qualified subset and stays the uniform `query_refused`.
+pub fn refused_problem(code: &str) -> &'static str {
+    match code {
+        "unknown_value_in_aggregate" => "unknown_value_in_aggregate",
+        "ratio_zero_denominator" => "ratio_zero_denominator",
+        _ => "query_refused",
+    }
+}
+
 /// The stable code of an engine refusal, for the dispatch log.
 pub fn refusal_code(error: &QueryError) -> &'static str {
     match error {
@@ -1138,6 +1152,77 @@ fn parse_result(stdout: &[u8]) -> Result<WorkerResult, QueryError> {
     })
 }
 
+/// One ratio cell as the engine child writes it (ADR-009 D9.7, APP-020): the
+/// exact text `<numerator>/<denominator>`, a canonical signed integer over a
+/// canonical positive one, each of at most 38 digits. The answer is the same
+/// pair in lowest terms, the contract `exact_rational`'s two members joined by
+/// `/` (`1140000/10` is `114000/1`). The engine never divides; this reduction
+/// is the only arithmetic on a ratio, and it is exact.
+fn reduced_ratio(text: &str) -> Option<String> {
+    let (numerator, denominator) = text.split_once('/')?;
+    let canonical = |digits: &str| {
+        !digits.is_empty()
+            && digits.len() <= admission::validate::MAX_RATIONAL_DIGITS
+            && digits.bytes().all(|b| b.is_ascii_digit())
+            && (digits == "0" || !digits.starts_with('0'))
+    };
+    let magnitude = numerator.strip_prefix('-').unwrap_or(numerator);
+    if !canonical(magnitude) || numerator == "-0" || !canonical(denominator) || denominator == "0" {
+        return None;
+    }
+    let reduced = admission::exact_rational(numerator, denominator).ok()?;
+    Some(format!(
+        "{}/{}",
+        reduced["numerator"].as_str()?,
+        reduced["denominator"].as_str()?
+    ))
+}
+
+/// Reduces every ratio column of `result` (its [`ColumnType::Rational`]
+/// columns, which the effective query declares) to lowest terms and takes the
+/// result digest over the reduced rows. A ratio column the engine did not
+/// return, or a cell that is neither unknown (null) nor an exact pair, is an
+/// engine failure: no number is shown.
+fn reduce_ratios(result: &mut WorkerResult) -> Result<(), QueryError> {
+    let failed = QueryError::Failed(Failure::Engine);
+    let declared = result
+        .column_types
+        .values()
+        .filter(|kind| matches!(kind, ColumnType::Rational { .. }))
+        .count();
+    let ratios: Vec<usize> = result
+        .columns
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| {
+            matches!(
+                result.column_types.get(*name),
+                Some(ColumnType::Rational { .. })
+            )
+        })
+        .map(|(index, _)| index)
+        .collect();
+    if ratios.len() != declared {
+        return Err(failed);
+    }
+    if ratios.is_empty() {
+        return Ok(());
+    }
+    for row in &mut result.rows {
+        for &index in &ratios {
+            match &row[index] {
+                Value::Null => {}
+                Value::String(text) => {
+                    row[index] = Value::String(reduced_ratio(text).ok_or(failed.clone())?);
+                }
+                _ => return Err(failed),
+            }
+        }
+    }
+    result.result_digest = result_digest(&result.rows).ok_or(failed)?;
+    Ok(())
+}
+
 /// A result column's value type (APP-093 review M4): the contract value
 /// type of the input field it comes from, followed through the operators, or
 /// the type an aggregate produces. The engine's values stay exact strings;
@@ -1159,6 +1244,12 @@ pub enum ColumnType {
     Date,
     Timestamp,
     Boolean,
+    /// A `ratio` output (APP-020; ADR-009 D9.6, D9.7): the exact text
+    /// `<numerator>/<denominator>` in lowest terms with a positive
+    /// denominator, in the ratio's declared `output_unit`. Never rounded.
+    Rational {
+        unit: String,
+    },
 }
 
 /// The largest exponent or scale a column type may carry (the engine's
@@ -1223,6 +1314,7 @@ impl ColumnType {
             Self::Date => json!({"type": "date"}),
             Self::Timestamp => json!({"type": "timestamp"}),
             Self::Boolean => json!({"type": "boolean"}),
+            Self::Rational { unit } => json!({"type": "exact_rational", "unit": unit}),
         }
     }
 }
@@ -1270,9 +1362,10 @@ pub fn typed_integer_columns(query: &Value, fields: &[Value]) -> BTreeSet<String
 /// fields), `aggregate` (group fields keep their type; `count` is an
 /// integer, `sum` keeps its numeric field's type, so a sum of money is money
 /// in the same currency and exponent, `min`/`max` keep their field's type),
-/// `time_bucket` (its output is a timestamp) and `filter`/`sort`/`limit`
-/// (nothing changes). A column whose type cannot be derived is absent, and
-/// is shown verbatim.
+/// `time_bucket` (its output is a timestamp), `ratio` (its output is an
+/// exact rational in its declared unit; every earlier column stays) and
+/// `filter`/`sort`/`limit` (nothing changes). A column whose type cannot be
+/// derived is absent, and is shown verbatim.
 pub fn typed_column_types(query: &Value, fields: &[Value]) -> BTreeMap<String, ColumnType> {
     let mut types: BTreeMap<String, ColumnType> = BTreeMap::new();
     let mut present: BTreeSet<String> = BTreeSet::new();
@@ -1367,6 +1460,20 @@ pub fn typed_column_types(query: &Value, fields: &[Value]) -> BTreeMap<String, C
                     types.remove(&source);
                     present.insert(output.to_owned());
                     types.insert(output.to_owned(), ColumnType::Timestamp);
+                }
+            }
+            Some("ratio") => {
+                if let Some(output) = operation.get("output_field").and_then(Value::as_str) {
+                    present.insert(output.to_owned());
+                    match operation.get("output_unit").and_then(Value::as_str) {
+                        Some(unit) => {
+                            let unit = unit.to_owned();
+                            types.insert(output.to_owned(), ColumnType::Rational { unit });
+                        }
+                        None => {
+                            types.remove(output);
+                        }
+                    }
                 }
             }
             _ => {}

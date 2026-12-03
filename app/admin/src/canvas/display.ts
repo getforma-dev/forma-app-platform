@@ -3,7 +3,8 @@
 // server): numbers formatted from the column's declared value type when the
 // result carries one (`column_types`: money with its currency and minor-unit
 // exponent, decimal with its scale, integer, text, date, timestamp,
-// boolean), compact with a unit where an integer column's name says bytes,
+// boolean; a ratio as its exact fraction), compact with a unit where an
+// integer column's name says bytes,
 // readable UTC times, and humane labels. Money is never inferred from a
 // name. No figure here is computed from the data: each is one released
 // value, rounded for reading, with its exact form kept beside it.
@@ -11,7 +12,9 @@
 export type ColumnType =
   | { type: 'integer' | 'text' | 'date' | 'timestamp' | 'boolean' }
   | { type: 'money'; currency: string; minor_unit_exponent: number }
-  | { type: 'decimal'; scale: number };
+  | { type: 'decimal'; scale: number }
+  // APP-020: a ratio column, `{"type": "exact_rational", "unit": …}`. The unit is carried, not shown (APP-021).
+  | { type: 'exact_rational' };
 
 const SIMPLE = ['integer', 'text', 'date', 'timestamp', 'boolean'] as const;
 
@@ -32,6 +35,7 @@ export function columnType(raw: unknown): ColumnType | undefined {
     const scale = Number(record.scale);
     return Number.isInteger(scale) && scale >= 0 && scale <= 18 ? { type: 'decimal', scale } : undefined;
   }
+  if (kind === 'exact_rational') return { type: 'exact_rational' };
   return typeof kind === 'string' ? columnType(kind) : undefined;
 }
 
@@ -59,6 +63,23 @@ export function integer(text: string): [boolean, bigint] | null {
 
 export function group(n: bigint): string {
   return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+const RATIO = /^(-?[0-9]+)\/([0-9]+)$/;
+const grouped = (digits: string): string => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+/**
+ * A ratio's exact text `<numerator>/<denominator>` for reading, by the rule
+ * of `page::format_value` (APP-020): a denominator of 1 shows the grouped
+ * integer (`114000/1` is `114,000`), any other the grouped fraction
+ * (`1140000/7` is `1,140,000/7`). Never rounded. Null when the text is not
+ * such a pair; the caller then shows it as released.
+ */
+export function rational(text: string): string | null {
+  const match = RATIO.exec(text);
+  if (!match) return null;
+  const [numerator, denominator] = [match[1] ?? '', match[2] ?? ''];
+  return denominator === '1' ? grouped(numerator) : `${grouped(numerator)}/${grouped(denominator)}`;
 }
 
 const TEN = 10n;

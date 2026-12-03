@@ -49,7 +49,7 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 168 | [APP-168: One whole app on the canvas and an Apps, Widgets, Cards Library](../4-done/APP-168.md) | [PH09](../phases/PH09.md) | S15 | UX | P1 | L | Done | None |
 | 169 | [APP-169: Persist artifact classification and retire legacy app placement after compatibility review](../4-done/APP-169.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Done | APP-168 |
 | 170 | [APP-170: Publish component visibility consistently across app views and recipients](../0-backlog/APP-170.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Backlog | APP-168 |
-| 171 | [APP-171: Evaluate a desktop icon presentation for App Cards](../0-backlog/APP-171.md) | [PH09](../phases/PH09.md) | S15 | UX | P3 | S | Backlog | APP-168 |
+| 171 | [APP-171: Evaluate a desktop icon presentation for App Cards](../3-in-review/APP-171.md) | [PH09](../phases/PH09.md) | S15 | UX | P3 | S | In review | APP-168 |
 | 176 | [APP-176: Classify existing ambiguous works with owner review and retire legacy app placement](../0-backlog/APP-176.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Backlog | APP-169 |
 | 177 | [APP-177: Decide and, if kept, build canvas fences for whole apps](../4-done/APP-177.md) | [PH09](../phases/PH09.md) | S15 | UX | P3 | S | Done | APP-104 |
 | 179 | [APP-179: Correct the Shortcuts sheet and guides after whole-app views, and test note privacy](../4-done/APP-179.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | S | Done | APP-112, APP-120 |
