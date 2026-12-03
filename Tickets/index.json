@@ -7289,7 +7289,7 @@
       "Depends on": "None",
       "External dependencies": "None",
       "Assignee": "Claude \u2014 GenUI",
-      "Branch / PR": "`ops/app-237-config-pins`, PR pending",
+      "Branch / PR": "`ops/app-237-config-pins`, [PR #177](https://github.com/getforma-dev/forma-app-platform/pull/177)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
