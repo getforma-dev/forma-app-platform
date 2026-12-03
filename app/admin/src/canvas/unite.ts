@@ -5,7 +5,7 @@ import { createCanvasItem } from '../canvas-vendor/index';
 import { ensureAppGroup, rememberAppPlacement, isStandaloneWork, removeWork, refreshGroupPresentation, refreshGroupCapabilities, runGroup, onLayoutSaved, setUniteHooks, stackBoard as board } from './board';
 import { loadLayout, loadPlaced, loadStacks, loadUnited, saveUnited, migrateAppViews, type StoredUnite, type AppViewMode } from './layout';
 import { findApps } from './library';
-import { pageSize } from './page';
+import { freeSpot, pageSize, PLACE_GAP, PLACE_ORIGIN, type Box } from './page';
 import { dismissSharing, openSharing } from '../sharing/dialog';
 import { el } from './render';
 import { buildAppWindow, appWindowIcon } from './app-window';
@@ -190,6 +190,25 @@ function viewportWorld(): {width: number; height: number} {
   const view = documentRef?.querySelector<HTMLElement>('[data-forma-canvas-viewport]');
   return {width: (view?.clientWidth ?? 1000) / zoom, height: (view?.clientHeight ?? 800) / zoom};
 }
+/** Everything else on the canvas, as boxes (the rendered height when it is the taller one). */
+function takenBoxes(skip: HTMLElement): Box[] {
+  const canvas = board.canvas(), stage = skip.parentElement;
+  if (!canvas || !stage) return [];
+  return Array.from(stage.children).flatMap((node): Box[] => {
+    if (node === skip || !(node instanceof HTMLElement) || !node.classList.contains('widget-instance')) return [];
+    const state = canvas.getItemState(node);
+    return [{x: state.x, y: state.y, width: state.width, height: Math.max(state.height, node.offsetHeight || 0)}];
+  });
+}
+/** APP-027: a newly added app takes the first free place in reading order, never on top of what is there. */
+function placeClear(frame: Frame): void {
+  const canvas = board.canvas(); if (!canvas) return;
+  const state = canvas.getItemState(frame.item);
+  const size = {width: state.width, height: Math.max(state.height, frame.item.offsetHeight || 0)};
+  const right = Math.max(PLACE_ORIGIN + PHONE, viewportWorld().width - PLACE_ORIGIN);
+  const spot = freeSpot(takenBoxes(frame.item), size, right);
+  if (spot.x !== state.x || spot.y !== state.y) canvas.moveItemTo(frame.item, spot.x, spot.y);
+}
 function applySize(frame: Frame, width: number, height: number): void {
   const canvas = board.canvas(); if (!canvas) return;
   const viewport = viewportWorld(), size = pageSize({width, height}, viewport);
@@ -288,6 +307,20 @@ export function shuffleAppView(item: HTMLElement, step: number): boolean {
   frame.top = frame.cards.indexOf(visible[next]!.dataset.card ?? '');
   renderMode(frame, 'stack'); save(); return true;
 }
+/**
+ * APP-027: the resize corner by keyboard. The same clamp, layout and saved
+ * size as the drag, on an Open app only. Returns what to announce.
+ */
+export function resizeAppViewBy(item: HTMLElement | null, deltaWidth: number, deltaHeight: number): string | null {
+  const frame = frames.get(item?.dataset.unite ?? '');
+  if (!frame || !board.canvas() || frame.mode !== 'open' || !Number.isFinite(deltaWidth) || !Number.isFinite(deltaHeight)) return null;
+  const before = frame.baseSize;
+  applySize(frame, before.width + deltaWidth, before.height + deltaHeight);
+  save();
+  const now = frame.baseSize;
+  if (now.width === before.width && now.height === before.height) return `${frame.title} cannot change size any further that way.`;
+  return `${frame.title} is ${Math.round(now.width)} wide and ${Math.round(now.height)} tall.`;
+}
 /** One queue per work prevents parallel Add/Stack/Open requests from duplicating it. */
 export function setAppView(app: string, work: string, mode: AppViewMode, options: AppViewOptions = {}): Promise<string> {
   const generation = generations.get(work) ?? 0;
@@ -316,8 +349,10 @@ async function setAppViewNow(app: string, work: string, mode: AppViewMode, optio
     if (!options.restore && (frame.mode !== mode || frame.root.dataset.placementKind !== (isStandaloneWork(app, work) ? 'card' : 'app'))) renderMode(frame, mode);
   } else {
     const cards = group.cards, first = cards.flatMap(card => board.findCard(card.dataset.card ?? '')?.item ?? [])[0];
-    const fallback = first ? canvas.getItemState(first) : {x: 64, y: 64 + frames.size * 420};
+    const fallback = first ? canvas.getItemState(first) : {x: PLACE_ORIGIN, y: PLACE_ORIGIN};
     const at = options.at ?? (options.restore ? {x: options.restore.x, y: options.restore.y} : fallback);
+    // No spot was named and none is remembered: find a free one once the app has its size.
+    const findSpot = !options.at && !options.restore && !first;
     const ids = cards.map(card => card.dataset.card ?? '').filter(Boolean);
     releaseCards(ids);
     for (const id of ids) board.lift(id);
@@ -331,6 +366,7 @@ async function setAppViewNow(app: string, work: string, mode: AppViewMode, optio
     frames.set(work, frame);
     canvas.mountItem(item, at, {focus: false});
     renderMode(frame, mode);
+    if (findSpot) placeClear(frame);
     for (const id of ids) board.show(id);
   }
   if (!options.restore) removedWorks.delete(work);
@@ -343,7 +379,7 @@ async function setAppViewNow(app: string, work: string, mode: AppViewMode, optio
 /** Arrange whole placements without changing their mode, size or component nodes. */
 export function arrangeAppViews(): number {
   const canvas = board.canvas(); if (!canvas) return 0;
-  const origin = 64, gap = 48, right = Math.max(origin + PHONE, viewportWorld().width - origin);
+  const origin = PLACE_ORIGIN, gap = PLACE_GAP, right = Math.max(origin + PHONE, viewportWorld().width - origin);
   let x = origin, y = origin, rowHeight = 0;
   for (const frame of frames.values()) {
     const state = canvas.getItemState(frame.item);

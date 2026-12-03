@@ -51,6 +51,8 @@ export const SHORTCUTS: [string, [what: string, click: string, keys: string][]][
   ['Arrange', [
     ['Select', 'Click a header · Shift + click to add', '—'],
     ['Move', 'Drag an item’s header or background; controls stay interactive', 'Arrow keys · Shift: 10 px'],
+    ['Move with the keyboard', 'Press Enter on the empty canvas to pick the nearest app', 'M, then Arrow keys · Shift: farther'],
+    ['Resize an open app', 'Drag its bottom-right corner', 'Tab to the corner, then Arrow keys · Shift: farther'],
     ['Arrange by app', '⋯ → Arrange by app', '/arrange'],
     ['Open an app', 'App → Open, Library → Open, or ⋯ → Open app', 'U · Enter · /unite expenses'],
     ['Card view', 'App → Card: the app as one card', '—'],
@@ -64,7 +66,7 @@ export const SHORTCUTS: [string, [what: string, click: string, keys: string][]][
     ['A brief of a folder', 'Folder → Brief me', '/folder 1 formation brief me'],
   ]],
   ['Move around', [
-    ['Pan', 'Scroll the canvas, or drag with Hand; scroll inside an app to read it', 'Space + drag (outside text entry)'],
+    ['Pan', 'Scroll the canvas, or drag with Hand; scroll inside an app to read it', 'Space + drag (outside text entry) · Arrow keys on the empty canvas'],
     ['Zoom', 'The zoom menu (100% ▾), or pinch', `${MOD} + = · ${MOD} + −`],
     ['100% · fit · selection', 'The zoom menu', 'Shift + 0 · 1 · 2'],
     ['Move tool · hand tool', 'The arrow · hand in the toolbar', 'V · H'],
