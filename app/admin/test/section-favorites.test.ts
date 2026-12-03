@@ -6,10 +6,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  addSection, goToSection, loadSections, MAX_SECTIONS, newSectionId, nextViewName, removeSection, saveSections, sectionsKey,
+  addSection, editSections, goToSection, loadSections, MAX_SECTIONS, newSectionId, nextViewName, partAfterPress, removeSection, sameSection, saveSections, sectionsKey,
   type FavoriteSection, type SectionNavigator,
 } from '../src/canvas/section-favorites.ts';
 import { readFavorites, writeFavorites } from '../src/canvas/create-app.ts';
+import { Document_, Node_ } from './fake-canvas-page.ts';
 
 const FIRST = '0123456789abcdef';
 const SECOND = 'fedcba9876543210';
@@ -84,14 +85,14 @@ test('blocked storage is harmless (APP-150)', () => {
 });
 
 /** A canvas that records what going to a section did. */
-function fakeCanvas(onCanvas: boolean, mode: 'face' | 'stack' | 'open' = 'open', shown = true) {
+function fakeCanvas(onCanvas: boolean, mode: 'face' | 'stack' | 'open' = 'open', shown = true, opens = true) {
   const calls: string[] = [];
   const item = { id: 'page' } as unknown as HTMLElement;
   let current = mode;
   const navigator: SectionNavigator = {
     restoreCamera: (camera) => calls.push(`camera ${camera.panX},${camera.panY},${camera.zoom}`),
     pageOf: (app, work) => onCanvas && app === APP && work === WORK ? { item, mode: current } : null,
-    openPage: async () => { calls.push('open'); current = 'open'; },
+    openPage: async () => { calls.push('open'); if (opens) current = 'open'; },
     centerItem: () => calls.push('center'),
     revealPart: (_item, card) => { calls.push(`reveal ${card}`); return shown; },
     flash: () => calls.push('flash'),
@@ -161,4 +162,74 @@ test('the toolbar has the Favorites menu and the Shortcuts tab teaches it (APP-1
   assert.match(controls, /'favorites-menu': 'cv-favorites-menu'/, 'the menu opens and closes like the zoom and ⋯ menus');
   const shortcuts = readFileSync(new URL('../src/canvas/shortcut-tab.ts', import.meta.url), 'utf8');
   assert.ok(shortcuts.includes('☆ Favorites → Favorite this view'));
+});
+
+// Review fixes (2026-12-02).
+test('a mark made in another tab survives a change in this tab (APP-150 review)', () => {
+  withStorage(() => {
+    saveSections(FIRST, [view('aaaa1111')]);
+    const tabA = loadSections(FIRST);
+    const tabB = loadSections(FIRST);
+    const mark = (current: FavoriteSection[], section: FavoriteSection) => {
+      const { sections, added } = addSection(current, section);
+      return { sections: added ? sections : null, value: added };
+    };
+    // Tab B marks a view and saves; then tab A, still holding its old list, marks a part.
+    editSections(FIRST, tabB, (current) => mark(current, view('bbbb2222', 'Canvas view 2', 99)));
+    const afterA = editSections(FIRST, tabA, (current) => mark(current, part('cccc3333')));
+    assert.deepEqual(loadSections(FIRST).map((row) => row.id), ['aaaa1111', 'bbbb2222', 'cccc3333'], 'both marks survive');
+    assert.deepEqual(afterA.sections.map((row) => row.id), ['aaaa1111', 'bbbb2222', 'cccc3333'], 'tab A now shows tab B’s mark too');
+    // Tab B removes the first view; a remove in stale tab A does not bring it back.
+    editSections(FIRST, tabB, (current) => ({ sections: removeSection(current, 'aaaa1111'), value: null }));
+    editSections(FIRST, tabA, (current) => ({ sections: removeSection(current, 'cccc3333'), value: null }));
+    assert.deepEqual(loadSections(FIRST).map((row) => row.id), ['bbbb2222']);
+  });
+  // With storage blocked there is nothing to re-read: the list this tab holds is kept.
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('blocked'); } });
+  try {
+    const held = [view('aaaa1111')];
+    const next = editSections(FIRST, held, (current) => ({ sections: addSection(current, part('bbbb2222')).sections, value: null }));
+    assert.deepEqual(next.sections.map((row) => row.id), ['aaaa1111', 'bbbb2222']);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
+test('a press on an app’s header or page background selects the whole app again (APP-150 review)', () => {
+  const document_ = new Document_();
+  const node = (parent: Node_, attributes: Record<string, string>) => {
+    const child = document_.createElement('div');
+    for (const [name, value] of Object.entries(attributes)) child.setAttribute(name, value);
+    parent.append(child);
+    return child;
+  };
+  const app = node(document_.body, { class: 'cv-item cv-item-unite' });
+  const header = node(app, { class: 'cv-item-head' });
+  const pageArea = node(app, { 'data-app-view-open': '' });
+  const card = node(pageArea, { class: 'cv-card', 'data-card': CARD });
+  const inner = node(card, { class: 'cv-row' });
+  const outside = node(document_.body, { class: 'cv-dock' });
+  const press = (target: Node_, last: unknown) => partAfterPress(target as unknown as Element, last as HTMLElement | null) as unknown;
+  assert.equal(press(inner, null), card, 'a press inside a part selects that part');
+  assert.equal(press(header, card), null, 'the app header means the whole app');
+  assert.equal(press(pageArea, card), null, 'the page background means the whole app');
+  assert.equal(press(outside, card), card, 'a press outside every app keeps the part');
+  assert.equal(partAfterPress(null, card as unknown as HTMLElement), card);
+});
+
+test('a sub-pixel pan is the same view, not a new mark (APP-150 review)', () => {
+  const list = [view('aaaa1111')];
+  assert.ok(sameSection(list, { kind: 'view', panX: 10.3, panY: -39.8, zoom: 0.7502 }), 'pan to whole pixels, zoom to hundredths');
+  assert.equal(sameSection(list, { kind: 'view', panX: 12, panY: -40, zoom: 0.75 }), null);
+  assert.equal(sameSection(list, { kind: 'view', panX: 10, panY: -40, zoom: 0.76 }), null);
+});
+
+test('a page that could not be opened is named as the cause (APP-150 review)', async () => {
+  const closed = fakeCanvas(true, 'stack', true, false);
+  const message = await goToSection(part('bbbb2222'), closed.navigator);
+  assert.match(message, /its page could not be opened/);
+  assert.doesNotMatch(message, /not shown on its page now/);
+  assert.deepEqual(closed.calls, ['open', 'center', 'flash'], 'nothing is revealed on a page that is not open');
 });

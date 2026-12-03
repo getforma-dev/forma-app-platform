@@ -8,7 +8,7 @@ import { selectedCanvasItem } from './controls';
 import { el, announce } from './render';
 import { appViewForWork, appViewOf, setAppView } from './unite';
 import {
-  addSection, goToSection, loadSections, newSectionId, nextViewName, removeSection, saveSections, sameSection,
+  addSection, currentSections, editSections, goToSection, loadSections, newSectionId, nextViewName, partAfterPress, removeSection, sameSection,
   type FavoriteSection, type PartSection, type SectionNavigator,
 } from './section-favorites';
 
@@ -34,23 +34,31 @@ function render(): void {
     el(documentRef!, 'button', { type: 'button', role: 'menuitem', class: 'cv-favorites-remove', 'data-section-remove': section.id, 'aria-label': `Remove ${section.name} from favorites`, title: 'Remove from favorites' }, '×'))));
 }
 
-function store(next: FavoriteSection[]): void {
-  sections = next;
-  saveSections(member, sections);
+/** Reads the list again (another tab may have changed it) and shows it. */
+function refresh(): void {
+  sections = currentSections(member, sections);
   render();
+}
+
+/** One change, made on the list as stored now so another tab's marks are kept. */
+function edit(change: (current: FavoriteSection[]) => { sections: FavoriteSection[] | null; value: string }): string {
+  const result = editSections(member, sections, change);
+  sections = result.sections;
+  render();
+  return result.value;
 }
 
 function markView(): string {
   const camera = canvasApi()?.getCamera();
   if (!camera) return 'The canvas is still starting. Try again.';
   const spot = { kind: 'view' as const, panX: camera.panX, panY: camera.panY, zoom: camera.zoom };
-  const known = sameSection(sections, spot);
-  if (known) return `This view is already in your favorites as ${known.name}.`;
-  const name = nextViewName(sections);
-  const { sections: next, added } = addSection(sections, { id: newSectionId(), name, ...spot });
-  if (!added) return 'This view could not be added to your favorites.';
-  store(next);
-  return `${name} is in your favorites.`;
+  return edit((current) => {
+    const known = sameSection(current, spot);
+    if (known) return { sections: null, value: `This view is already in your favorites as ${known.name}.` };
+    const name = nextViewName(current);
+    const { sections: next, added } = addSection(current, { id: newSectionId(), name, ...spot });
+    return added ? { sections: next, value: `${name} is in your favorites.` } : { sections: null, value: 'This view could not be added to your favorites.' };
+  });
 }
 
 /** The selected app's mark: the part last pressed on its page, else the whole page. */
@@ -69,12 +77,12 @@ function partOfSelection(): Omit<PartSection, 'id'> | null {
 function markPart(): string {
   const part = partOfSelection();
   if (!part) return 'Select an app first. To favorite one part of it, open the app and click that part, then choose this again.';
-  const known = sameSection(sections, part);
-  if (known) return `${known.name} is already in your favorites.`;
-  const { sections: next, added } = addSection(sections, { id: newSectionId(), ...part });
-  if (!added) return 'That part could not be added to your favorites.';
-  store(next);
-  return `${part.name} is in your favorites.`;
+  return edit((current) => {
+    const known = sameSection(current, part);
+    if (known) return { sections: null, value: `${known.name} is already in your favorites.` };
+    const { sections: next, added } = addSection(current, { id: newSectionId(), ...part });
+    return added ? { sections: next, value: `${part.name} is in your favorites.` } : { sections: null, value: 'That part could not be added to your favorites.' };
+  });
 }
 
 function revealPart(item: HTMLElement, card: string): boolean {
@@ -118,11 +126,17 @@ export function startSections(document_: Document): void {
   member = host.dataset.member ?? '';
   sections = loadSections(member);
   render();
+  // A press on an app part selects that part; a press on the app's header or
+  // page background means the whole app again.
   host.addEventListener('pointerdown', (event) => {
-    const card = (event.target as Element | null)?.closest<HTMLElement>('.cv-item-unite .cv-card[data-card]');
-    if (card) lastPart = card;
+    lastPart = partAfterPress(event.target as Element | null, lastPart);
   }, true);
   document_.addEventListener('click', (event) => {
+    // Opening the menu shows the list as stored now, with other tabs' changes.
+    if ((event.target as Element | null)?.closest('[data-tool="favorites-menu"]')) {
+      refresh();
+      return;
+    }
     const button = (event.target as Element | null)?.closest<HTMLElement>('[data-section-mark], [data-section-go], [data-section-remove]');
     if (!button || !button.closest('#cv-favorites-menu')) return;
     if (button.dataset.sectionMark) {
@@ -134,9 +148,11 @@ export function startSections(document_: Document): void {
     if (!section) return;
     if (button.dataset.sectionRemove !== undefined) {
       const index = sections.indexOf(section);
-      store(removeSection(sections, id));
-      const rows = document_.querySelectorAll<HTMLElement>('#cv-favorites-list [data-section-go]');
-      (rows[Math.min(index, rows.length - 1)] ?? document_.querySelector<HTMLElement>('#cv-favorites-menu [data-section-mark]'))?.focus({ preventScroll: true });
+      // Re-rendering detaches the pressed ×; the toolbar's outside-click check
+      // reads the press path, so the menu stays open (controls.ts).
+      edit((current) => ({ sections: removeSection(current, id), value: '' }));
+      const rows = document_.getElementById('cv-favorites-list')?.querySelectorAll<HTMLElement>('[data-section-go]') ?? [];
+      (rows[Math.min(index, rows.length - 1)] ?? document_.getElementById('cv-favorites-menu')?.querySelector<HTMLElement>('[data-section-mark]'))?.focus({ preventScroll: true });
       announce(`${section.name} is no longer a favorite. Nothing on the canvas changed.`, document_);
       return;
     }

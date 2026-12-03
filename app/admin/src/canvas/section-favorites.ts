@@ -47,13 +47,18 @@ function admit(value: unknown): FavoriteSection | null {
   return null;
 }
 
-/** This member's marks in this browser, oldest first. Blocked storage or bad rows give fewer marks, never an error. */
-export function loadSections(member: string): FavoriteSection[] {
+/** The stored marks, or null when there is no member or storage is blocked (nothing to read). */
+function readStored(member: string): FavoriteSection[] | null {
   const key = sectionsKey(member);
-  if (!key) return [];
+  if (!key) return null;
+  let text: string | null;
+  try {
+    text = localStorage.getItem(key);
+  } catch {
+    return null;
+  }
   let stored: unknown;
   try {
-    const text = localStorage.getItem(key);
     stored = text ? JSON.parse(text) : [];
   } catch {
     return [];
@@ -66,6 +71,35 @@ export function loadSections(member: string): FavoriteSection[] {
     seen.add(section.id);
     return [section];
   });
+}
+
+/** This member's marks in this browser, oldest first. Blocked storage or bad rows give fewer marks, never an error. */
+export function loadSections(member: string): FavoriteSection[] {
+  return readStored(member) ?? [];
+}
+
+/**
+ * The marks as stored now, which another tab may have changed since `held`
+ * was read; `held` when there is nothing to read (blocked storage, no member).
+ */
+export function currentSections(member: string, held: readonly FavoriteSection[]): FavoriteSection[] {
+  return readStored(member) ?? [...held];
+}
+
+/**
+ * One change to the list: reads it again, applies `change` and saves what it
+ * returns (null saves nothing). Starting from the stored list keeps a mark
+ * made or removed in another tab since this one loaded (APP-150 review).
+ */
+export function editSections<T>(
+  member: string,
+  held: readonly FavoriteSection[],
+  change: (current: FavoriteSection[]) => { sections: FavoriteSection[] | null; value: T },
+): { sections: FavoriteSection[]; value: T } {
+  const current = currentSections(member, held);
+  const { sections, value } = change(current);
+  if (sections) saveSections(member, sections);
+  return { sections: sections ?? current, value };
 }
 
 export function saveSections(member: string, sections: readonly FavoriteSection[]): void {
@@ -83,7 +117,8 @@ export function sameSection(sections: readonly FavoriteSection[], section: Secti
   return sections.find((row) => {
     if (row.kind !== section.kind) return false;
     if (row.kind === 'part' && section.kind === 'part') return row.app === section.app && row.work === section.work && row.card === section.card;
-    if (row.kind === 'view' && section.kind === 'view') return row.panX === section.panX && row.panY === section.panY && row.zoom === section.zoom;
+    // Whole pixels and hundredths of zoom: a sub-pixel pan is the same view.
+    if (row.kind === 'view' && section.kind === 'view') return Math.round(row.panX) === Math.round(section.panX) && Math.round(row.panY) === Math.round(section.panY) && Math.round(row.zoom * 100) === Math.round(section.zoom * 100);
     return false;
   }) ?? null;
 }
@@ -98,6 +133,18 @@ export function addSection(sections: readonly FavoriteSection[], section: Favori
 /** Removes only the mark. The section and whatever it shows stay where they are. */
 export function removeSection(sections: readonly FavoriteSection[], id: string): FavoriteSection[] {
   return sections.filter((row) => row.id !== id);
+}
+
+/**
+ * "The selected part" after a press: the app part pressed; nothing after a
+ * press elsewhere on an app (its header or page background), which means the
+ * whole app; unchanged after a press outside every app.
+ */
+export function partAfterPress(target: Element | null, last: HTMLElement | null): HTMLElement | null {
+  const app = target?.closest('.cv-item-unite');
+  if (!target || !app) return last;
+  const card = target.closest<HTMLElement>('.cv-card[data-card]');
+  return card && app.contains(card) ? card : null;
 }
 
 /** "Canvas view N": the lowest number no view mark uses. */
@@ -141,6 +188,10 @@ export async function goToSection(section: FavoriteSection, canvas: SectionNavig
   if (section.card && page.mode !== 'open') await canvas.openPage(section.app, section.work);
   const current = canvas.pageOf(section.app, section.work) ?? page;
   canvas.centerItem(current.item);
+  if (section.card && current.mode !== 'open') {
+    canvas.flash(current.item);
+    return `Moved to the app, but its page could not be opened. Choose ${section.name} again to try once more.`;
+  }
   if (section.card && !canvas.revealPart(current.item, section.card)) {
     canvas.flash(current.item);
     return `Moved to the app. ${section.name} is not shown on its page now.`;
