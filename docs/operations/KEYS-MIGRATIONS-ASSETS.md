@@ -63,6 +63,7 @@ This covers the Anthropic key and the Slack secrets: a secret that the service r
    ```sh
    aws secretsmanager update-secret-version-stage --secret-id "$(out ComposerModelSecretArn)" --version-stage AWSCURRENT \
      --move-to-version-id <the previous VersionId> --remove-from-version-id <the new VersionId>
+   # Slack: the same with --secret-id "$(out SlackAppSecretArn)"
    ```
 
 **An exposed key** is S1. Revoke it at the provider **first**: building and Ask, or Slack, stop until the new value is in. Then run steps 1–5 without waiting for a quiet hour.
@@ -101,12 +102,12 @@ A migration reaches beta only inside a **reviewed schema release**, through the 
    (`docs/pitch/BETA-PROMOTION.md:62-125`; `ops/promotion/maintenance.py:446`)
 7. **After:** remove `schema-release.json` in a close-out pull request (`docs/pitch/BETA-PROMOTION.md:133`).
 
-Exercised: releases A (20 → 22) and B (22 → 24) on 2026-11-14 and F (24 → 25) on 2026-11-15 (`evidence/APP-194/release-2026-11-14.md`, `evidence/APP-225/release-2026-11-15.md`). The failure path has never run on beta.
+Exercised: releases A (20 → 22) and B (22 → 24) on 2026-11-14 and F (24 → 25) on 2026-11-15 (`evidence/APP-175/release-2026-11-14.md`, `evidence/APP-194/release-2026-11-14.md`, `evidence/APP-225/release-2026-11-15.md`). The failure path has never run on beta.
 
 ## Compatible client and assets
 
 - **The canvas and page assets ship inside the service image.** The admin bundle is embedded at build time (`app/src/main.rs:14-16`), loaded through its manifest at start (`app/src/main.rs:161`) and served from `/_assets/` (`app/src/main.rs:452`). There is no separate asset deployment and no CDN. A release replaces the service and its assets in one step. Pages answer `Cache-Control: no-store` (`app/src/main.rs:607`), so the next page load picks up the new bundle.
-- **Open tabs after a release.** Every release and every announced restart signs everyone out (`docs/pitch/BETA-PROMOTION.md:11`). The member signs in again and gets the new page and assets. Tell members in the announcement: "reload the page and sign in again".
+- **Open tabs after a release.** Every release (`docs/pitch/BETA-PROMOTION.md:11`) and every announced restart (`ops/promotion/admission.py:27-28`) signs everyone out. The member signs in again and gets the new page and assets. Tell members in the announcement: "reload the page and sign in again".
 - **The images that run together.** Each release qualifies three ARM64 images (service, qualification, operator) from one exact source commit (`docs/pitch/BETA-PROMOTION.md:7`). Recovery uses compatible qualified images through a reviewed release (`docs/pitch/BETA-PROMOTION.md:143`). A replaced task definition is INACTIVE, so an older revision is never a rollback (`docs/pitch/DEPLOY-RUNBOOK.md:277-279`). The only other revision that is ACTIVE is deny-all, which runs on the same image.
 - **Saved apps across contract editions.** Saved work pins its publication, and a new publication does not reinterpret it (`docs/architecture/ADR-002-CONTRACT-EDITION.md:11`). A change creates a new edition and keeps every earlier valid vector (`docs/architecture/ADR-002-CONTRACT-EDITION.md:21`, `:47`). A published edition and its lock never change in place. `just check contracts` verifies the lock.
 - **Which rollback works when:**

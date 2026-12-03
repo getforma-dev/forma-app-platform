@@ -91,7 +91,7 @@ Every alert below mails Victor, the owner, who acts on it unless the row names s
 | Security-event email (`ops/monitoring/security-events.json`, 11 rules) | Root sign-in or a root mutation, a failed or MFA-less console sign-in, IAM or CloudTrail changes, a security-group opening, KMS key disable or deletion, S3 public-access changes, RDS delete or public, an Access Analyzer finding (`docs/operations/TRIAL-RUNBOOK.md:898`) | Did Victor or a reviewed release cause it? A release's change set mails one notice per changed resource. **If not: S1** | S1 or none |
 | Budget email (`forma-beta-trial-alarms-monthly-cost`) | 80% or 100% of the month's $248 actual, or 100% forecast | [LIMITS-AND-BUDGET](LIMITS-AND-BUDGET.md#budget-policy). The budget is a notice, not a stop | S3 |
 | Cost-anomaly email (`forma-beta-cost-anomaly`) | Today's spend is unusual by at least $5 | Cost Explorer for the service named in the email (`docs/operations/TRIAL-RUNBOOK.md:1056`) | S3 |
-| The scheduled stop | The expiry schedule scales both services to zero, and only the next successful release restarts them | Expected. Read the stop with `aws scheduler get-schedule` (`docs/operations/RELEASE-H-CHECKLIST.md:30`) | — |
+| The scheduled stop | The expiry schedule scales both services to zero, and only the next successful release restarts them | Expected. Read the stop with `aws scheduler get-schedule` (`docs/operations/RELEASE-H-CHECKLIST.md:31`) | — |
 | A member's report | feedback@ or privacy@ | The three piles (`docs/operations/TRIAL-RUNBOOK.md:390`) | S1–S4 |
 
 ## Degraded conditions
@@ -126,10 +126,10 @@ Every alert below mails Victor, the owner, who acts on it unless the row names s
 | Schema release with a migration | Releases A and B, 2026-11-14; release F (24 → 25), 2026-11-15 | `evidence/APP-175/release-2026-11-14.md`, `evidence/APP-194/release-2026-11-14.md`, `evidence/APP-225/release-2026-11-15.md` |
 | Restore drill (snapshot, scratch restore, identical stats) | 2026-11-15, schema 24 | `evidence/APP-188/restore-drill-2026-11-15.md` |
 | Alarm delivery (test publish received) | 2026-11-15 | `docs/operations/TRIAL-RUNBOOK.md:650` |
-| Deny-all on beta | **No record.** It was prepared for APP-076 and not run (`evidence/APP-076/prep/RUNBOOK.md:3`) | — |
+| Deny-all on beta | 2026-10-30, live on `https://beta.getforma.dev`, on the APP-078 candidate stack (service revision 4), before the promotion cutover (`docs/operations/TRIAL-RUNBOOK.md:376`) and before the clean-trial organization. It passed: `RollbackTaskDefinition:2` on the same image, sign-in a neutral 400, protected routes 404, the refusal matrix uniform (287 rows, 0 failures), then restored to `Task:4` and healthy. **Not run on the current stack**, so it is not recent evidence | `evidence/APP-076/trial/README.md:12`, `evidence/APP-076/trial/matrix-rollback.json` |
 | Credential rotation | **Never** | — |
 | Per-member erasure on beta | **Not yet.** It ships with release H | — |
 | Restore of the live database | **Never** (only the drill) | — |
 | An incident walked through end to end | **Never** | — |
 
-The rows marked never or not yet are the drills APP-071 still needs before its second clause can be ticked.
+The rows marked never or not yet, and deny-all on the current stack, are the drills APP-071 still needs before its second clause can be ticked.

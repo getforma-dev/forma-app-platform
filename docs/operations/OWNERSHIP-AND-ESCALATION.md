@@ -14,7 +14,7 @@ The beta makes **no availability or support promise**. Every member accepts this
 | **FormaStack team** | the FormaStack lane on the Forma board | fAuth (hosted sign-in at `auth-staging.getforma.dev`, its host and the recreate runbook named in the `-fauth-status-check` alarm) and the Forma framework (`docs/planning/CROSS-TEAM-HANDOFF.md:3`). It also owns the provider management secret that is attached to the operator task by ARN (`infra/src/stack.ts:541-551`). | This repository and the beta stack. |
 | **Providers** | Anthropic (the model), AWS (hosting, SES, Route 53), GitHub (CI and the promotion pipeline), Slack (optional) | Their own services and status pages. | Our data decisions. |
 
-**Decision (2026-12-03, coordinator, recorded in APP-071's Log).** The beta has one human operator. If Victor cannot be reached, nobody else can approve a release, run deny-all or change the stack. The beta keeps serving until its scheduled stop (`docs/operations/RELEASE-H-CHECKLIST.md:30`), which is the backstop. This is recorded as a known limitation, not hidden. A second operator identity would be a new authority, and it is Victor's call ([LIMITS-AND-BUDGET.md](LIMITS-AND-BUDGET.md#known-limitations)).
+**Decision (2026-12-03, coordinator, recorded in APP-071's Log).** The beta has one human operator. If Victor cannot be reached, nobody else can approve a release, run deny-all or change the stack. The beta keeps serving until its scheduled stop (`docs/operations/RELEASE-H-CHECKLIST.md:31`), which is the backstop. This is recorded as a known limitation, not hidden. A second operator identity would be a new authority, and it is Victor's call ([LIMITS-AND-BUDGET.md](LIMITS-AND-BUDGET.md#known-limitations)).
 
 ## Addresses, who reads them, and the aim
 

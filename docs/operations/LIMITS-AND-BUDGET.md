@@ -19,7 +19,7 @@ The beta has **no availability target, no service guarantee and no support commi
 
 - **Every release** stops both services, applies the change and starts them again: a brief outage, and every member is signed out (`docs/pitch/BETA-PROMOTION.md:11`). Release F's execution took 9 minutes (`docs/operations/RELEASE-H-CHECKLIST.md:37`). Releases go out in announced windows, never on a class day (`docs/operations/TRIAL-RUNBOOK.md:390`).
 - **An announced restart** (codes, or a new secret) signs everyone out (`ops/promotion/admission.py:27-28`).
-- **The scheduled stop.** The beta scales to zero at its expiry. Live stop: **2026-12-11 02:00 UTC**. Release H moves it to **2027-01-15 14:00 UTC** (`docs/operations/RELEASE-H-CHECKLIST.md:30`, `:3`). After that, the [production decision memo](../planning/APP-232-PRODUCTION-MOVE-DECISION.md) decides (`docs/architecture/ADR-019-MAIN-TRUNK-AND-RESERVATION-CAP.md:59`).
+- **The scheduled stop.** The beta scales to zero at its expiry. Live stop: **2026-12-11 02:00 UTC**. Release H moves it to **2027-01-15 14:00 UTC** (`docs/operations/RELEASE-H-CHECKLIST.md:31`, `:3`). After that, the [production decision memo](../planning/APP-232-PRODUCTION-MOVE-DECISION.md) decides (`docs/architecture/ADR-019-MAIN-TRUNK-AND-RESERVATION-CAP.md:59`).
 
 ## Measured limits
 
@@ -29,6 +29,8 @@ The beta has **no availability target, no service guarantee and no support commi
 | The same on beta (RDS) | **Not measured.** Victor's document-read timing is open in [APP-235](../../Tickets/0-backlog/APP-235.md), and the scratch-RDS herd was decided not attempted | — | `docs/operations/TRIAL-RUNBOOK.md:1099-1100` |
 | AI calls a day | 1,000 for the process, 80 for one member. Building and Ask pause until 00:00 UTC | Set | `app/src/composer/model.rs:86-96` |
 | Requests from one address | 2000 in 5 minutes on any path, 30 on the model routes, then `429` | Set (WAF) | `docs/operations/TRIAL-RUNBOOK.md:899` |
+| Requests from one member, per hour (in the service, then `429`) | Build (compose) 30; Ask 120 and shape 120; act 60, of which receipts 20; widget restyle 120, weather 240; box uploads 120, box explain 30; audited commands 300; other writes (folders, shares, notes, slash-command names) 120; MCP 120 per agent token and 240 per member across tokens; agent-token mints 10. MCP and mints can be changed by the `GENUI_LIMIT_*` settings | Set | `app/src/composer/routes.rs:64`; `app/src/composer/talk.rs:76-78`; `app/src/actions/routes.rs:74-77`; `app/src/widgets/routes.rs:47-49`; `app/src/boxes/routes.rs:71-72`; `app/src/http/limits.rs:84`, `:77`, `:88-98` |
+| Sign-in and invitation from one address | Sign-in 40 a minute and 150 an hour; invitation codes 5 a minute and 100 a day; sign-in returns 45 a minute and 250 an hour; failed cookie lookups 15 a minute and 80 an hour. Across the service: sign-in 6,000 an hour, codes 2,000 a day, returns 8,000 an hour. Verification-mail resend: once a minute, 5 a day per account | Set | `app/src/http/limits.rs:37-71` |
 | Invitation capabilities loaded | At most 128 | Set | `docs/operations/TRIAL-RUNBOOK.md:284` |
 | Code expiry | 1 to 30 days | Set | `docs/operations/TRIAL-RUNBOOK.md:888` |
 | Entitlement per redemption | 30 days, extendable by the operator | Set | `docs/operations/TRIAL-RUNBOOK.md:346` |
