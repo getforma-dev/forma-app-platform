@@ -841,3 +841,12 @@ fn a_guest_records_card_never_carries_a_members_chosen_name() {
         ("Member c0000e05".into(), "Member c0000e05".into())
     );
 }
+
+/// APP-171: a release build (no `dev-stand`) never offers the dev-only desktop
+/// icon experiment, even with the dev stand's switch in its environment.
+#[cfg(not(feature = "dev-stand"))]
+#[test]
+fn icon_lab_is_absent_from_release_builds() {
+    std::env::set_var("GENUI_DEV_APP_ICONS", "1");
+    assert_eq!(labs(), "");
+}
