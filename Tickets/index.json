@@ -6815,7 +6815,7 @@
       "Depends on": "APP-218",
       "External dependencies": "None",
       "Assignee": "Claude \u2014 GenUI",
-      "Branch / PR": "PR #150, merged as `72fc0f36` (JSON logs and app events); the log-event alarms in PR #154 (`ec0c7525`)",
+      "Branch / PR": "PR #150, merged as `72fc0f36` (JSON logs and app events); the log-event alarms in PR #154 (`ec0c7525`); item 4 (request id) and the item 2 readiness check: `feat/app-219-request-id`, PR #179 (open)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
