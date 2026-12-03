@@ -33,7 +33,7 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 140 | [APP-141: Create an app before it reaches the canvas](../4-done/APP-141.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | M | Done | APP-093, APP-104, APP-120, APP-145 |
 | 141 | [APP-142: The app is a page: focus inside it, fan-out back to cards](../4-done/APP-142.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | M | Done | APP-106, APP-120, APP-141 |
 | 142 | [APP-144: Open an app as a page and use it there](../4-done/APP-144.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | M | Done | APP-142, APP-093 |
-| 145 | [APP-139: Guided first-run trial: a new member, an empty canvas, one app, one record, one share](../0-backlog/APP-139.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | M | Backlog | APP-074, APP-093, APP-095, APP-145, APP-144, APP-154 |
+| 145 | [APP-139: Guided first-run trial: a new member, an empty canvas, one app, one record, one share](../4-done/APP-139.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | M | Done | APP-074, APP-093, APP-095, APP-145, APP-144, APP-154 |
 | 147 | [APP-146: Spike — what an app is](../4-done/APP-146.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | S | Done | APP-120 |
 | 148 | [APP-147: Spike — what a component of an app is](../4-done/APP-147.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | S | Done | APP-120 |
 | 149 | [APP-148: Spike — what a widget is](../4-done/APP-148.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | S | Done | APP-103, APP-120 |
@@ -55,3 +55,5 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 179 | [APP-179: Correct the Shortcuts sheet and guides after whole-app views, and test note privacy](../4-done/APP-179.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | S | Done | APP-112, APP-120 |
 | 225 | [APP-223: Site footer and a public Beta terms page](../0-backlog/APP-223.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Backlog | APP-217 |
 | 226 | [APP-224: Canvas top bar fits at every width](../0-backlog/APP-224.md) | [PH09](../phases/PH09.md) | S15 | UX | P1 | S | Backlog | APP-223 |
+| 236 | [APP-234: Hosted recipient journey: verify, accept, live updates and a recording](../0-backlog/APP-234.md) | [PH08](../phases/PH08.md) | S14 | UX | P1 | M | Backlog | None |
+| 237 | [APP-235: Victor's beta browser QA checklist](../0-backlog/APP-235.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | S | Backlog | None |
