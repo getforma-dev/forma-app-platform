@@ -51,7 +51,7 @@ export const SHORTCUTS: [string, [what: string, click: string, keys: string][]][
   ['Arrange', [
     ['Select', 'Click a header · Shift + click to add', '—'],
     ['Move', 'Drag an item’s header or background; controls stay interactive', 'Arrow keys · Shift: 10 px'],
-    ['Move with the keyboard', 'Press Enter on the empty canvas to pick the nearest app', 'M, then Arrow keys · Shift: farther'],
+    ['Move with the keyboard', '—', 'Enter on the empty canvas, then M and Arrow keys · Shift: farther'],
     ['Resize an open app', 'Drag its bottom-right corner', 'Tab to the corner, then Arrow keys · Shift: farther'],
     ['Arrange by app', '⋯ → Arrange by app', '/arrange'],
     ['Open an app', 'App → Open, Library → Open, or ⋯ → Open app', 'U · Enter · /unite expenses'],

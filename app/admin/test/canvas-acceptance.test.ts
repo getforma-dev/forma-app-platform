@@ -592,6 +592,13 @@ test('arrow keys on the resize corner resize an Open app, stop at its limits and
     page.key(corner, 'ArrowDown', { shiftKey: true });
     assert.deepEqual(page.box(EXPENSES), { ...start, width: start.width + 16, height: start.height + 64 });
     assert.deepEqual(page.stored().map(row => [row.width, row.height]), [[1256, 744]], 'the new size is saved');
+    // Growing to the window's size would push the corner past the window's edge. The canvas
+    // pans just enough to keep the corner in view, and the app itself stays where it is.
+    const cornerOnScreen = () => { const camera = page.canvas.getCamera(), box = page.box(EXPENSES);
+      return { x: camera.panX + (box.x + box.width) * camera.zoom, y: camera.panY + (box.y + box.height) * camera.zoom }; };
+    for (let press = 0; press < 8; press += 1) { page.key(corner, 'ArrowRight', { shiftKey: true }); page.key(corner, 'ArrowDown', { shiftKey: true }); }
+    assert.deepEqual(page.box(EXPENSES), { ...start, width: 1600, height: 1000 }, 'as large as the window, and not moved');
+    assert.deepEqual(cornerOnScreen(), { x: 1600 - 16, y: 1000 - 56 }, 'the corner is still inside the window');
     // The smallest app is 320 by 280; the keys stop there and say so.
     for (let press = 0; press < 40; press += 1) { page.key(corner, 'ArrowLeft', { shiftKey: true }); page.key(corner, 'ArrowUp', { shiftKey: true }); }
     assert.deepEqual(page.box(EXPENSES), { ...start, width: 320, height: 280 });

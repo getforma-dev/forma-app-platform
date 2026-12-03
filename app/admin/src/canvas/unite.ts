@@ -233,6 +233,23 @@ function revealFrame(frame: Frame): void {
   const bounds = viewport.getBoundingClientRect(), rect = frame.item.getBoundingClientRect();
   if (rect.left < bounds.left + 16 || rect.right > bounds.right - 16 || rect.top < bounds.top + 16 || rect.bottom > bounds.bottom - 56) board.canvas()?.centerItem(frame.item);
 }
+/**
+ * APP-027: a keyboard resize keeps the corner it is using in view. It pans the
+ * canvas just enough and never moves the app. Worked out from the camera and
+ * the item's own numbers, with the edge margins `revealFrame` uses.
+ */
+function revealCorner(frame: Frame): void {
+  const canvas = board.canvas(), viewport = documentRef?.querySelector<HTMLElement>('[data-forma-canvas-viewport]');
+  if (!canvas || !viewport || frames.get(frame.work) !== frame || !frame.item.isConnected) return;
+  viewport.scrollLeft = 0; viewport.scrollTop = 0;
+  const bounds = viewport.getBoundingClientRect(), camera = canvas.getCamera(), state = canvas.getItemState(frame.item);
+  const zoom = camera.zoom || 1;
+  const x = bounds.left + camera.panX + (state.x + state.width) * zoom;
+  const y = bounds.top + camera.panY + (state.y + Math.max(state.height, frame.item.offsetHeight || 0)) * zoom;
+  const dx = x > bounds.right - 16 ? bounds.right - 16 - x : x < bounds.left + 16 ? bounds.left + 16 - x : 0;
+  const dy = y > bounds.bottom - 56 ? bounds.bottom - 56 - y : y < bounds.top + 16 ? bounds.top + 16 - y : 0;
+  if (dx || dy) canvas.panBy(dx, dy);
+}
 function releaseFocus(frame: Frame): void {
   const card = documentRef?.querySelector<HTMLElement>('#cv-focus .cv-card[data-card]');
   if (card && frame.cards.includes(card.dataset.card ?? '')) documentRef?.querySelector<HTMLElement>('[data-focus-close]')?.click();
@@ -316,6 +333,7 @@ export function resizeAppViewBy(item: HTMLElement | null, deltaWidth: number, de
   if (!frame || !board.canvas() || frame.mode !== 'open' || !Number.isFinite(deltaWidth) || !Number.isFinite(deltaHeight)) return null;
   const before = frame.baseSize;
   applySize(frame, before.width + deltaWidth, before.height + deltaHeight);
+  revealCorner(frame);
   save();
   const now = frame.baseSize;
   if (now.width === before.width && now.height === before.height) return `${frame.title} cannot change size any further that way.`;
