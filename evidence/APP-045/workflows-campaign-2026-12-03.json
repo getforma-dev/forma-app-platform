@@ -1,0 +1,66 @@
+{
+  "campaign": "APP-107: the workflow library end to end (synthetic identities, Docker, loopback model stub)",
+  "checks": [
+    {
+      "name": "seed-library adds the five workflow apps (19 in all); the operator's grants put exactly the five in Diego's action catalog, each with a filing create and a decide command",
+      "passed": true
+    },
+    {
+      "name": "time off, a $180 purchase, an admin access request and a 15% discount: each rehearsed sentence answers a typed card (no model call; status at the declared initial value), Confirm files one audited record (record.committed on Diego's stream), the share reaches Sarah (app.shared on hers), her listing offers exactly the allowed transition, her structured decision commits version 2 (approved / approved in one step under $5,000 / granted / approved) and Diego's listing shows it live; card 463 / 378 / 386 / 389 ms",
+      "passed": true
+    },
+    {
+      "name": "a $7,200 purchase names two approvers (Sarah Chen, then Priya Natarajan) and is shared with both; at submitted it offers only manager_approved or rejected; finance posting \"approved\" first is refused by storage and nothing changes; Sarah's Approve drafts manager_approved with the declared rule shown (amount > $5,000.00), then Priya's Approve commits approved (version 3, updater Priya) and Diego sees it live; the $180 one completed in one approval; two steps 807 ms",
+      "passed": true
+    },
+    {
+      "name": "Priya logs invoice FIG-2207 for $7,450 naming PO-41E4E9C9: the card carries the server's flag \"PO mismatch: PO-41E4E9C9 is $7,200.00, this invoice is $7,450.00\" (a $7,200 one: match), status received by the declared initial value; after the share Sarah's listing carries the same flag, and she approves and marks it paid (versions 2 and 3): the flag never blocks",
+      "passed": true
+    },
+    {
+      "name": "deal desk: an 8% discount drafts status approved with the rule \"discount pct ≤ 10%\" and commits as one audited command (exactly one new audit event, its id the outcome's) in 250 ms; a create claiming approved for 15% is refused by storage; the 15% Kestrel request waited for Sarah (above)",
+      "passed": true
+    },
+    {
+      "name": "one unrehearsed sentence per app goes to the model (loopback stub, 5 calls) and drafts in the right app; every status the model named (approved, paid, granted) is replaced by the declared initial value (submitted, received, requested; 25% stays submitted)",
+      "passed": true
+    },
+    {
+      "name": "MCP: Sarah's agent token \"Haiku\" lists the pending time off by app and version, without its text (forma_list_pending), drafts the decision across her decidable works (forma_draft_decision, no app named) and commits it (forma_commit) in 456 ms; Diego's listing shows approved, via Haiku",
+      "passed": true
+    },
+    {
+      "name": "Slack (loopback Web API stub, signed synthetic payloads, no real Slack): Diego, Sarah and Priya link at the link page; per app /forma with the sentence is acknowledged under 3 s and answers the typed card (Confirm/Cancel; no model call); Confirm files exactly one record via Slack (\"Filed … sent to Sarah Chen\") and the filer's canvas stream (opened fresh for this leg, so no earlier leg's commit counts) gets record.committed; the approver's DM (\"<filer> filed a <noun> for your approval\", Approve/Reject) comes from the event hub; the button decides it through the audited route and the message is replaced without buttons: time off approved, a $9,600 purchase manager approved by Sarah then approved by Priya from her own DM (versions 2 and 3), Priya's $640 invoice approved by Sarah, admin access granted, a 20% discount rejected; after each step the filer's canvas stream gets record.committed and the filer a DM \"Your <noun> … was <status> by <approver>\"; the records listing shows the version, via Slack and the approver; the audit chains verify; confirm → approver DM 318 / 179 / 159 / 161 / 184 ms",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "timings": {
+    "access_card_ms": 386,
+    "access_confirm_ms": 48,
+    "access_decide_ms": 250,
+    "auto_approve_ms": 250,
+    "discount_deep_card_ms": 389,
+    "discount_deep_confirm_ms": 52,
+    "discount_deep_decide_ms": 246,
+    "mcp_decide_ms": 456,
+    "purchase_small_card_ms": 378,
+    "purchase_small_confirm_ms": 55,
+    "purchase_small_decide_ms": 252,
+    "slack_access_confirm_to_approver_dm_ms": 161,
+    "slack_access_step1_decide_to_filer_dm_ms": 337,
+    "slack_discount_confirm_to_approver_dm_ms": 184,
+    "slack_discount_step1_decide_to_filer_dm_ms": 339,
+    "slack_invoice_confirm_to_approver_dm_ms": 159,
+    "slack_invoice_step1_decide_to_filer_dm_ms": 359,
+    "slack_purchase_two_step_confirm_to_approver_dm_ms": 179,
+    "slack_purchase_two_step_step1_decide_to_filer_dm_ms": 337,
+    "slack_purchase_two_step_step2_decide_to_filer_dm_ms": 988,
+    "slack_time_off_confirm_to_approver_dm_ms": 318,
+    "slack_time_off_step1_decide_to_filer_dm_ms": 338,
+    "time_off_card_ms": 463,
+    "time_off_confirm_ms": 54,
+    "time_off_decide_ms": 264,
+    "two_step_ms": 807
+  }
+}

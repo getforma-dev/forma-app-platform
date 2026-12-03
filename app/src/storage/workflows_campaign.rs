@@ -360,6 +360,7 @@ async fn campaign() {
     };
     let composer =
         Composer::new(None, "router", "generator").with_demo_organizations([ORG.to_owned()]);
+    let mcp_state = Arc::new(mcp::Mcp::new(work.clone(), composer));
     let app = http::uniform_with_many(
         Router::new()
             .route(
@@ -377,6 +378,8 @@ async fn campaign() {
             .merge(crate::composer::commands::router(auth.clone()))
             .merge(crate::query::routes::router(work.clone()))
             .merge(mcp::tokens::router(auth.clone()))
+            // APP-045: the approver submits the agent's held draft.
+            .merge(mcp::drafts::router(mcp_state.clone()))
             .merge(canvas::router(Arc::new(canvas::Canvas {
                 work: work.clone(),
                 pages: canvas_pages,
@@ -389,10 +392,7 @@ async fn campaign() {
                 actions::PATH,
                 actions::routes::router(Arc::new(Act::new(auth.clone(), parser))),
             ),
-            (
-                mcp::PATH,
-                mcp::router(Arc::new(mcp::Mcp::new(work.clone(), composer))),
-            ),
+            (mcp::PATH, mcp::router(mcp_state.clone())),
         ],
     );
     let act = |cookie: &str, body: Value| {
@@ -885,11 +885,11 @@ async fn campaign() {
     share(&diego, &pto2).await;
     let pending = rpc("forma_list_pending", json!({})).await;
     assert_eq!(pending["isError"], false, "{pending}");
+    // APP-045 D-045-3: the listing names the app and the version, never the
+    // request's text ("holidays" stays on the canvas).
+    let listed = pending["content"][0]["text"].as_str().unwrap();
     assert!(
-        pending["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("holidays"),
+        listed.contains("Time off") && !listed.contains("holidays"),
         "{pending}"
     );
     let started = Instant::now();
@@ -903,6 +903,17 @@ async fn campaign() {
         .as_str()
         .unwrap()
         .to_owned();
+    // APP-045: Sarah submits her agent's draft from her own session first.
+    let submitted = send(
+        &app,
+        "POST",
+        &format!("/v1/agent-drafts/{draft_id}/submit"),
+        Some(&sarah),
+        "",
+        &SAME_ORIGIN,
+    )
+    .await;
+    assert_eq!(submitted.status, StatusCode::OK, "{}", submitted.body);
     let committed = rpc("forma_commit", json!({"draft_id": draft_id})).await;
     timings.insert("mcp_decide_ms".into(), json!(ms(started)));
     assert_eq!(committed["isError"], false, "{committed}");
@@ -914,7 +925,7 @@ async fn campaign() {
     assert_eq!(decided["via"], "Haiku");
     check(
         &mut checks,
-        &format!("MCP: Sarah's agent token \"Haiku\" lists the pending holidays time off (forma_list_pending), drafts the decision across her decidable works (forma_draft_decision, no app named) and commits it (forma_commit) in {} ms; Diego's listing shows approved, via Haiku", timings["mcp_decide_ms"]),
+        &format!("MCP: Sarah's agent token \"Haiku\" lists the pending time off by app and version, without its text (forma_list_pending), drafts the decision across her decidable works (forma_draft_decision, no app named) and commits it (forma_commit) in {} ms; Diego's listing shows approved, via Haiku", timings["mcp_decide_ms"]),
     );
 
     // --- The Slack leg: each app filed with /forma, decided from the approver's DM ---

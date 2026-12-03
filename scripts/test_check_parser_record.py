@@ -362,8 +362,11 @@ class ReleaseWorkflowTests(unittest.TestCase):
         job = self.job("image-bytes")
         compose = job[job.index("check-parser-record.py compose") - 400:job.index("check-parser-record.py compose")]
         self.assertIn("if: github.event_name == 'push'", compose)
-        self.assertIn("--platform linux/amd64", job)
-        self.assertIn("docker build --platform linux/amd64", job)
+        # APP-087: the record names the platform beta runs, built natively.
+        self.assertIn("--platform linux/arm64 \\\n", job)
+        self.assertIn("docker build --platform linux/arm64", job)
+        self.assertIn("\n    runs-on: ubuntu-24.04-arm\n", job)
+        self.assertNotIn("linux/amd64", job)
         self.assertIn("name: app-017-parser-record\n          path: evidence/APP-017/parser-records\n", job)
 
 

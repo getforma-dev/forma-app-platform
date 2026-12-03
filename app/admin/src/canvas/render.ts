@@ -11,6 +11,7 @@ export { isUuid } from './ids';
 import { chartFigure, chartOf } from './chart';
 import { buildRecordsCard, type RecordsCardJson } from './records';
 import { buildLedgerCard, type LedgerCardJson } from './ledger';
+import { scopeOf } from './linked';
 import {
   amount, columnTypes, decimalValue, integer, label, money, receivedAt, when,
   type ColumnType, type Shown,
@@ -205,6 +206,8 @@ export type QueryResponse = {
   receipt: Record<string, unknown>;
   /** Per-column value types (pivot/fix-093), aligned with `columns` or by name. */
   column_types?: unknown;
+  /** APP-025: the scope, units and denominator in words (`query::scope`). */
+  scope?: unknown;
 };
 
 /** A body the JSON query route answered with 200, or null if it is not one (then no number). */
@@ -267,7 +270,16 @@ function titleOf(shown: Shown): string {
 
 const NUMERIC = ['integer', 'money', 'decimal'];
 
-function table(document_: Document, columns: string[], rows: unknown[][], types: (ColumnType | undefined)[]): HTMLElement {
+/**
+ * APP-025: a destination cell of a linked view is a button that filters
+ * every view of the work to that destination (`board.ts` handles it).
+ */
+function destinationCell(document_: Document, value: string, shown: Shown): HTMLElement {
+  return el(document_, 'td', { class: 'value', title: titleOf(shown) },
+    el(document_, 'button', { type: 'button', class: 'cv-link-select', 'data-select-destination': value, 'aria-label': `Show only destination ${value} in every view of this app` }, shown.text));
+}
+
+function table(document_: Document, columns: string[], rows: unknown[][], types: (ColumnType | undefined)[], selectable = false): HTMLElement {
   const head = el(document_, 'tr', {});
   for (const column of columns) head.append(el(document_, 'th', { scope: 'col' }, label(column)));
   const body_ = el(document_, 'tbody', {});
@@ -276,6 +288,10 @@ function table(document_: Document, columns: string[], rows: unknown[][], types:
     row.forEach((value, index) => {
       const type = types[index];
       const shown = formatValue(value, type, columns[index] ?? '');
+      if (selectable && columns[index] === 'destination' && typeof value === 'string' && value && !NUMERIC.includes(type?.type ?? '')) {
+        tr.append(destinationCell(document_, value, shown));
+        return;
+      }
       tr.append(el(document_, 'td', { class: NUMERIC.includes(type?.type ?? '') ? 'value num' : 'value', title: titleOf(shown) }, shown.text));
     });
     body_.append(tr);
@@ -283,9 +299,31 @@ function table(document_: Document, columns: string[], rows: unknown[][], types:
   return el(document_, 'div', { class: 'cv-table' }, el(document_, 'table', {}, el(document_, 'thead', {}, head), body_));
 }
 
+/**
+ * APP-025: what a linked view's number covers: its scope (window and
+ * destination), units and denominator, as the server worded them, and
+ * "Clear destination" while one is selected.
+ */
+function scopeSection(document_: Document, result: QueryResponse, selectable: boolean): HTMLElement | null {
+  const scope = scopeOf(result.scope);
+  if (!scope) return null;
+  return el(document_, 'div', { class: 'cv-scope', 'data-scope': '' },
+    el(document_, 'p', { 'data-scope-line': 'scope' }, scope.scope_text),
+    el(document_, 'p', { 'data-scope-line': 'units' }, scope.units_text),
+    el(document_, 'p', { 'data-scope-line': 'denominator' }, scope.denominator_text),
+    selectable && scope.destination !== null
+      ? el(document_, 'button', { type: 'button', class: 'cv-secondary cv-link-clear', 'data-clear-destination': '' }, 'Clear destination')
+      : null);
+}
+
 /** A released result with its receipt: `ready` or `empty` (`page::card`). */
 export function renderReleased(card: HTMLElement, result: QueryResponse): void {
   const document_ = card.ownerDocument;
+  // APP-025: only a canvas view card of a saved work links to its siblings,
+  // and only when the server says its input can be filtered by destination.
+  const selectable = card.classList.contains('cv-view') && (card.dataset.query ?? '').startsWith('/v1/work/')
+    && scopeOf(result.scope)?.filterable === true;
+  if (typeof result.receipt.filter_epoch === 'number') card.dataset.filterEpoch = String(result.receipt.filter_epoch);
   const integers = new Set((card.dataset.integers ?? '').split(',').filter(Boolean));
   const kind = card.dataset.kind ?? '';
   const empty = result.rows.every((row) => row.every((cell_) => cell_ === null));
@@ -327,7 +365,7 @@ export function renderReleased(card: HTMLElement, result: QueryResponse): void {
     } else {
       const texts = result.rows.map((row) => row.map((value) => (typeof value === 'string' ? value : value === null || value === undefined ? 'unknown' : String(value))));
       const chart = chartOf(result.columns, texts, types, (text_, index) => format(text_, index));
-      const rows = table(document_, result.columns, result.rows, types);
+      const rows = table(document_, result.columns, result.rows, types, selectable);
       if (chart) {
         children.push(chartFigure(document_, chart));
         const count = result.rows.length;
@@ -337,6 +375,8 @@ export function renderReleased(card: HTMLElement, result: QueryResponse): void {
       }
     }
   }
+  const scope = scopeSection(document_, result, selectable);
+  if (scope) children.push(scope);
   children.push(receiptSection(document_, result.receipt));
   body(card).replaceChildren(...children);
 }

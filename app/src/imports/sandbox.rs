@@ -1084,4 +1084,109 @@ exit 2"#,
             identity.host_sha256, identity.wasm_sha256, output.peak_rss_bytes
         );
     }
+
+    /// The guest's fuel budget (ADR-009 D9.2), restated here on purpose: a
+    /// changed budget must come back to this test and to B25 (ADR-009
+    /// amendment ledger, docs/architecture/ADR-009-AMENDMENTS.md).
+    const GUEST_FUEL: u64 = 5_000_000_000;
+
+    /// Five-column records shaped like the Northstar events.
+    fn five_column_events(records: usize) -> Vec<u8> {
+        let mut text = String::from("event_id,occurred_on,customer,category,amount\n");
+        for record in 0..records {
+            text.push_str(&format!(
+                "EV-{record:06},2026-{:02}-{:02},Northstar Outfitters {},Field service,{}.{:02}\n",
+                record % 12 + 1,
+                record % 28 + 1,
+                record % 97,
+                100 + record % 900,
+                record % 100
+            ));
+        }
+        text.into_bytes()
+    }
+
+    /// Five-column records whose every cell is exactly `length` characters:
+    /// the text-heavy shape that defines B25's bound.
+    fn five_column_cells(records: usize, length: usize) -> Vec<u8> {
+        let mut text = String::from("c0,c1,c2,c3,c4\n");
+        for record in 0..records {
+            for column in 0..5 {
+                let cell = format!("{:x<length$}", record * 5 + column);
+                text.push_str(&cell[..length]);
+                text.push(if column == 4 { '\n' } else { ',' });
+            }
+        }
+        text.into_bytes()
+    }
+
+    /// ADR-009 B25 (APP-087; kept in ADR-009-AMENDMENTS.md because ADR-009
+    /// is pinned by the contract lock): the promised import bound comes from the
+    /// qualified guest's fuel, not from the 320,000-cell cap. Against the
+    /// actual parser, 50,000 cells (10,000 five-column records) parse with at
+    /// least a quarter of the fuel left when shaped like the Northstar events,
+    /// and still parse inside the budget when every cell is 128 characters,
+    /// the case that defines the bound. 32,000 Northstar-shaped records end as
+    /// the visible `fuel_exhausted` refusal, never as a partial result.
+    #[tokio::test]
+    #[ignore = "needs a built parser-host and guest named by GENUI_TEST_PARSER_MANIFEST"]
+    async fn csv_record_bound_is_fuel_derived() {
+        let manifest = std::env::var_os("GENUI_TEST_PARSER_MANIFEST").expect("manifest path");
+        let identity = verify_manifest_at(Path::new(&manifest)).unwrap();
+        let promised = five_column_events(10_000);
+        let output = parse_with(
+            &identity,
+            std::io::Cursor::new(promised.clone()),
+            &expect(&promised),
+            &csv(),
+            Duration::from_secs(120),
+        )
+        .await
+        .unwrap();
+        assert_eq!(output.document["status"], "parsed");
+        assert_eq!(output.document["result"]["rows"], 10_001);
+        let fuel = output.report["fuel_consumed"].as_u64().expect("fuel");
+        assert!(
+            fuel <= GUEST_FUEL / 4 * 3,
+            "the promised bound used {fuel} of {GUEST_FUEL} fuel"
+        );
+        let heavy = five_column_cells(10_000, 128);
+        let output = parse_with(
+            &identity,
+            std::io::Cursor::new(heavy.clone()),
+            &expect(&heavy),
+            &csv(),
+            Duration::from_secs(120),
+        )
+        .await
+        .unwrap();
+        assert_eq!(output.document["status"], "parsed");
+        assert_eq!(output.document["result"]["rows"], 10_001);
+        let heavy_fuel = output.report["fuel_consumed"].as_u64().expect("fuel");
+        assert!(
+            heavy_fuel <= GUEST_FUEL / 100 * 95,
+            "the promised bound at 128-character cells used {heavy_fuel} of {GUEST_FUEL} fuel"
+        );
+        let beyond = five_column_events(32_000);
+        let refusal = parse_with(
+            &identity,
+            std::io::Cursor::new(beyond.clone()),
+            &expect(&beyond),
+            &csv(),
+            Duration::from_secs(120),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            refusal,
+            ParseRefusal::Refused {
+                reason: "fuel_exhausted".into(),
+                available_sheets: None,
+            }
+        );
+        println!(
+            "CSV_RECORD_BOUND wasm_sha256={} cells=50000 fuel_consumed={fuel} fuel_consumed_128_character_cells={heavy_fuel} fuel_budget={GUEST_FUEL}",
+            identity.wasm_sha256
+        );
+    }
 }

@@ -199,10 +199,66 @@ async fn kill(child: &mut Child) {
 /// Run `command` confined, streaming `stdin` to it, and return its exit
 /// status and bounded output; any kill returns `Killed` and no output.
 pub async fn run_confined(
-    mut command: Command,
+    command: Command,
     stdin: impl AsyncRead + Unpin + Send + 'static,
     confinement: &Confinement,
 ) -> Result<ConfinedOutput, Killed> {
+    match confined(command, stdin, confinement, std::future::pending()).await {
+        Ok(output) => Ok(output),
+        Err(Ended::Killed(killed)) => Err(killed),
+        // A pending cancellation never completes.
+        Err(Ended::Cancelled) => Err(Killed::Crashed),
+    }
+}
+
+/// APP-024: [`run_confined`] that the caller can cancel. When `cancel`
+/// completes while the child runs, the child is killed **and reaped** before
+/// this returns `None`, so a caller that removes the child's scratch or frees
+/// its slot afterwards never races a live child. A cancellation that arrives
+/// after the child has exited changes nothing: its bounded output is
+/// returned as usual and the caller discards it.
+pub async fn run_confined_until(
+    command: Command,
+    stdin: impl AsyncRead + Unpin + Send + 'static,
+    confinement: &Confinement,
+    cancel: impl std::future::Future<Output = ()>,
+) -> Option<Result<ConfinedOutput, Killed>> {
+    match confined(command, stdin, confinement, cancel).await {
+        Ok(output) => Some(Ok(output)),
+        Err(Ended::Killed(killed)) => Some(Err(killed)),
+        Err(Ended::Cancelled) => None,
+    }
+}
+
+/// Aborts its tasks when dropped.
+struct AbortOnDrop<const N: usize>([tokio::task::AbortHandle; N]);
+impl<const N: usize> Drop for AbortOnDrop<N> {
+    fn drop(&mut self) {
+        for handle in &self.0 {
+            handle.abort();
+        }
+    }
+}
+
+/// How a confined run ended without output.
+enum Ended {
+    Killed(Killed),
+    /// The caller cancelled; the child was killed and reaped.
+    Cancelled,
+}
+impl From<Killed> for Ended {
+    fn from(killed: Killed) -> Self {
+        Self::Killed(killed)
+    }
+}
+
+async fn confined(
+    mut command: Command,
+    stdin: impl AsyncRead + Unpin + Send + 'static,
+    confinement: &Confinement,
+    cancel: impl std::future::Future<Output = ()>,
+) -> Result<ConfinedOutput, Ended> {
+    let mut cancel = std::pin::pin!(cancel);
     let (nofile, core) = (confinement.nofile, confinement.core);
     command
         .env_clear()
@@ -243,6 +299,14 @@ pub async fn run_confined(
         child.stderr.take().ok_or(Killed::Crashed)?,
         STDERR_LIMIT_BYTES,
     ));
+    // APP-024 review: on every early return (cancelled, killed, deadline) the
+    // feeding and draining tasks end with this call instead of lingering on
+    // a pipe a descendant still holds open. A finished task is unaffected.
+    let _helpers = AbortOnDrop([
+        writer.abort_handle(),
+        stdout.abort_handle(),
+        stderr.abort_handle(),
+    ]);
     let (mut out, mut err, mut fed) = (None, None, None);
     let mut ticker = tokio::time::interval(RSS_SAMPLE_INTERVAL);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -250,24 +314,28 @@ pub async fn run_confined(
     let status = loop {
         tokio::select! {
             status = child.wait() => break status.map_err(|_| Killed::Crashed)?,
+            () = &mut cancel => {
+                kill(&mut child).await;
+                return Err(Ended::Cancelled);
+            }
             _ = ticker.tick() => {
                 if let Some(rss) = rss_bytes(pid) {
                     peak_rss_bytes = peak_rss_bytes.max(rss);
                     if rss > confinement.rss_limit_bytes {
                         kill(&mut child).await;
-                        return Err(Killed::ResourceLimit(Bound::Rss));
+                        return Err(Ended::Killed(Killed::ResourceLimit(Bound::Rss)));
                     }
                 }
             }
             _ = tokio::time::sleep_until(deadline) => {
                 kill(&mut child).await;
-                return Err(Killed::Deadline);
+                return Err(Ended::Killed(Killed::Deadline));
             }
             result = &mut writer, if fed.is_none() => {
                 let input = result.unwrap_or(Input::ReadFailed);
                 if matches!(input, Input::ReadFailed) {
                     kill(&mut child).await;
-                    return Err(Killed::InputFailed);
+                    return Err(Ended::Killed(Killed::InputFailed));
                 }
                 fed = Some(input);
             }
@@ -275,14 +343,14 @@ pub async fn run_confined(
                 Some(bytes) => out = Some(bytes),
                 None => {
                     kill(&mut child).await;
-                    return Err(Killed::ResourceLimit(Bound::Output));
+                    return Err(Ended::Killed(Killed::ResourceLimit(Bound::Output)));
                 }
             },
             result = &mut stderr, if err.is_none() => match result.ok().flatten() {
                 Some(bytes) => err = Some(bytes),
                 None => {
                     kill(&mut child).await;
-                    return Err(Killed::ResourceLimit(Bound::Output));
+                    return Err(Ended::Killed(Killed::ResourceLimit(Bound::Output)));
                 }
             },
         }
@@ -293,7 +361,7 @@ pub async fn run_confined(
     if fed.is_none() {
         if writer.is_finished() {
             if matches!(writer.await, Ok(Input::ReadFailed) | Err(_)) {
-                return Err(Killed::InputFailed);
+                return Err(Ended::Killed(Killed::InputFailed));
             }
         } else {
             writer.abort();
@@ -311,14 +379,17 @@ pub async fn run_confined(
         };
         (out, err)
     };
-    let (out, err) = tokio::time::timeout_at(deadline, rest)
-        .await
-        .map_err(|_| Killed::Deadline)?;
+    // A caller that cancels meanwhile is not held for that drain either: the
+    // slot and scratch it owns are freed now, not at the deadline.
+    let (out, err) = tokio::select! {
+        drained = tokio::time::timeout_at(deadline, rest) => drained.map_err(|_| Killed::Deadline)?,
+        () = &mut cancel => return Err(Ended::Cancelled),
+    };
     let (Some(stdout), Some(stderr)) = (out, err) else {
-        return Err(Killed::ResourceLimit(Bound::Output));
+        return Err(Ended::Killed(Killed::ResourceLimit(Bound::Output)));
     };
     if status.code().is_none() {
-        return Err(Killed::Crashed);
+        return Err(Ended::Killed(Killed::Crashed));
     }
     Ok(ConfinedOutput {
         status,
@@ -364,6 +435,72 @@ mod tests {
         assert_eq!(killed, Killed::ResourceLimit(Bound::Rss));
         assert_eq!(killed.reason(), Some("rss"));
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    /// APP-024: a cancelled child is killed and reaped before the call
+    /// returns `None`; a cancellation after it exited changes nothing.
+    #[tokio::test]
+    async fn a_cancelled_child_is_killed_and_reaped_before_returning() {
+        let (cancel, cancelled) = tokio::sync::oneshot::channel::<()>();
+        let mut command = Command::new("/bin/sleep");
+        command.arg("30");
+        let watcher = tokio::spawn(async move {
+            let outcome = run_confined_until(
+                command,
+                empty(),
+                &confinement(64 * MIB, Duration::from_secs(20)),
+                async {
+                    let _ = cancelled.await;
+                },
+            )
+            .await;
+            outcome.is_none()
+        });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let started = Instant::now();
+        drop(cancel);
+        assert!(watcher.await.unwrap(), "cancelled, not an outcome");
+        assert!(started.elapsed() < Duration::from_secs(2));
+        // Finished before cancellation: the output is returned as usual.
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "printf done"]);
+        let outcome = run_confined_until(
+            command,
+            empty(),
+            &confinement(64 * MIB, Duration::from_secs(20)),
+            tokio::time::sleep(Duration::from_secs(5)),
+        )
+        .await;
+        assert_eq!(outcome.unwrap().unwrap().stdout, b"done");
+    }
+
+    /// APP-024 review: a child that exited while a descendant still holds
+    /// its stdout open leaves only the post-exit drain; a cancellation then
+    /// ends the call at once instead of at the confinement deadline.
+    #[tokio::test]
+    async fn a_cancellation_during_the_post_exit_drain_returns_at_once() {
+        let (cancel, cancelled) = tokio::sync::oneshot::channel::<()>();
+        let mut command = Command::new("/bin/sh");
+        // The background sleep inherits stdout and outlives its parent.
+        command.args(["-c", "sleep 3 & exit 0"]);
+        let watcher = tokio::spawn(async move {
+            run_confined_until(
+                command,
+                empty(),
+                &confinement(64 * MIB, Duration::from_secs(20)),
+                async {
+                    let _ = cancelled.await;
+                },
+            )
+            .await
+            .is_none()
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!watcher.is_finished(), "held by the descendant's pipe");
+        let started = Instant::now();
+        drop(cancel);
+        assert!(watcher.await.unwrap(), "cancelled, not an outcome");
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 
     #[tokio::test]

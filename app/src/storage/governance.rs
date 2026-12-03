@@ -39,7 +39,9 @@ pub const SCOPE_SPACES: [&str; 9] = [
     "mine",
     "folders",
 ];
-/// The actions a scope may allow (the 0013 CHECK).
+/// The actions a scope may allow (the 0013 CHECK). `share` is retired and
+/// inert since APP-045 (D-045-2: no assistant tool shares); it stays
+/// accepted because the 0013 CHECK and stored scopes name it.
 pub const SCOPE_ACTIONS: [&str; 6] = ["read", "draft", "commit", "decide", "share", "build"];
 /// At most this many apps in one scope (the 0013 CHECK).
 pub const MAX_SCOPE_APPS: usize = 20;
