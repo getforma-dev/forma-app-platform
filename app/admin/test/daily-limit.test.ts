@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { requestAsk, type RecordScope } from '../src/ask/client.ts';
-import { DAILY_LIMIT_MESSAGE, MEMBER_DAILY_LIMIT_MESSAGE, dailyLimitMessage, isDailyLimit } from '../src/canvas/daily-limit.ts';
+import { DAILY_LIMIT_MESSAGE, MEMBER_DAILY_LIMIT_MESSAGE, dailyLimitMessage, isDailyLimit, memberDailyLimitMessage } from '../src/canvas/daily-limit.ts';
 
 const app = '00000000-0000-4000-8000-000000001001', work = '00000000-0000-4000-8000-000000001004';
 const scope: RecordScope = { kind: 'app', address: 'books', works: [{ app_id: app, work_id: work, address: 'books' }] };
@@ -73,4 +73,29 @@ test('APP-215: a daily limit scoped to the member says it is theirs, and the wor
   const { BoxError, refusalText } = await import('../src/canvas/box-api.ts');
   assert.equal(refusalText(new BoxError('daily_limit', 429, '', '', true)), MEMBER_DAILY_LIMIT_MESSAGE);
   assert.equal(refusalText(new BoxError('daily_limit', 429)), DAILY_LIMIT_MESSAGE);
+});
+
+test('release I: the member sentence takes the number from the body; the workspace body and a body without the number read as before', () => {
+  assert.equal(dailyLimitMessage({ code: 'daily_limit', scope: 'member', allowance: 10, status: 429 }),
+    "You've used today's AI allowance (10 calls). Building apps and Ask resume for you at 00:00 UTC; your apps and entries keep working.");
+  assert.equal(dailyLimitMessage({ code: 'daily_limit', scope: 'member', allowance: 1, status: 429 }), memberDailyLimitMessage(1));
+  assert.ok(memberDailyLimitMessage(1).includes('(1 call)'));
+  assert.equal(dailyLimitMessage({ code: 'daily_limit', scope: 'member', status: 429 }), MEMBER_DAILY_LIMIT_MESSAGE);
+  assert.equal(dailyLimitMessage({ code: 'daily_limit', scope: 'member', allowance: '10', status: 429 }), MEMBER_DAILY_LIMIT_MESSAGE);
+  assert.equal(dailyLimitMessage({ code: 'daily_limit', scope: 'member', allowance: -1, status: 429 }), MEMBER_DAILY_LIMIT_MESSAGE);
+  // The organization's cap names no number to the member, and neither does the ceiling.
+  assert.equal(dailyLimitMessage({ code: 'daily_limit', scope: 'organization', allowance: 1000, status: 429 }), DAILY_LIMIT_MESSAGE);
+});
+
+test('release I: no client copy hard-codes an allowance number', async () => {
+  const { readdirSync, readFileSync, statSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? walk(path) : path.endsWith('.ts') ? [path] : [];
+  });
+  for (const path of walk(new URL('../src', import.meta.url).pathname)) {
+    const text = readFileSync(path, 'utf8');
+    assert.ok(!/allowance \(\d+ calls?\)|\b(10|80) (AI )?calls a day/i.test(text), `${path} names an allowance number`);
+  }
 });

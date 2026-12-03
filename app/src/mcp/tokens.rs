@@ -201,7 +201,18 @@ async fn mint(State(auth): State<Arc<Auth>>, request: Request) -> Response {
         }
     };
     match stores.workspace.agent_tokens(&member).await {
-        Ok(live) if live.len() >= usize::try_from(MAX_LIVE_AGENT_TOKENS).unwrap_or(0) => {
+        Ok(live)
+            if live.len()
+                >= usize::try_from(
+                    auth.limits
+                        .allowance(
+                            member.organization(),
+                            crate::http::allowances::AllowanceKey::AgentTokensPerMember,
+                        )
+                        .unwrap_or(MAX_LIVE_AGENT_TOKENS),
+                )
+                .unwrap_or(0) =>
+        {
             return http::problem(StatusCode::CONFLICT, "too_many_agent_tokens");
         }
         Ok(_) => {}
@@ -214,8 +225,13 @@ async fn mint(State(auth): State<Arc<Auth>>, request: Request) -> Response {
         member.principal()
     );
     // APP-222: the deployment's `GENUI_LIMIT_AGENT_TOKEN_MINTS_PER_HOUR`, else 10.
-    let window = auth.limits.deployment().agent_token_mints();
-    if let Err(retry_after) = auth.limits.admit(&[(&key, window)]) {
+    // Release I: the organization's allowance, else the deployment's setting.
+    let window = auth.limits.hourly(
+        member.organization(),
+        crate::http::allowances::AllowanceKey::AgentTokenMintsPerMemberPerHour,
+        auth.limits.deployment().agent_token_mints(),
+    );
+    if let Err(retry_after) = auth.limits.admit(&[(&key, &window)]) {
         return http::too_many_requests(retry_after);
     }
     match stores

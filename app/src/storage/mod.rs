@@ -36,6 +36,7 @@ mod shared_access;
 mod shared_identity;
 mod shared_reads;
 mod sharing;
+mod usage;
 mod work_labels;
 mod work_presentation;
 #[cfg(test)]
@@ -85,6 +86,7 @@ pub use labels::{
 };
 pub use org_admin::{MemberRow, RemoveOutcome, RoleOutcome};
 pub use pool::{Control, Data, Settings, Stores, Worker, Workspace};
+// Release I (migration 0027): the durable AI usage ledger and the allowances.
 pub use queries::QueryActor;
 pub use queries::{
     command_slug, events_fields, field_type, library_sample_sources, library_sidecar,
@@ -112,6 +114,7 @@ pub use sharing::{
     ShareMode, ShareRole, ShareStanding, Shared, Standing, WorkSharing, JUDGMENT_LIMIT,
     SHARE_HANDLER_DEADLINE,
 };
+pub use usage::{MembershipEnd, OrgUsage, UsageAdmission, UsageCall, UsageOutcome, UsagePeek};
 pub use work_labels::{WorkLabel, WorkLabelResult};
 pub use work_presentation::WorkPresentation;
 
@@ -212,6 +215,8 @@ mod managed_qualification;
 mod mcp_campaign;
 #[cfg(test)]
 mod member_lifecycle_campaign;
+#[cfg(test)]
+mod model_usage_campaign;
 // Trial plan D4/D5/D6: consent, names and the organization admin definers.
 #[cfg(test)]
 mod org_admin_campaign;

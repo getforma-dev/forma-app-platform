@@ -44,6 +44,7 @@ pub mod ask;
 pub mod cards;
 pub mod commands;
 pub mod labels;
+pub mod ledger;
 pub mod lineage;
 pub mod matcher;
 pub mod model;

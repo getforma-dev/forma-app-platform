@@ -180,7 +180,7 @@ const RESULT_LIMIT: usize = 8192;
 /// tests embed). Only the embedded catalog/migration resources are pinned
 /// separately below. This is a binding of compiled inputs, not a whole-image
 /// or Git-revision attestation.
-const SOURCES: [(&str, &[u8]); 248] = [
+const SOURCES: [(&str, &[u8]); 252] = [
     ("Cargo.lock", include_bytes!("../../../Cargo.lock")),
     ("Cargo.toml", include_bytes!("../../../Cargo.toml")),
     ("app/Cargo.toml", include_bytes!("../../Cargo.toml")),
@@ -412,6 +412,10 @@ const SOURCES: [(&str, &[u8]); 248] = [
         include_bytes!("../composer/labels.rs"),
     ),
     (
+        "app/src/composer/ledger.rs",
+        include_bytes!("../composer/ledger.rs"),
+    ),
+    (
         "app/src/composer/lineage.rs",
         include_bytes!("../composer/lineage.rs"),
     ),
@@ -481,6 +485,10 @@ const SOURCES: [(&str, &[u8]); 248] = [
     (
         "app/src/events/tests.rs",
         include_bytes!("../events/tests.rs"),
+    ),
+    (
+        "app/src/http/allowances.rs",
+        include_bytes!("../http/allowances.rs"),
     ),
     (
         "app/src/http/errors.rs",
@@ -673,6 +681,10 @@ const SOURCES: [(&str, &[u8]); 248] = [
     ),
     ("app/src/storage/mod.rs", include_bytes!("mod.rs")),
     (
+        "app/src/storage/model_usage_campaign.rs",
+        include_bytes!("model_usage_campaign.rs"),
+    ),
+    (
         "app/src/storage/org_admin.rs",
         include_bytes!("org_admin.rs"),
     ),
@@ -767,6 +779,7 @@ const SOURCES: [(&str, &[u8]); 248] = [
         include_bytes!("slack_campaign.rs"),
     ),
     ("app/src/storage/tests.rs", include_bytes!("tests.rs")),
+    ("app/src/storage/usage.rs", include_bytes!("usage.rs")),
     (
         "app/src/storage/work_labels.rs",
         include_bytes!("work_labels.rs"),

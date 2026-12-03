@@ -490,6 +490,114 @@ pub(super) async fn append_as(
     Ok(id)
 }
 
+/// One event of a batch, linked: its id, sequence, previous hash and hash.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct Linked {
+    pub id: String,
+    pub sequence: i64,
+    pub previous: String,
+    pub hash: String,
+}
+
+/// The chain `events` form after the head (`sequence`, `previous`), each with
+/// its id from `ids`: the same `event_body` and `event_hash` as `append_as`,
+/// applied once per event, each event linked to the one before it.
+pub(super) fn link_events(
+    chain: Chain,
+    organization: &str,
+    actor: &str,
+    sequence: i64,
+    previous: &str,
+    occurred: &str,
+    ids: &[String],
+    events: &[Event<'_>],
+) -> Result<Vec<Linked>> {
+    require(ids.len() == events.len())?;
+    let mut linked = Vec::with_capacity(events.len());
+    let (mut sequence, mut previous) = (sequence, previous.to_owned());
+    for (event, id) in events.iter().zip(ids) {
+        sequence = sequence
+            .checked_add(1)
+            .filter(|s| *s <= 9_007_199_254_740_991)
+            .ok_or(Error::Unavailable)?;
+        let body = event_body(
+            chain,
+            organization,
+            id,
+            sequence,
+            event.kind,
+            actor,
+            event.app,
+            event.work,
+            event.record,
+            event.outcome,
+            occurred,
+            &previous,
+        );
+        let hash = event_hash(&previous, &body)?;
+        linked.push(Linked {
+            id: id.clone(),
+            sequence,
+            previous: std::mem::replace(&mut previous, hash.clone()),
+            hash,
+        });
+    }
+    Ok(linked)
+}
+
+/// As `append_as` for several events of one actor, in three statements
+/// whatever the count (release I, design section 5.5): the head locked once,
+/// every event inserted by one multi-row statement, the head advanced once.
+/// The events are byte-identical to what `append_as` would write one at a
+/// time for the same ids and time (`link_events`), and the chain verifies.
+/// For the batch a single transaction must not spend a round trip per event
+/// on: sign-out everywhere with up to 100 guest shares.
+pub(super) async fn append_many_as(
+    transaction: &Transaction<'_>,
+    chain: Chain,
+    organization: &str,
+    actor: &str,
+    events: &[Event<'_>],
+) -> Result<Vec<String>> {
+    if events.is_empty() {
+        return Ok(Vec::new());
+    }
+    let role = chain.role();
+    let count = i32::try_from(events.len()).map_err(|_| Error::Unavailable)?;
+    let head = transaction.query("SELECT h.chain_sequence::bigint,h.head_hash::text,ARRAY(SELECT gen_random_uuid()::text FROM generate_series(1,$3::integer)),to_char(date_trunc('second',now()) AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM genui.audit_heads h WHERE h.organization_id=$1::text::uuid AND h.writer_role=$2 FOR UPDATE", &[&organization,&role,&count]).await?;
+    let head = head.first().ok_or(Error::Configuration)?;
+    let fresh: Vec<String> = head.try_get(2).map_err(|_| Error::Unavailable)?;
+    let ids: Vec<String> = events
+        .iter()
+        .zip(fresh)
+        .map(|(event, fresh)| event.id.map_or(fresh, str::to_owned))
+        .collect();
+    let occurred = text(head, 3)?;
+    let linked = link_events(
+        chain,
+        organization,
+        actor,
+        integer(head, 0)?,
+        &text(head, 1)?,
+        &occurred,
+        &ids,
+        events,
+    )?;
+    let last = linked.last().ok_or(Error::Unavailable)?;
+    let sequences: Vec<i64> = linked.iter().map(|l| l.sequence).collect();
+    let kinds: Vec<&str> = events.iter().map(|e| e.kind).collect();
+    let apps: Vec<Option<&str>> = events.iter().map(|e| e.app).collect();
+    let works: Vec<Option<&str>> = events.iter().map(|e| e.work).collect();
+    let records: Vec<Option<&str>> = events.iter().map(|e| e.record).collect();
+    let outcomes: Vec<Option<&str>> = events.iter().map(|e| e.outcome).collect();
+    let previous: Vec<&str> = linked.iter().map(|l| l.previous.as_str()).collect();
+    let hashes: Vec<&str> = linked.iter().map(|l| l.hash.as_str()).collect();
+    transaction.query("INSERT INTO genui.audit_events(organization_id,event_id,writer_role,chain_sequence,kind,actor_principal_id,app_id,work_id,record_id,code_id,outcome_digest,occurred_at,previous_hash,hash) SELECT $1::text::uuid,e.id::uuid,$2,e.sequence,e.kind,$3::text::uuid,e.app::uuid,e.work::uuid,e.record::uuid,NULL,e.outcome,$4::text::timestamptz,e.previous,e.hash FROM unnest($5::text[],$6::bigint[],$7::text[],$8::text[],$9::text[],$10::text[],$11::text[],$12::text[],$13::text[]) AS e(id,sequence,kind,app,work,record,outcome,previous,hash) ORDER BY e.sequence",
+        &[&organization,&role,&actor,&occurred,&ids,&sequences,&kinds,&apps,&works,&records,&outcomes,&previous,&hashes]).await?;
+    transaction.query("UPDATE genui.audit_heads SET chain_sequence=$1::bigint,head_hash=$2::text WHERE organization_id=$3::text::uuid AND writer_role=$4", &[&last.sequence,&last.hash,&organization,&role]).await?;
+    Ok(ids)
+}
+
 async fn stored_inputs(
     transaction: &Transaction<'_>,
     organization: &str,

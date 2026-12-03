@@ -727,7 +727,7 @@ async fn compose_app(
         ),
         Refused::DailyLimit => Output::error(
             "daily_limit",
-            composer::model::daily_limit_text_for(&composer::model::Caller::member(member)),
+            &composer::model::daily_limit_text_for(&composer::model::Caller::member(member)),
         ),
     })?;
     attribute(stores, caller, &composed.app, &composed.work, None).await;
@@ -1680,9 +1680,10 @@ fn folder_refused(
             "too_many_requests",
             "Too many folder requests in the last hour. Try again later.",
         ),
-        crate::boxes::routes::BuildRefusal::DailyLimit => {
-            Output::error("daily_limit", composer::model::daily_limit_text_for(caller))
-        }
+        crate::boxes::routes::BuildRefusal::DailyLimit => Output::error(
+            "daily_limit",
+            &composer::model::daily_limit_text_for(caller),
+        ),
         _ => Output::unavailable(),
     }
 }

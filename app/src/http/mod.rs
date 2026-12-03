@@ -6,6 +6,7 @@
 //! `payload_too_large`, and the 5 s handler deadline. APP-009 added what its
 //! routes need; APP-074 adds the invitation limits, the JSON bounds and the
 //! trusted-proxy restriction to the load balancer's peers.
+pub mod allowances;
 pub mod errors;
 pub mod limits;
 pub mod proxy;

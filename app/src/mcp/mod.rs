@@ -459,11 +459,23 @@ pub(crate) fn keys(caller: &AgentCaller) -> (String, String) {
 /// an hour); a refusal records nothing.
 pub(crate) fn admit(auth: &Auth, caller: &AgentCaller) -> Result<(), u64> {
     let (token_key, member_key) = keys(caller);
+    // Release I: the organization's allowance for each window, else the
+    // deployment's setting.
+    use crate::http::allowances::AllowanceKey;
+    let organization = caller.request.organization();
     let windows = auth.limits.deployment();
-    auth.limits.admit(&[
-        (&token_key, windows.mcp_token()),
-        (&member_key, windows.mcp_member()),
-    ])
+    let token = auth.limits.hourly(
+        organization,
+        AllowanceKey::McpCallsPerTokenPerHour,
+        windows.mcp_token(),
+    );
+    let member = auth.limits.hourly(
+        organization,
+        AllowanceKey::McpCallsPerMemberPerHour,
+        windows.mcp_member(),
+    );
+    auth.limits
+        .admit(&[(&token_key, &token), (&member_key, &member)])
 }
 
 /// `POST /v1/mcp` (order in the module notes).

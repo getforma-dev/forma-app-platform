@@ -153,7 +153,16 @@ impl Workspace {
                 .ok_or(Error::Unavailable)?
                 .try_get(0)
                 .map_err(|_| Error::Unavailable)?;
-            require(live < MAX_LIVE_AGENT_TOKENS)?;
+            // Release I: the organization's `agent_tokens_per_member` allowance
+            // (through the one resolver, so a change applies at once), else the
+            // constant; a stored value outside 0 to 100 is ignored.
+            let cap = transaction.query("SELECT CASE WHEN a.value BETWEEN 0 AND 100 THEN a.value ELSE $2::bigint END FROM (SELECT coalesce(genui_private.allowance($1::text::uuid,'agent_tokens_per_member'),$2::bigint) AS value) a", &[&request.organization,&MAX_LIVE_AGENT_TOKENS]).await?;
+            let cap: i64 = cap
+                .first()
+                .ok_or(Error::Unavailable)?
+                .try_get(0)
+                .map_err(|_| Error::Unavailable)?;
+            require(live < cap)?;
             let rows = transaction.query("INSERT INTO genui.agent_tokens(organization_id,token_id,token_digest,principal_id,label,membership_epoch_at_mint,registry_sha256,created_at,expires_at,scope_kind,scope_spaces,scope_apps,scope_actions) VALUES ($1::text::uuid,gen_random_uuid(),$2::text,$3::text::uuid,$4::text,$5::bigint,$6::text,now(),now()+make_interval(days=>$7),$8::text,$9::text[],$10::text[]::uuid[],$11::text[]) RETURNING token_id::text,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
                 &[&request.organization,&agent_token_digest(&token),&request.principal,&label,&request.epoch,&request.registry_sha256,&days,&scope.kind(),&scope.spaces,&scope.apps,&scope.actions]).await?;
             let row = rows.first().ok_or(Error::Unavailable)?;

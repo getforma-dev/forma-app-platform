@@ -1173,10 +1173,34 @@ impl Workspace {
     /// ADR-006 `POST /auth/signout-all`: advances the epoch once (reason
     /// `session.sign_out_all`) and deletes every workspace session of this
     /// member in this organization, in one transaction.
+    ///
+    /// Release I (APP-238, ADR-014 amendment 2026-12-03): the same
+    /// transaction also revokes every live guest share the member sponsors,
+    /// so "sign out everywhere" is a complete answer to a suspected stolen
+    /// session. One `share.revoked` event per share on the workspace chain,
+    /// with the digest `change_live_share` writes, appended as one batch
+    /// (three statements whatever the count, at most `MAX_LIVE_SHARES`). The
+    /// lock order is the membership (inside `advance`) and then the share
+    /// rows, the order `change_live_share` takes. A repeat finds no live
+    /// share and writes no event; a single sign-out revokes nothing.
     pub async fn sign_out_all(&self, request: &TrustedRequest) -> Result<(i64, Vec<Ended>)> {
         let transaction = Transaction::begin(&self.inner, request).await?;
         let result = async {
             let epoch = advance(&transaction, &request.organization, &request.principal, request.epoch, "session.sign_out_all").await?;
+            let shares = transaction.query("UPDATE genui.live_work_shares SET revoked_at=clock_timestamp(),version=version+1 WHERE organization_id=$1::text::uuid AND sponsor_id=$2::text::uuid AND revoked_at IS NULL AND expires_at>clock_timestamp() RETURNING share_id::text,app_id::text,work_id::text,version", &[&request.organization,&request.principal]).await?;
+            let mut revoked = Vec::with_capacity(shares.len());
+            for row in &shares {
+                let (share, version) = (text(row, 0)?, integer(row, 3)?);
+                revoked.push((text(row, 1)?, text(row, 2)?, super::shared_access::live_share_outcome(&share, version)));
+            }
+            let events: Vec<_> = revoked
+                .iter()
+                .map(|(app, work, outcome)| super::definitions::Event { kind: "share.revoked", id: None, app: Some(app), work: Some(work), record: None, outcome: Some(outcome) })
+                .collect();
+            super::definitions::append_many_as(&transaction, super::definitions::Chain::Workspace, &request.organization, &request.principal, &events).await?;
+            if !revoked.is_empty() {
+                tracing::info!(event = "auth.sign_out_all_shares", shares = revoked.len(), "sign-out everywhere revoked the member's live guest shares");
+            }
             let rows = transaction.query("DELETE FROM genui.sessions WHERE organization_id=$1::text::uuid AND principal_id=$2::text::uuid RETURNING refresh_token_ref::text", &[&request.organization,&request.principal]).await?;
             let ended = rows
                 .iter()

@@ -704,10 +704,7 @@ impl MemoryLedger {
     fn limits(&self, call: &Admission<'_>) -> (u64, u64) {
         (
             u64::from(self.member_limit.unwrap_or(call.member_default)),
-            u64::from(
-                self.organization_limit
-                    .unwrap_or(call.organization_default),
-            ),
+            u64::from(self.organization_limit.unwrap_or(call.organization_default)),
         )
     }
     fn judge(&self, call: &Admission<'_>, count: bool) -> Result<Admitted, AdmitError> {
@@ -1237,7 +1234,11 @@ impl Anthropic {
     }
     /// Tests: [`Self::admit`] at an injected clock.
     #[cfg(test)]
-    pub(crate) async fn admit_at(&self, request: &ModelRequest, now: u64) -> Result<(), ModelError> {
+    pub(crate) async fn admit_at(
+        &self,
+        request: &ModelRequest,
+        now: u64,
+    ) -> Result<(), ModelError> {
         self.admit(request, now).await.map(|_| ())
     }
     /// The client the environment configures: `KEY_ENV` (the only source of
@@ -1915,7 +1916,9 @@ mod tests {
             .unwrap()
             .with_daily_cap(&ROOMY)
             .with_ledger(capped.clone());
-        assert!(sent(client.complete(&request(member("org-admit-c", "di"))).await));
+        assert!(sent(
+            client.complete(&request(member("org-admit-c", "di"))).await
+        ));
         assert_eq!(
             client.complete(&request(member("org-admit-c", "ed"))).await,
             Err(ModelError::DailyCap)
@@ -2177,13 +2180,22 @@ mod tests {
         clear_refusal(&spent);
         assert_eq!(refusal_of(&spent), None);
         for text in [DAILY_LIMIT_TEXT, MEMBER_DAILY_LIMIT_TEXT] {
-            assert!(!text.bytes().any(|b| b.is_ascii_digit() && b != b'0'), "{text}");
+            assert!(
+                !text.bytes().any(|b| b.is_ascii_digit() && b != b'0'),
+                "{text}"
+            );
         }
         assert!(MEMBER_DAILY_LIMIT_TEXT.contains("your AI allowance"));
         assert!(MEMBER_DAILY_LIMIT_TEXT.contains("00:00 UTC"));
         assert!(MEMBER_DAILY_LIMIT_TEXT.contains("apps and entries keep working"));
         // The threshold rule the ledger and its in-memory double share.
-        assert_eq!(thresholds_crossed(7, 8, 10), [Threshold { percent: 80, count: 8 }]);
+        assert_eq!(
+            thresholds_crossed(7, 8, 10),
+            [Threshold {
+                percent: 80,
+                count: 8
+            }]
+        );
         assert_eq!(thresholds_crossed(8, 9, 10), []);
         assert_eq!(thresholds_crossed(0, 1, 1).len(), 2);
         assert_eq!(thresholds_crossed(0, 1, 0), []);
