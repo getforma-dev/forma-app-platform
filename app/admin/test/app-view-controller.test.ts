@@ -76,7 +76,7 @@ async function fixture(options:{defer?:boolean;standalone?:boolean}={}) {
  const store=new Map<string,string>();
  Object.assign(globalThis,{HTMLElement:E,document:d,matchMedia:()=>({matches:false}),localStorage:{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v)},__view:{board,ensure:async(_app:string,work:string)=>{loads++;await gate;return groups.get(work)??null;},remember:()=>remembered++,standalone:()=>!!options.standalone,removeWork:()=>0,hooks:null}});
  const stubs:Record<string,string>={
-  './board':`const f=globalThis.__view;export const stackBoard=f.board;export const ensureAppGroup=f.ensure;export const rememberAppPlacement=f.remember;export const isStandaloneWork=f.standalone;export const removeWork=f.removeWork;export const refreshGroupPresentation=async()=>true;export const refreshGroupCapabilities=(...args)=>f.refreshCapabilities?.(...args)??Promise.resolve(true);export const runGroup=()=>{};export const onLayoutSaved=()=>{};export const setUniteHooks=h=>f.hooks=h;`,
+  './board':`const f=globalThis.__view;export const stackBoard=f.board;export const ensureAppGroup=f.ensure;export const rememberAppPlacement=f.remember;export const isStandaloneWork=f.standalone;export const removeWork=f.removeWork;export const refreshGroupPresentation=async()=>true;export const refreshGroupCapabilities=(...args)=>f.refreshCapabilities?.(...args)??Promise.resolve(true);export const runGroup=()=>{f.runs=(f.runs??0)+1;};export const onLayoutSaved=()=>{};export const setUniteHooks=h=>f.hooks=h;`,
   './app-assistant':`export const showAppAssistant=(_host,options)=>{globalThis.__view.assistant=options;};export const disposeAppAssistant=()=>{};`,
   './library':`export const findApps=()=>[];`, './shape':`export const addressOfWork=()=>"whole-app";`, './slash':`export const registerCommands=()=>{};export const registerCompleter=()=>{};`,
   './stacks':`export const releaseCards=()=>[];`, '../sharing/dialog':`export const dismissSharing=()=>false;export const openSharing=()=>{};`,
@@ -86,7 +86,7 @@ async function fixture(options:{defer?:boolean;standalone?:boolean}={}) {
  const result=await build({entryPoints:[fileURLToPath(new URL('../src/canvas/unite.ts',import.meta.url))],bundle:true,write:false,format:'esm',platform:'node',banner:{js:`// fixture ${++moduleNumber}`},plugins:[{name:'app-view-test-boundaries',setup(b){b.onResolve({filter:/.*/},args=>stubs[args.path]?{path:args.path,namespace:'fixture'}:null);b.onLoad({filter:/.*/,namespace:'fixture'},args=>({contents:stubs[args.path]!,loader:'js'}));}}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0]!.text).toString('base64'));
  api.startUnite(d);
- return{api,d,group,groups,form,input,key,receipt,face,parked,store,release,canvas,setStandalone:(value:boolean)=>{options.standalone=value;},mounts:()=>mounts,removed:()=>removed,loads:()=>loads,remembered:()=>remembered};
+ return{api,d,group,groups,form,input,key,receipt,face,parked,store,release,canvas,setStandalone:(value:boolean)=>{options.standalone=value;},mounts:()=>mounts,removed:()=>removed,loads:()=>loads,remembered:()=>remembered,runs:()=>((globalThis as any).__view.runs??0) as number};
 }
 
 test('Card → Stack → Open retains one outer item and exact component/form/receipt nodes',async()=>{
@@ -213,6 +213,82 @@ test('hidden components leave Stack and Focus sequences but retain the same draf
 });
 
 
+test('Browse view hover-scrub: the strip has one segment per component, a move is a look, leaving puts it back, a click keeps and saves (APP-243)',async()=>{
+ const f=await fixture();await f.api.restoreAppViews();await f.api.setAppView(APP,WORK,'stack');const item=f.api.appViewForWork(WORK).item;
+ const strip=item.querySelector('[data-app-stack-scrub]');assert.ok(strip);assert.equal(strip.hidden,false);assert.equal(strip.getAttribute('aria-hidden'),'true');
+ const marks=()=>strip.children.map((segment:any)=>segment.className);
+ assert.deepEqual(marks(),['is-top','','']);assert.equal(f.api.selectedAppCard(item),f.face);
+ const saved=()=>f.store.get('forma.canvas.united.v1:0123456789abcdef')??'';const before=saved();assert.match(before,/"top":0/);
+ // The strip is 400 wide in this fixture: thirds at 0, 134 and 267.
+ strip.emit('pointermove',strip,{clientX:390,pointerType:'mouse'});
+ assert.equal(f.api.selectedAppCard(item),f.form);assert.deepEqual(marks(),['','','is-top']);assert.equal(f.input.value,'Unsent draft');
+ assert.equal(saved(),before,'a look saves nothing');
+ strip.emit('pointerleave');
+ assert.equal(f.api.selectedAppCard(item),f.face,'leaving puts back the component that was showing');assert.deepEqual(marks(),['is-top','','']);
+ strip.emit('pointermove',strip,{clientX:200,pointerType:'mouse'});strip.emit('click',strip,{clientX:200});strip.emit('pointerleave');
+ assert.equal(f.api.appViewForWork(WORK).top,1);assert.deepEqual(marks(),['','is-top','']);
+ assert.notEqual(saved(),before,'the kept component is saved');assert.match(saved(),/"top":1/);
+ assert.equal(f.api.appViewForWork(WORK).item,item);assert.equal(f.mounts(),1);assert.equal(f.key.value,'same-command-key');
+ // A hidden component leaves the strip; one left has nothing to scrub; Open has no strip showing.
+ f.store.set(`forma.app.hidden.v1:${APP}/${WORK}`,JSON.stringify(['form']));f.d.emit('forma:app-view-preferences',{app:APP,work:WORK});assert.equal(strip.children.length,2);
+ f.store.set(`forma.app.hidden.v1:${APP}/${WORK}`,JSON.stringify(['summary','form']));f.d.emit('forma:app-view-preferences',{app:APP,work:WORK});assert.equal(strip.hidden,true);
+ strip.emit('pointermove',strip,{clientX:390,pointerType:'mouse'});strip.emit('click',strip,{clientX:390});assert.equal(f.api.selectedAppCard(item),f.face);
+ await f.api.setAppView(APP,WORK,'open');strip.emit('pointermove',strip,{clientX:10,pointerType:'mouse'});strip.emit('click',strip,{clientX:10});assert.equal(f.api.appViewForWork(WORK).mode,'open');
+});
+test('Browse view hover-scrub: a look is never saved, a step during it is the kept component, and a hidden component is not restored by position (APP-243 review)',async()=>{
+ const f=await fixture();await f.api.restoreAppViews();await f.api.setAppView(APP,WORK,'stack');const item=f.api.appViewForWork(WORK).item;
+ const strip=item.querySelector('[data-app-stack-scrub]'),summary=f.group.cards[1];const saved=()=>f.store.get('forma.canvas.united.v1:0123456789abcdef')??'';
+ const prefs=(hidden:string[]|null)=>{const key=`forma.app.hidden.v1:${APP}/${WORK}`;if(hidden)f.store.set(key,JSON.stringify(hidden));else f.store.delete(key);f.d.emit('forma:app-view-preferences',{app:APP,work:WORK});};
+ // A look at the third component; meanwhile something else redraws and saves the app's views.
+ strip.emit('pointerenter',strip,{clientX:390,pointerType:'mouse'});
+ assert.equal(f.api.selectedAppCard(item),f.form);assert.equal(f.api.appViewForWork(WORK).top,0,'the kept component did not change');
+ prefs(null);
+ assert.equal(f.api.selectedAppCard(item),f.form,'the look survives the redraw');assert.match(saved(),/"top":0/,'an unrelated save does not store the look');
+ // ← while the pointer rests on the strip: one back from what is showing, kept and saved; leaving does not undo it.
+ assert.equal(f.api.shuffleAppView(item,-1),true);
+ assert.equal(f.api.selectedAppCard(item),summary);assert.match(saved(),/"top":1/);
+ strip.emit('pointerleave');
+ assert.equal(f.api.selectedAppCard(item),summary,'the view shows what was saved');assert.match(saved(),/"top":1/);
+ assert.deepEqual(strip.children.map((segment:any)=>segment.className),['','is-top','']);
+ // The kept component is hidden during a look: what comes back is what a reload shows, not "the second one".
+ strip.emit('pointerenter',strip,{clientX:390,pointerType:'mouse'});assert.equal(f.api.selectedAppCard(item),f.form);
+ prefs(['summary']);
+ assert.equal(strip.children.length,2);assert.equal(f.api.selectedAppCard(item),f.form,'still looking');assert.match(saved(),/"top":0/);
+ strip.emit('pointerleave');
+ assert.equal(f.api.selectedAppCard(item),f.face);assert.equal(f.api.appViewForWork(WORK).top,0);
+ // The looked-at component is hidden: the look ends by itself, and leaving changes nothing.
+ strip.emit('pointerenter',strip,{clientX:390,pointerType:'mouse'});assert.equal(f.api.selectedAppCard(item),f.form);
+ prefs(['summary','form']);assert.equal(f.api.selectedAppCard(item),f.face);strip.emit('pointerleave');assert.equal(f.api.selectedAppCard(item),f.face);
+ // A look does not outlive Browse view.
+ prefs(null);strip.emit('pointerenter',strip,{clientX:390,pointerType:'mouse'});assert.equal(f.api.selectedAppCard(item),f.form);
+ await f.api.setAppView(APP,WORK,'open');await f.api.setAppView(APP,WORK,'stack');
+ assert.equal(f.api.selectedAppCard(item),f.face,'back in Browse view on the kept component');assert.match(saved(),/"top":0/);
+});
+test('Browse view hover-scrub: a look reads nothing while the pointer moves; a component that has not loaded is read when the pointer rests; a click reads at once (APP-243 review)',async()=>{
+ const f=await fixture();await f.api.restoreAppViews();await f.api.setAppView(APP,WORK,'stack');const item=f.api.appViewForWork(WORK).item;
+ const strip=item.querySelector('[data-app-stack-scrub]'),summary=f.group.cards[1];
+ const rest=()=>new Promise(resolve=>setTimeout(resolve,f.api.LOOK_REST_MS+60));
+ summary.classList.add('cv-view');summary.dataset.state='ready';
+ const start=f.runs();
+ // A loaded component: the look shows what it holds, and leaving reads nothing either.
+ strip.emit('pointerenter',strip,{clientX:200,pointerType:'mouse'});assert.equal(f.api.selectedAppCard(item),summary);
+ await rest();strip.emit('pointerleave');await rest();
+ assert.equal(f.runs(),start,'no read for a look at a loaded component');
+ // One that has not loaded: nothing while the pointer passes, one read once it rests.
+ summary.dataset.state='';
+ strip.emit('pointerenter',strip,{clientX:200,pointerType:'mouse'});strip.emit('pointerleave');await rest();
+ assert.equal(f.runs(),start,'the pointer only passed over it');
+ strip.emit('pointerenter',strip,{clientX:200,pointerType:'mouse'});assert.equal(f.runs(),start,'not at once');
+ await rest();assert.equal(f.runs(),start+1,'read once the pointer rested');
+ strip.emit('pointerleave');await rest();assert.equal(f.runs(),start+1);
+ // A step by ‹ › ends a look before its read is due: only the step reads.
+ strip.emit('pointerenter',strip,{clientX:200,pointerType:'mouse'});f.api.shuffleAppView(item,1);await rest();
+ assert.equal(f.runs(),start+2);assert.equal(f.api.selectedAppCard(item),f.form);strip.emit('pointerleave');
+ // A click keeps and reads at once, as ‹ › do.
+ strip.emit('pointerenter',strip,{clientX:200,pointerType:'mouse'});strip.emit('click',strip,{clientX:200});
+ assert.equal(f.runs(),start+3);assert.equal(f.api.appViewForWork(WORK).top,1);
+ strip.emit('pointerleave');await rest();assert.equal(f.runs(),start+3);
+});
 test('Arrange moves whole frames into rows and persists positions without changing modes, Open sizes or drafts',async()=>{
  const f=await fixture();await f.api.restoreAppViews();
  const otherWork='22222222-2222-4333-8444-555555555555';

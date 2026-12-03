@@ -383,7 +383,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://beta.getforma.dev/canvas      
 
 Restore with the same call and the `TaskDefinition` output, then `services-stable` and `/health/ready` → 200. While the service is on the deny-all revision every promotion, renewal and back-office command refuses (the boundary check sees the drifted task definition): restore first. Tell the class in plain words what happened; fix forward through a release only in an announced window.
 
-**Rollback of a release** is fixing forward: a new reviewed merge. The database is never rolled back by the pipeline; the pre-release snapshot protects the data and restoring it is the separately reviewed operation in the deploy runbook (the restore drill below rehearses the mechanics on a scratch instance).
+**Rollback of a release** is fixing forward: a new reviewed merge. The database is never rolled back by the pipeline; the pre-release snapshot protects the data and restoring it is the separately reviewed operation in the deploy runbook (the restore drill below rehearses the mechanics on a scratch instance). **Never deploy an image built before contract edition `impl-2026-12-03.2` once that edition is live** without first running the read-only statement in [contracts/README.md](../../contracts/README.md) (section "Edition impl-2026-12-03.2", Rollback) for each organization and reading no row: an older image refuses a saved design that hides a component, and that app stops loading ([APP-251](../../Tickets/0-backlog/APP-251.md) carries the release-record step).
 
 ## 7. Feedback
 

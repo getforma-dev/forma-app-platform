@@ -12,7 +12,7 @@ type Component = { id: string; title: string; kind: string };
 type Section = { id: string; title?: string; components: string[] };
 type Action = { id: string; label: string; behavior: 'dialog' | 'navigate'; target: string };
 type Theme = { mode?: string; accent?: string; density?: string; font?: string };
-type Presentation = { version: 1; description?: string; sections?: Section[]; actions?: Action[]; theme?: Theme };
+type Presentation = { version: 1; description?: string; sections?: Section[]; actions?: Action[]; theme?: Theme; hidden?: string[] };
 export type EditorState = {
   publication_id: string; definition_digest: string; work_version: number;
   can_edit: boolean; presentation: Presentation | null; components: Component[];
@@ -52,6 +52,24 @@ export function recoveredPresentation(value: unknown, requested: Presentation): 
   return state && state.can_edit && stable(state.presentation) === stable(requested) ? state : null;
 }
 
+/** The design's hidden components as admission wants them: ascending, and absent when none is hidden. */
+export function publishedHiddenMember(components: readonly Component[], hidden: ReadonlySet<string>): { hidden?: string[] } {
+  const ids = components.map(component => component.id).filter(id => hidden.has(id)).sort();
+  return ids.length ? { hidden: ids } : {};
+}
+
+/** Why this hidden set cannot be saved, in the member's words; null when it can. Admission judges it again. */
+export function hiddenProblem(components: readonly Component[], sections: readonly Section[], actions: readonly Action[], hidden: ReadonlySet<string>): string | null {
+  const title = (id: string) => components.find(component => component.id === id)?.title || 'a component';
+  const opened = actions.find(action => hidden.has(action.target));
+  if (opened) return `The button ${opened.label.trim() || 'without a label'} opens ${title(opened.target)}, which is hidden for everyone. Remove the button or show the component.`;
+  const placed = sections.flatMap(section => section.components);
+  const unplaced = components.find(component => hidden.has(component.id) && !placed.includes(component.id));
+  if (unplaced) return `Place ${unplaced.title} in a section before hiding it for everyone.`;
+  if (hidden.size && !placed.some(id => !hidden.has(id))) return 'Show at least one component. An app cannot hide everything for everyone.';
+  return null;
+}
+
 const wired = new WeakSet<Document>();
 export function startPresentationEditor(document_: Document = document): void {
   if (wired.has(document_)) return;
@@ -80,6 +98,7 @@ export async function openPresentationEditor(document_: Document, app: string, w
   let sections: Section[] = [];
   let actions: Action[] = [];
   let hiddenComponents = new Set<string>();
+  let publishedHidden = new Set<string>();
   let nextId = 0;
   const uniqueId = (prefix: string) => {
     let id: string;
@@ -169,8 +188,12 @@ export async function openPresentationEditor(document_: Document, app: string, w
       const hide = el(document_, 'input', { type: 'checkbox', 'aria-label': `Hide ${component.title} in my views on this browser` });
       hide.checked = hiddenComponents.has(id);
       hide.addEventListener('change', () => { if (hide.checked) hiddenComponents.add(id); else hiddenComponents.delete(id); });
+      const hideForAll = el(document_, 'input', { type: 'checkbox', 'aria-label': `Hide ${component.title} for everyone`, 'data-editor-hide-for-everyone': id });
+      hideForAll.checked = publishedHidden.has(id);
+      hideForAll.addEventListener('change', () => { if (hideForAll.checked) publishedHidden.add(id); else publishedHidden.delete(id); });
       componentRows.append(el(document_, 'div', { class: 'presentation-editor-component', 'data-editor-component': id },
         el(document_, 'span', {}, component.title), where, up, down,
+        el(document_, 'label', {}, hideForAll, 'Hide for everyone'),
         el(document_, 'label', {}, hide, 'Hide in my views on this browser')));
     }
   };
@@ -235,10 +258,13 @@ export async function openPresentationEditor(document_: Document, app: string, w
     const unreachable = state.components.find(component => !placed.has(component.id) && !actions.some(action => action.target === component.id && action.behavior === 'dialog'));
     if (unreachable) { status.textContent = `Place ${unreachable.title} in a section or connect a modal button to it.`; return; }
     if (actions.some(action => action.behavior === 'navigate' && !placed.has(action.target))) { status.textContent = 'A navigation button needs a component that is placed in a section.'; return; }
+    const problem = hiddenProblem(state.components, sections, actions, publishedHidden);
+    if (problem) { status.textContent = problem; return; }
     const presentation: Presentation = { version: 1, description: description.value.trim(),
       sections: sections.filter(section => section.components.length).map(section => ({ ...section, title: section.title?.trim() || '' })),
       actions: actions.map(action => ({ ...action, label: action.label.trim() })),
-      theme: { mode: mode.value, accent: accent.value, density: density.value, font: font.value } };
+      theme: { mode: mode.value, accent: accent.value, density: density.value, font: font.value },
+      ...publishedHiddenMember(state.components, publishedHidden) };
     saving = true;
     const disabledBefore = new Map(Array.from(form.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement>('input,button,select,textarea'), control => [control, control.disabled]));
     for (const control of disabledBefore.keys()) control.disabled = true;
@@ -256,7 +282,7 @@ export async function openPresentationEditor(document_: Document, app: string, w
     } catch (error) {
       if (disposed) return;
       if (error instanceof Error && error.message === 'invalid') {
-        status.textContent = 'The design was not saved. Check section headings, button labels and component targets.';
+        status.textContent = 'The design was not saved. Check section headings, button labels, component targets and hidden components. A filter needs at least one component that is shown.';
       } else {
         // A failed network acknowledgement cannot become a second publication.
         try {
@@ -282,6 +308,7 @@ export async function openPresentationEditor(document_: Document, app: string, w
     if (!state || !state.can_edit) { status.textContent = 'The app owner can change this app’s design.'; return; }
     const existing = state.presentation;
     hiddenComponents = hiddenAppComponents(app, work);
+    publishedHidden = new Set(existing?.hidden ?? []);
     sections = existing?.sections?.length ? structuredClone(existing.sections) : [{ id: 'main', title: '', components: state.components.map(component => component.id) }];
     actions = structuredClone(existing?.actions || []);
     description.value = existing?.description || '';
@@ -291,7 +318,8 @@ export async function openPresentationEditor(document_: Document, app: string, w
       el(document_, 'fieldset', { class: 'presentation-editor-theme' }, el(document_, 'legend', {}, 'Appearance'), group('Appearance', mode), group('Accent', accent), group('Spacing', density), group('Typography', font)),
       el(document_, 'h3', {}, 'Sections'), sectionRows, addSection,
       el(document_, 'h3', {}, 'Components'), componentRows,
-      el(document_, 'p', {}, 'Hidden components stay in the app and remain accessible to others. These preferences apply to this browser’s app views and member page only; they do not change sharing or data access.'), saveVisibility, visibilityStatus,
+      el(document_, 'p', { 'data-editor-hide-for-everyone-note': '' }, 'Hide for everyone is part of the app design: it is saved with Save app design and applies on every device and for everyone the app is shared with. The component stays in the app with its data, and you can show it again here. It is not a privacy setting: people who can open the app keep the same access to its data.'),
+      el(document_, 'p', {}, 'Hide in my views on this browser is a personal preference. It applies to this browser’s app views and member page only, and does not change the app design, sharing or data access.'), saveVisibility, visibilityStatus,
       el(document_, 'h3', {}, 'App buttons'), actionRows, addAction);
     renderSections(); renderComponents(); renderActions();
     status.textContent = ''; save.disabled = false; description.focus();

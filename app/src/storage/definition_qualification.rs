@@ -14,7 +14,7 @@
 //! builds the Northstar Spend Review S05 fixture (plan Task 6) that APP-013's
 //! command campaign reuses through [`spend_review_s05`].
 use super::{
-    admission_qualification::operator,
+    admission_qualification::{operator, operator_as, refused_for},
     authorization::{Action, Resource, Transaction},
     pool::TestHooks,
     qualification::{fixture_python, Fixture},
@@ -1189,7 +1189,16 @@ async fn campaign() {
         &format!("INSERT INTO genui.publication_policies VALUES ('{ORG}','{REVIEW_POLICY}',1,'independent_review');"),
     );
     grant(&fixture, REVIEWER, "review_publish", &["--app", SPEND_APP]);
-    grant(&fixture, AUTHOR, "review_publish", &["--app", SPEND_APP]);
+    // APP-180 (ADR-007 amendment of 2026-12-03): the operator no longer
+    // grants review_publish to a member who holds edit_definition on the app
+    // or drafted a revision of it, and the owner did both. The owner's row is
+    // therefore fixture SQL, so the publication's own refusal of the owner is
+    // still exercised with the row present.
+    owner_sql(
+        &fixture,
+        ORG,
+        &format!("INSERT INTO genui.app_permissions VALUES ('{ORG}','{AUTHOR}','{SPEND_APP}','review_publish');"),
+    );
     let before = footprint(&fixture).await;
     // The owner holds review_publish but may not approve its own revision;
     // a member without review_publish may not approve at all.
@@ -1383,6 +1392,59 @@ async fn campaign() {
         "creator authority (ADR-007 amendment, review M2): a member who saves work reads it (record_read) and passes record_write as its creator with no permission row, never share_work or export; a non-creator is denied; revoking the dependency's source_read or the app's run denies the creator; revoke-creator-authority ends it (epoch + 1) and an operator record_read grant restores the read",
     );
 
+    // --- APP-180 (ADR-007 amendment of 2026-12-03): the operator's rule reads the service's own draft event ---
+    // PRINCIPAL holds edit_definition on Spend Review (the negatives above)
+    // and does not own it. It drafts through the service, loses the grant,
+    // and is still refused review_publish: the refusal rests on the
+    // definition.drafted event create_definition_revision wrote (its kind,
+    // actor and app), not on a row the test wrote by hand.
+    let drafter = request(&stores, ORG, PRINCIPAL, 4);
+    let drafted = stores
+        .workspace
+        .create_definition_revision(&drafter, SPEND_APP, &genuine)
+        .await
+        .unwrap();
+    assert_eq!(drafted.digest, genuine.digest);
+    assert_eq!(
+        revoke(
+            &fixture,
+            PRINCIPAL,
+            "edit_definition",
+            &["--app", SPEND_APP]
+        )["membership_epoch"],
+        5
+    );
+    let held = format!("SELECT count(*) FROM genui.app_permissions WHERE organization_id='{ORG}' AND principal_id='{PRINCIPAL}' AND app_id='{SPEND_APP}' AND permission IN ('edit_definition','review_publish')");
+    assert_eq!(scalar(&fixture, &held).await, 0);
+    let before = footprint(&fixture).await;
+    let operator_events = chain_events(&fixture, "operator").await;
+    refused_for(
+        &operator_as(
+            &fixture,
+            "genui_migration",
+            "synthetic-migration",
+            &[
+                "grant-permission",
+                "--organization",
+                ORG,
+                "--principal",
+                PRINCIPAL,
+                "--permission",
+                "review_publish",
+                "--app",
+                SPEND_APP,
+            ],
+        ),
+        "drafter_refused",
+    );
+    assert_eq!(scalar(&fixture, &held).await, 0);
+    assert_eq!(footprint(&fixture).await, before);
+    assert_eq!(chain_events(&fixture, "operator").await, operator_events);
+    check(
+        &mut checks,
+        "drafter and reviewer (ADR-007 amendment of 2026-12-03, APP-180): a member who is not the owner drafts a revision through the service and has edit_definition revoked; the operator's grant of review_publish to that member refuses drafter_refused and writes nothing",
+    );
+
     // --- Review m6: each publication.published event names its publication ---
     let unmatched = scalar(&fixture, &format!("SELECT count(*) FROM genui.audit_events e WHERE e.organization_id='{ORG}' AND e.kind='publication.published' AND NOT EXISTS (SELECT 1 FROM genui.publications p WHERE p.organization_id=e.organization_id AND p.app_id=e.app_id AND p.publication_id=e.event_id AND p.approver_id=e.actor_principal_id AND p.definition_digest=e.outcome_digest)")).await;
     let unrecorded = scalar(&fixture, &format!("SELECT count(*) FROM genui.publications p WHERE p.organization_id='{ORG}' AND p.app_id='{SPEND_APP}' AND NOT EXISTS (SELECT 1 FROM genui.audit_events e WHERE e.organization_id=p.organization_id AND e.event_id=p.publication_id AND e.kind='publication.published')")).await;
@@ -1440,9 +1502,13 @@ async fn campaign() {
     let out = operator(&fixture, &["verify", "--organization", ORG]);
     assert_eq!(out["verified"], true);
     // definition.drafted, then work.saved and two work.bound for each of
-    // the S05 work and the creator-authority probe's work.
-    assert_eq!(out["chains"]["workspace"]["events"].as_i64(), Some(7));
+    // the S05 work and the creator-authority probe's work, then the
+    // non-owner's definition.drafted (APP-180).
+    assert_eq!(out["chains"]["workspace"]["events"].as_i64(), Some(8));
     assert_eq!(out["chains"]["control"]["events"].as_i64(), Some(8));
+    // 15 since APP-180: the owner's review_publish row is fixture SQL, so the
+    // operator chain holds one permission.granted fewer, and the drafter's
+    // revoked edit_definition adds one permission.revoked (listed below).
     assert_eq!(out["chains"]["operator"]["events"].as_i64(), Some(15));
     let kinds: Vec<String> = fixture
         .operator()
@@ -1459,8 +1525,10 @@ async fn campaign() {
         .collect();
     let mut expected = vec!["publication.published"; 8];
     // create-app, discover, run, source_read (S05); PRINCIPAL's
-    // edit_definition (negatives); two review_publish (m4); the creator probe.
-    expected.extend(["permission.granted"; 7]);
+    // edit_definition (negatives); the reviewer's review_publish (m4; the
+    // owner's row is fixture SQL since APP-180, so it is no operator event);
+    // the creator probe.
+    expected.extend(["permission.granted"; 6]);
     expected.extend([
         "permission.granted",
         "permission.granted",
@@ -1470,6 +1538,9 @@ async fn campaign() {
         "permission.granted",
         "creator_authority.revoked",
         "permission.granted",
+        // APP-180: the drafter's edit_definition; the refused review_publish
+        // grant after it is no event.
+        "permission.revoked",
     ]);
     expected.extend([
         "definition.drafted",
@@ -1479,6 +1550,8 @@ async fn campaign() {
         "work.saved",
         "work.bound",
         "work.bound",
+        // APP-180: the non-owner's draft through the service.
+        "definition.drafted",
     ]);
     assert_eq!(kinds, expected);
     let out = operator(&fixture, &["verify", "--organization", OTHER]);

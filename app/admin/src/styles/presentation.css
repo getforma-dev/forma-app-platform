@@ -43,6 +43,8 @@
 .app-section-title { margin:0 0 .8rem;font-size:1rem;font-weight:650; }
 .app-section-grid { display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--app-gap); }
 .app-section-grid>.document-part,.app-section-grid>.cv-unite-part { grid-row:auto!important;min-width:0; }
+/* APP-170: a component the saved design hides for everyone stays in the page, out of view, whatever its own display rule. */
+.composed-app [data-app-published-hidden] { display:none!important; }
 .composed-app .document-parts { gap:var(--app-gap); }
 .composed-app .view { padding:var(--app-padding); }
 .composed-app .cv-unite-grid>[data-app-section] { grid-column:1/-1; }

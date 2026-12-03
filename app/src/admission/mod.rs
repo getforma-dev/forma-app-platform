@@ -4,7 +4,7 @@
 //! [`canonical`] is the restricted forma-json-v1 encoding,
 //! [`digest`](mod@digest) the domain-separated SHA-256 identities and
 //! [`validate`] the closed `app_definition` contract (schema versions 1 and
-//! 2, ADR-009 D9.6) of the current edition, impl-2026-12-03.1 (ADR-020), its
+//! 2, ADR-009 D9.6) of the current edition, impl-2026-12-03.2 (ADR-018), its
 //! `exact_rational` value and its problem bodies ([`admit_problem`]),
 //! reproducing `contracts/schema.py` and `contracts/validate.py`.
 //! [`record_receipt`] admits the record-components receipt. Nothing here stores, renders or authorizes: an

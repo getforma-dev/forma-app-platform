@@ -13,3 +13,13 @@ PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node app/scripts/compos
 ```
 
 `--help` prints the invocation without opening a browser. The palette runner refuses an output directory that already contains a report. Reports include the input fixture hash and before/after asset identity; retain the exact source/build and inspect the screenshots. An asset rebuild during a run invalidates that run. A palette/keyboard pass is not a manual screen-reader pass or a complete cross-platform accessibility claim.
+
+## Canvas performance harness
+
+`canvas_perf_browser.mjs` (APP-243, DS-68) is different from the runners above: it needs no stand. It builds a 90-card page from the canvas source and stylesheets in `app/admin/src/`, opens it in headless Chrome and times 500 pan moves, 500 card-drag moves and 200 zoom steps against the earlier canvas's six budgets. It uses the same installed Playwright and Chrome, and `app/admin/node_modules` for esbuild (run `just setup` first).
+
+```sh
+PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node app/scripts/canvas_perf_browser.mjs --output=.cache/reports/canvas-perf
+```
+
+It exits 1 over budget, or when the canvas did not move as the events asked or no card was parked after the pan (then the timings mean nothing). `--report-only` exits 0 over budget, for a busy machine; `--runs=N` sets how many runs the median is taken over. The report is `canvas-perf.json` in the output directory. It measures the canvas layer, not data loading or a signed-in page. Its budgets, verdict and fixture build are checked in the admin suite (`app/admin/test/canvas-perf-harness.test.ts`); the browser run is not in CI.

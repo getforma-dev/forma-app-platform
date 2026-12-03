@@ -2293,5 +2293,157 @@
     "fixture": "keyed-review",
     "rehash_definition": true,
     "new_content": true
+  },
+  {
+    "name": "hidden component naming no view refused",
+    "path": [
+      "definition",
+      "content",
+      "presentation",
+      "hidden"
+    ],
+    "value": [
+      "missing"
+    ],
+    "expected": "unknown hidden component",
+    "fixture": "component-visibility",
+    "rehash_definition": true
+  },
+  {
+    "name": "hidden components out of order refused",
+    "path": [
+      "definition",
+      "content",
+      "presentation",
+      "hidden"
+    ],
+    "value": [
+      "total",
+      "count"
+    ],
+    "expected": "hidden components out of order",
+    "fixture": "component-visibility",
+    "rehash_definition": true
+  },
+  {
+    "name": "presentation hiding every placed component refused",
+    "path": [
+      "definition",
+      "content",
+      "presentation",
+      "hidden"
+    ],
+    "value": [
+      "count",
+      "ledger",
+      "total"
+    ],
+    "expected": "presentation must show a component",
+    "fixture": "component-visibility",
+    "rehash_definition": true
+  },
+  {
+    "name": "hidden component a dialog action opens refused",
+    "path": [
+      "definition",
+      "content",
+      "presentation",
+      "hidden"
+    ],
+    "value": [
+      "add"
+    ],
+    "expected": "hidden component is an action target",
+    "fixture": "component-visibility",
+    "rehash_definition": true
+  },
+  {
+    "name": "hidden component a navigation action targets refused",
+    "path": [
+      "definition",
+      "content",
+      "presentation",
+      "hidden"
+    ],
+    "value": [
+      "ledger"
+    ],
+    "expected": "hidden component is an action target",
+    "fixture": "component-visibility",
+    "rehash_definition": true
+  },
+  {
+    "name": "record filter whose every target is hidden refused",
+    "path": [
+      "definition",
+      "content",
+      "record_filters",
+      0,
+      "targets"
+    ],
+    "value": [
+      "count"
+    ],
+    "expected": "record filter has no visible target",
+    "fixture": "component-visibility",
+    "rehash_definition": true
+  },
+  {
+    "name": "empty hidden list refused",
+    "path": [
+      "definition",
+      "content",
+      "presentation",
+      "hidden"
+    ],
+    "value": [],
+    "expected": "schema:",
+    "fixture": "component-visibility",
+    "rehash_definition": true
+  },
+  {
+    "name": "duplicate hidden component refused",
+    "path": [
+      "definition",
+      "content",
+      "presentation",
+      "hidden"
+    ],
+    "value": [
+      "count",
+      "count"
+    ],
+    "expected": "schema:",
+    "fixture": "component-visibility",
+    "rehash_definition": true
+  },
+  {
+    "name": "hidden member on a presentation section refused",
+    "path": [
+      "definition",
+      "content",
+      "presentation",
+      "sections",
+      0,
+      "hidden"
+    ],
+    "value": true,
+    "expected": "schema:",
+    "fixture": "component-visibility",
+    "rehash_definition": true
+  },
+  {
+    "name": "hidden member on a view refused",
+    "path": [
+      "definition",
+      "content",
+      "views",
+      2,
+      "hidden"
+    ],
+    "value": true,
+    "expected": "schema:",
+    "fixture": "component-visibility",
+    "rehash_definition": true
   }
 ]

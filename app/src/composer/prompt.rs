@@ -67,8 +67,10 @@ Rules: choose an app with confidence \"high\" only when its existing views and f
 /// definition grammar it names. Edition impl-2026-12-02.1 (APP-236) added only
 /// the `locked` problem code; edition impl-2026-12-03.1 (APP-242) keeps the
 /// grammar and adds authoring rules the prompt states (who lists a key field,
-/// a `matches` measure only over a keyed list).
-pub const EDITION: &str = "impl-2026-12-03.1";
+/// a `matches` measure only over a keyed list); edition impl-2026-12-03.2
+/// (APP-170) adds the presentation's optional `hidden`, which a member sets in
+/// the design editor and the prompt never asks a model for.
+pub const EDITION: &str = "impl-2026-12-03.2";
 
 /// APP-207 (ADR-020 §§4, 7, 10): the records views a participation app uses.
 const RECORDS_VIEWS: &str = "RECORDS VIEWS (records_list, record_summary, record_ranking, countdown) show the committed entries of one `records` input; each viewer sees only the entries they may see. A records view has `records` and no query, command_id or text: records = {version: 1, input_id: <a records input>, schema_id: <the record_schema with its fields>, plus by kind}. records_list: columns: [1..16 field ids], limit?: 1..200. record_summary: measure. record_ranking: measure and exactly one of group_field (a text or enum field) or group_by: \"creator\" (one row per person, labeled with their name), limit?: 1..50. countdown: timestamp_field (a timestamp field), offset_seconds? (-604800..604800, never 0: omit it for no offset), closed_when? {field_id, comparison, value: a typed literal of that field}; it counts down to timestamp_field + offset_seconds of the list's most recently changed entry and reads Closed once closed_when holds. measure = {op: count} | {op: sum, field: <an integer or money field>} | {op: matches, key_input: <another records input>, fields: [1..4 field ids in both inputs with identical value_type]}; matches counts the entries whose values on fields equal those of some entry of key_input and belongs only to record_summary and record_ranking.";

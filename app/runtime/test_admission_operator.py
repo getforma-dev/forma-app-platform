@@ -38,6 +38,26 @@ HANDLE_DIGEST = "sha256:4a08c5c04799367f81a02414698be03c99f175ca70405e354ebd814a
 ORG = "00000000-0000-4000-8000-0000000000a1"
 ISSUER = "operator-test-issuer"
 TENANT = "ten_operator_test"
+# APP-180 (review of PR #207, MINOR 1): the read the operator runs once on beta, one organization at a
+# time, as genui_migration acting as genui_owner under that organization's scope, in a read-only
+# transaction. The grant rule judges new grants only, so this names every reviewer of an app who also
+# holds its edit_definition or drafted a revision of it, however the rows were written. A row marked
+# as the app's owner needs nothing (publish_once refuses the owner as approver); for any other row,
+# revoke one of the pair. The ticket's Log quotes this statement; keep the two the same.
+SEPARATION_READ = """SELECT r.app_id::text, r.principal_id::text,
+       EXISTS (SELECT 1 FROM genui.apps a WHERE a.organization_id=r.organization_id AND a.app_id=r.app_id
+               AND a.owner_principal_id=r.principal_id) AS is_owner,
+       EXISTS (SELECT 1 FROM genui.app_permissions e WHERE e.organization_id=r.organization_id AND e.principal_id=r.principal_id
+               AND e.app_id=r.app_id AND e.permission='edit_definition') AS holds_edit_definition,
+       EXISTS (SELECT 1 FROM genui.audit_events d WHERE d.organization_id=r.organization_id AND d.writer_role='workspace'
+               AND d.kind='definition.drafted' AND d.actor_principal_id=r.principal_id AND d.app_id=r.app_id) AS drafted
+  FROM genui.app_permissions r
+ WHERE r.permission='review_publish' AND (
+       EXISTS (SELECT 1 FROM genui.app_permissions e WHERE e.organization_id=r.organization_id AND e.principal_id=r.principal_id
+               AND e.app_id=r.app_id AND e.permission='edit_definition')
+       OR EXISTS (SELECT 1 FROM genui.audit_events d WHERE d.organization_id=r.organization_id AND d.writer_role='workspace'
+                  AND d.kind='definition.drafted' AND d.actor_principal_id=r.principal_id AND d.app_id=r.app_id))
+ ORDER BY 1, 2"""
 
 
 class PureTests(unittest.TestCase):
@@ -300,6 +320,54 @@ class PureTests(unittest.TestCase):
             self.assertEqual((result["changed"], result["membership_epoch"], c.committed), (True, 2, 1))
             self.assertEqual(appended, [("permission.revoked", {"actor": principal, "app": app, "work": work})])
             self.assertFalse(any("genui_meta.schema_version" in s for s, _ in c.calls))
+
+    def test_grant_keeps_the_drafter_and_the_reviewer_of_an_app_apart(self):
+        """ADR-007 amendment of 2026-12-03 (APP-180): one member never holds edit_definition and review_publish on one
+        app (separation_refused, whichever comes second), and a member the workspace chain says drafted a revision of
+        the app is never granted its review_publish (drafter_refused), whatever they hold now. A refusal comes after the
+        member lock and before any write; no other permission is judged."""
+        app, principal = str(uuid.uuid4()), str(uuid.uuid4())
+        parser = op.parser()
+        def grant(permission):
+            return op.validate(parser.parse_args(["grant-permission", "--organization", ORG, "--principal", principal,
+                                                  "--permission", permission, "--app", app]))
+        class Connection:
+            def __init__(self, held, drafted):
+                self.held, self.drafted, self.calls, self.committed, self.rowcount = held, drafted, [], 0, 1
+            def execute(self, statement, params=None):
+                self.calls.append((statement, params)); self.last = (statement, params); return self
+            def fetchone(self):
+                statement, params = self.last
+                if statement.startswith("SELECT 1 FROM genui.app_permissions"):
+                    assert params[:3] == (ORG, principal, app)
+                    return (1,) if params[3] in self.held else None
+                if "kind='definition.drafted'" in statement:
+                    assert "writer_role='workspace'" in statement and params == (ORG, principal, app)
+                    return (1,) if self.drafted else None
+                return (1,)
+            def commit(self): self.committed += 1
+        appended = []
+        cases = ((("edit_definition",), False, "review_publish", "separation_refused"),
+                 (("review_publish",), False, "edit_definition", "separation_refused"),
+                 (("discover", "run"), True, "review_publish", "drafter_refused"),
+                 (("discover", "run"), False, "review_publish", None),
+                 ((), True, "edit_definition", None),                        # a drafter may edit again
+                 (("edit_definition", "review_publish"), True, "run", None))  # no other permission is judged
+        with mock.patch.object(op, "begin"), mock.patch.object(op, "lock_active_member", return_value=1), \
+                mock.patch.object(op, "append", side_effect=lambda c, org, kind, **k: appended.append((kind, k))):
+            for held, drafted, permission, refusal in cases:
+                with self.subTest(held=held, drafted=drafted, permission=permission):
+                    appended.clear()
+                    c = Connection(held, drafted)
+                    if refusal is None:
+                        self.assertEqual(op.grant_permission(c, grant(permission))["changed"], True)
+                        self.assertEqual((c.committed, appended), (1, [("permission.granted", {"actor": principal, "app": app, "work": None})]))
+                        continue
+                    with self.assertRaises(op.Refused) as refused:
+                        op.grant_permission(c, grant(permission))
+                    self.assertEqual(str(refused.exception), refusal)
+                    self.assertEqual(([s for s, _ in c.calls if "INSERT" in s], c.committed, appended), ([], 0, []))
+        self.assertEqual(op.SEPARATED, {"review_publish": "edit_definition", "edit_definition": "review_publish"})
 
     def test_list_box_files_takes_two_identifiers(self):
         parser = op.parser()
@@ -1337,6 +1405,92 @@ class DatabaseTests(OperatorDatabase, unittest.TestCase):
         again = self.cli("revoke-permission", "--organization", ORG, "--principal", other, "--permission", "run", "--app", app)
         self.assertEqual((again["changed"], again["membership_epoch"]), (False, epoch + 1))
         self.assertEqual(len(self.operator_events()), events)
+        self.assertEqual(self.cli("verify", "--organization", ORG)["verified"], True)
+
+    def draft(self, principal, app):
+        """One `definition.drafted` event on the workspace chain, linked as the service's append links it (D7.8):
+        the row `create_definition_revision` writes with every revision, naming the drafter and the app."""
+        with self.connect("postgres") as c:
+            sequence, previous = c.execute("""SELECT chain_sequence,head_hash FROM genui.audit_heads
+                                              WHERE organization_id=%s AND writer_role='workspace' FOR UPDATE""", (ORG,)).fetchone()
+            occurred = c.execute("SELECT date_trunc('second',now())").fetchone()[0]
+            body = {"actor_principal_id": principal, "app_id": app, "chain_sequence": sequence + 1, "code_id": None,
+                    "event_id": str(uuid.uuid4()), "kind": "definition.drafted", "occurred_at": op.timestamp(occurred),
+                    "organization_id": ORG, "outcome_digest": "sha256:" + uuid.uuid4().hex * 2, "previous_hash": previous,
+                    "record_id": None, "work_id": None, "writer_role": "workspace"}
+            digest = op.event_hash(previous, body)
+            c.execute("""INSERT INTO genui.audit_events(organization_id,event_id,writer_role,chain_sequence,kind,actor_principal_id,app_id,
+                         work_id,record_id,code_id,outcome_digest,occurred_at,previous_hash,hash)
+                         VALUES (%s,%s,'workspace',%s,'definition.drafted',%s,%s,NULL,NULL,NULL,%s,%s,%s,%s)""",
+                      (ORG, body["event_id"], sequence + 1, principal, app, body["outcome_digest"], occurred, previous, digest))
+            c.execute("UPDATE genui.audit_heads SET chain_sequence=%s,head_hash=%s WHERE organization_id=%s AND writer_role='workspace'",
+                      (sequence + 1, digest, ORG))
+
+    def test_grant_permission_separates_the_drafter_from_the_reviewer_of_an_app(self):
+        """ADR-007 amendment of 2026-12-03 (APP-180): under independent_review the approver needs review_publish
+        (publish_once), and only this command writes that row. It refuses the row for a member who holds
+        edit_definition on the app or drafted a revision of it, and refuses edit_definition for a member who holds
+        review_publish, so a principal who drafted a revision of an app can never approve it. Each refusal writes nothing."""
+        self.ensure_backfill()
+        owner, editor, reviewer, former, late = (self.member() for _ in range(5))
+        space, app, elsewhere = self.space(), str(uuid.uuid4()), str(uuid.uuid4())
+        for shell in (app, elsewhere):
+            self.cli("create-app", "--organization", ORG, "--app", shell, "--space", space, "--owner", owner)
+        def grant(principal, permission, on=app, expect=0):
+            return self.cli("grant-permission", "--organization", ORG, "--principal", principal, "--permission", permission,
+                            "--app", on, expect=expect)
+        def refused(principal, permission, reason):
+            before = self.dump()
+            self.assertEqual(json.loads(grant(principal, permission, expect=1).stderr), {"refused": reason})
+            self.assertEqual(self.dump(), before)
+        self.assertEqual(grant(editor, "edit_definition")["changed"], True)
+        self.assertEqual(grant(reviewer, "review_publish")["changed"], True)
+        self.assertEqual(self.last_operator_event(), ("permission.granted", reviewer, app, None))
+        # Whichever of the pair comes second refuses; the owner holds edit_definition from create-app.
+        refused(editor, "review_publish", "separation_refused")
+        refused(owner, "review_publish", "separation_refused")
+        refused(reviewer, "edit_definition", "separation_refused")
+        # A repeated grant of the row a member already holds is still no change and no refusal.
+        self.assertEqual(grant(reviewer, "review_publish")["changed"], False)
+        # A revoked edit_definition does not undo a draft: the chain still names the drafter.
+        self.assertEqual(grant(former, "edit_definition")["changed"], True)
+        self.draft(former, app)
+        self.cli("revoke-permission", "--organization", ORG, "--principal", former, "--permission", "edit_definition", "--app", app)
+        self.assertEqual(self.query("SELECT count(*) FROM genui.app_permissions WHERE app_id=%s AND principal_id=%s", (app, former)), [(0,)])
+        refused(former, "review_publish", "drafter_refused")
+        # The rule is per member and per app: another member's draft, and a draft of another app, refuse nothing.
+        self.assertEqual(grant(late, "review_publish")["changed"], True)
+        self.assertEqual(grant(former, "review_publish", on=elsewhere)["changed"], True)
+        self.assertEqual(grant(former, "edit_definition")["changed"], True)  # a drafter may edit again
+        # The invariant itself: no reviewer of an app holds its edit_definition or drafted a revision of it.
+        self.assertEqual(self.query("""SELECT r.principal_id::text,r.app_id::text FROM genui.app_permissions r
+              WHERE r.organization_id=%s AND r.app_id = ANY(%s::uuid[]) AND r.permission='review_publish' AND (
+                EXISTS (SELECT 1 FROM genui.app_permissions e WHERE e.organization_id=r.organization_id AND e.principal_id=r.principal_id
+                        AND e.app_id=r.app_id AND e.permission='edit_definition')
+                OR EXISTS (SELECT 1 FROM genui.audit_events d WHERE d.organization_id=r.organization_id AND d.writer_role='workspace'
+                           AND d.kind='definition.drafted' AND d.actor_principal_id=r.principal_id AND d.app_id=r.app_id))""",
+                                    (ORG, [app, elsewhere])), [])
+        self.assertEqual(sorted(self.query("SELECT principal_id::text FROM genui.app_permissions WHERE app_id=%s AND permission='review_publish'",
+                                           (app,))), sorted([(reviewer,), (late,)]))
+        # The beta read (SEPARATION_READ), run as the operator runs it: it names no row of these apps. A pair written
+        # outside grant-permission (fixture SQL here: rows from before the rule, or a seed's) is named, each with its
+        # cause, and the owner's is marked; the read writes nothing.
+        def separation_read():
+            with self.connect() as c:
+                c.execute("SET TRANSACTION READ ONLY")
+                c.execute("SET LOCAL ROLE genui_owner")
+                c.execute("SELECT set_config('genui.organization_id',%s,true)", (ORG,))
+                return sorted(row for row in c.execute(SEPARATION_READ).fetchall() if row[0] in (app, elsewhere))
+        self.assertEqual(separation_read(), [])
+        with self.connect("postgres") as c:
+            c.execute("INSERT INTO genui.app_permissions VALUES (%s,%s,%s,'edit_definition')", (ORG, late, app))
+            c.execute("INSERT INTO genui.app_permissions VALUES (%s,%s,%s,'review_publish')", (ORG, owner, elsewhere))
+            c.execute("INSERT INTO genui.app_permissions VALUES (%s,%s,%s,'review_publish')", (ORG, former, app))
+        before = self.dump()
+        self.assertEqual(separation_read(), sorted([(app, late, False, True, False), (app, former, False, True, True),
+                                                    (elsewhere, owner, True, True, False)]))
+        self.assertEqual(self.dump(), before)
+        refused(late, "review_publish", "separation_refused")  # a repeated grant to such a member shows the state too
         self.assertEqual(self.cli("verify", "--organization", ORG)["verified"], True)
 
     def test_revoke_creator_authority_is_ordered_and_audited(self):

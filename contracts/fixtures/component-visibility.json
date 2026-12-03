@@ -1,0 +1,227 @@
+{
+  "definition": {
+    "kind": "app_definition",
+    "schema_version": 2,
+    "organization_id": "00000000-0000-4000-8000-00000000015e",
+    "app_id": "00000000-0000-4000-8000-00000000015f",
+    "revision_id": "00000000-0000-4000-8000-000000000160",
+    "content": {
+      "title": "Component visibility",
+      "description": "Synthetic contract example (ADR-018 amendment of 2026-12-03): a design that hides one component; no runtime or result is claimed.",
+      "inputs": [
+        {
+          "id": "items",
+          "contract_id": "items_v1",
+          "contract_version": 1,
+          "kind": "records",
+          "fields": [
+            {
+              "id": "name",
+              "value_type": {
+                "type": "text"
+              },
+              "nullable": false
+            },
+            {
+              "id": "amount",
+              "value_type": {
+                "type": "money",
+                "currency": "USD",
+                "minor_unit_exponent": 2
+              },
+              "nullable": false
+            },
+            {
+              "id": "date",
+              "value_type": {
+                "type": "date"
+              },
+              "nullable": false
+            }
+          ],
+          "coverage": "complete"
+        }
+      ],
+      "views": [
+        {
+          "id": "add",
+          "kind": "form",
+          "renderer_version": 1,
+          "title": "Add entry",
+          "command_id": "add"
+        },
+        {
+          "id": "total",
+          "kind": "record_summary",
+          "renderer_version": 1,
+          "title": "Total",
+          "records": {
+            "version": 1,
+            "input_id": "items",
+            "schema_id": "item",
+            "measure": {
+              "op": "sum",
+              "field": "amount"
+            }
+          }
+        },
+        {
+          "id": "count",
+          "kind": "record_summary",
+          "renderer_version": 1,
+          "title": "Entries",
+          "records": {
+            "version": 1,
+            "input_id": "items",
+            "schema_id": "item",
+            "measure": {
+              "op": "count"
+            }
+          }
+        },
+        {
+          "id": "ledger",
+          "kind": "records_list",
+          "renderer_version": 1,
+          "title": "History",
+          "records": {
+            "version": 1,
+            "input_id": "items",
+            "schema_id": "item",
+            "columns": [
+              "name",
+              "amount",
+              "date"
+            ]
+          }
+        }
+      ],
+      "record_schemas": [
+        {
+          "id": "item",
+          "version": 1,
+          "fields": [
+            {
+              "id": "name",
+              "value_type": {
+                "type": "text"
+              },
+              "nullable": false
+            },
+            {
+              "id": "amount",
+              "value_type": {
+                "type": "money",
+                "currency": "USD",
+                "minor_unit_exponent": 2
+              },
+              "nullable": false
+            },
+            {
+              "id": "date",
+              "value_type": {
+                "type": "date"
+              },
+              "nullable": false
+            }
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "id": "add",
+          "record_schema_id": "item",
+          "operation": "create",
+          "writable_fields": [
+            "name",
+            "amount",
+            "date"
+          ],
+          "transitions": []
+        }
+      ],
+      "links": [],
+      "default_layout": [
+        {
+          "view_id": "add",
+          "column": 0,
+          "row": 0,
+          "width": 12
+        },
+        {
+          "view_id": "total",
+          "column": 0,
+          "row": 1,
+          "width": 12
+        },
+        {
+          "view_id": "count",
+          "column": 0,
+          "row": 2,
+          "width": 12
+        },
+        {
+          "view_id": "ledger",
+          "column": 0,
+          "row": 3,
+          "width": 12
+        }
+      ],
+      "presentation": {
+        "version": 1,
+        "sections": [
+          {
+            "id": "overview",
+            "title": "Overview",
+            "components": [
+              "total",
+              "count"
+            ]
+          },
+          {
+            "id": "history",
+            "title": "History",
+            "components": [
+              "ledger"
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "id": "create",
+            "label": "Add entry",
+            "behavior": "dialog",
+            "target": "add"
+          },
+          {
+            "id": "browse",
+            "label": "Browse history",
+            "behavior": "navigate",
+            "target": "ledger"
+          }
+        ],
+        "theme": {
+          "mode": "default",
+          "accent": "cyan",
+          "density": "comfortable"
+        },
+        "hidden": [
+          "count"
+        ]
+      },
+      "record_filters": [
+        {
+          "id": "search",
+          "input_id": "items",
+          "field": "name",
+          "kind": "text_contains",
+          "targets": [
+            "count",
+            "ledger"
+          ]
+        }
+      ]
+    },
+    "digest": "sha256:259c0f73dedabb595e18c7fbf60077be32e968c401bc36c03e05a7c0401184b7"
+  }
+}

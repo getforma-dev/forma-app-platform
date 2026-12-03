@@ -129,9 +129,14 @@ DEFS.update({
                         "components": {**arr(ID, 24, 1), "uniqueItems": True}}, optional=("title",)),
     "app_action": obj({"id": ID, "label": {"type": "string", "minLength": 1, "maxLength": 80},
                        "behavior": enum("navigate", "dialog"), "target": ID}),
+    # Edition impl-2026-12-03.2 (APP-170, ADR-018 amendment of 2026-12-03): optional `hidden`, the views this saved
+    # design shows to nobody (1..23 distinct view IDs in ascending order; validate.py `_presentation` holds the rules).
+    # A hidden view keeps every reference the grammar requires (its layout position, its section). Absent means no
+    # view is hidden; an empty list is refused so that the meaning has one encoding. It is appearance, never a grant.
     "app_presentation": obj({"version": VERSION, "description": {"type": "string", "maxLength": 1000},
                              "sections": arr(ref("app_section"), 8), "actions": arr(ref("app_action"), 8),
-                             "theme": ref("app_theme")}, optional=("description", "sections", "actions", "theme")),
+                             "theme": ref("app_theme"), "hidden": {**arr(ID, 23, 1), "uniqueItems": True}},
+                            optional=("description", "sections", "actions", "theme", "hidden")),
 })
 DEFS["definition_content"]["properties"]["presentation"] = ref("app_presentation")
 
@@ -269,7 +274,7 @@ DEFS["record_components_receipt"] = receipt_schema(UUID, DIGEST, ID, INT, POS)
 ENTITIES = ("record_components_receipt", "app_definition", "publication", "saved_work", "source_revision", "query_receipt", "command_request", "command_outcome", "job_state",
             "app_definition_v2", "publication_v2", "source_revision_v2", "query_receipt_v2", "job_state_v2",
             "recovery_view", "command_claim")
-SCHEMA = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://getforma.dev/contracts/impl-2026-12-03.1/schema.json", "$defs": DEFS,
+SCHEMA = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://getforma.dev/contracts/impl-2026-12-03.2/schema.json", "$defs": DEFS,
           "oneOf": [ref(n) for n in ENTITIES]}
 
 if __name__ == "__main__":
