@@ -81,7 +81,7 @@ async function fixture(options:{defer?:boolean;standalone?:boolean;labs?:string}
   './board':`const f=globalThis.__view;export const stackBoard=f.board;export const ensureAppGroup=f.ensure;export const rememberAppPlacement=f.remember;export const isStandaloneWork=f.standalone;export const removeWork=f.removeWork;export const refreshGroupPresentation=async()=>true;export const refreshGroupCapabilities=(...args)=>f.refreshCapabilities?.(...args)??Promise.resolve(true);export const runGroup=()=>{};export const onLayoutSaved=()=>{};export const setUniteHooks=h=>f.hooks=h;`,
   './app-assistant':`export const showAppAssistant=(_host,options)=>{globalThis.__view.assistant=options;};export const disposeAppAssistant=()=>{};`,
   './library':`export const findApps=()=>[];`, './shape':`export const addressOfWork=()=>"whole-app";`, './slash':`export const registerCommands=()=>{};export const registerCompleter=()=>{};`,
-  './stacks':`export const releaseCards=()=>[];`, '../sharing/dialog':`export const dismissSharing=()=>false;export const openSharing=()=>{};`,
+  './stacks':`export const releaseCards=()=>[];`, '../sharing/dialog':`export const dismissSharing=()=>false;export const openSharing=(_d,...args)=>{(globalThis.__view.shared??=[]).push(args);};`,
   './render':`export const originKind=()=>'';export function el(d,t,a={},...children){const n=d.createElement(t);for(const[k,v]of Object.entries(a))n.setAttribute(k,v);n.append(...children.filter(c=>c!==null&&c!==undefined&&c!==false));return n;}`,
   '../canvas-vendor/index':`export function createCanvasItem(o){const item=o.content.ownerDocument.createElement('article');item.dataset.instanceId=o.instanceId;item.className='widget-instance';item.append(o.content);return item;}`,
  };
@@ -376,6 +376,11 @@ test('the dev lab icon reuses the one whole-app placement, its new-tab page and 
  assert.equal(page.getAttribute('href'),`/w/${APP}/${WORK}`);assert.equal(page.getAttribute('target'),'_blank');assert.equal(page.getAttribute('rel'),'noopener');
  const actions=item.querySelector('[data-app-icon]').querySelector('.cv-app-icon-actions');
  assert.deepEqual(actions.querySelectorAll('button').map((b:E)=>b.getAttribute('aria-label')),['Focus app','App settings','Share app','Show as Card']);
+ const settings=actions.querySelector('[data-edit-presentation]');assert.equal(settings.getAttribute('data-app'),APP);assert.equal(settings.getAttribute('data-work'),WORK);
+ const view=(globalThis as any).__view;view.shared=[];
+ await docEvent(f,'click',actions.querySelector('[data-unite-share]'));
+ assert.deepEqual(view.shared,[[APP,WORK,'One app']],'Share app on the icon calls the window\'s openSharing for this app and work');
+ assert.equal(f.api.appViewForWork(WORK).mode,'face');assert.equal(root.dataset.appFace,'icon','sharing leaves the icon in place');
  assert.ok(item.contains(f.form));assert.equal(f.input.value,'Unsent draft');assert.equal(f.key.value,'same-command-key');assert.ok(item.contains(f.receipt));
  assert.equal(stored()[0].mode,'face');assert.deepEqual(Object.keys(stored()[0]).sort(),['app','height','mode','previous','top','width','work','x','y'],'nothing about the icon is stored');
  await docEvent(f,'click',open,{pointerType:'mouse'});

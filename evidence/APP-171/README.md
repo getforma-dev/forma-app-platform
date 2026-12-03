@@ -18,7 +18,7 @@ The icon does work as an interaction. The browser run passed all 10 checks: one 
 3. **On a phone it ends up nearly card-sized.** Touch has no hover, so the action row has to stay visible: Focus, Open page and Card. The icon then has nearly the same height as the card, without the card's explicit Open app button.
 4. **It adds a choice.** A fourth view (Card, Icon, Browse, Open) would sit beside ADR-018's three whole-app views. The Library is already the compact list of apps.
 
-**When to revisit.** If Victor prefers the icon after his look (APP-235), first open a ticket for a compact placement size in the canvas, i.e. lower item floors for one kind of placement. Then build the icon on top of the prototype below. Neither needs a schema change, and the icon stores nothing.
+**When to revisit.** If Victor prefers the icon after his look (APP-235), first open a ticket for a compact placement size in the canvas, i.e. lower item floors for one kind of placement. Then build the icon on top of the prototype below. Neither needs a schema change, and the icon stores nothing. If the no-go stands after his look, the coordinator lane removes the prototype in a small PR (the icon code in `app/admin/src/canvas/unite.ts`, its rules in `app/admin/src/styles/app-window.css`, the `labs` prop and `data-labs`, `labs()` in `app/src/query/canvas.rs`, the script and the two tests); the APP-235 line and APP-171's Log record that.
 
 ## Screenshots
 
@@ -90,6 +90,8 @@ The run was against this worktree's pitch stand (port base 5300, Diego, syntheti
 ## Limits
 
 - This was a loopback dev stand with synthetic personas. It makes no claim about hosted sign-in, beta or the cloud. Nothing was deployed and no live model was called.
-- The library app on this stand grants Diego neither settings nor share, so the browser shows three icon actions. The admin controller test covers the five-action case, where both are granted.
+- The library app on this stand grants Diego neither settings nor share, so the browser shows three icon actions and the script asserts only that the first Tab lands on Focus app. The admin controller test covers the five-action case, where both are granted: it checks the five controls and their labels, checks that settings carries the window's `data-edit-presentation`, `data-app` and `data-work`, and clicks Share app on the icon, which calls the window's `openSharing` for that app and work. Settings is not clicked from the icon in any test.
+- `frame.face` stays `icon` after the app is opened from the icon. Only the picker's Card button and Show as Card reset it, so another route back to Card mode (the Library's Card view through `place()`, or `setAppView(..., 'face', {preserveMode})`) draws the icon again. Dev-only; a built icon would reset it whenever the mode leaves Card.
+- The Rust test `icon_lab_is_absent_from_release_builds` only shows the cfg shape (without `dev-stand`, `labs()` is a literal empty string); the dev-stand path with `GENUI_DEV_APP_ICONS=1` is covered only by the Playwright run. A built icon would test a pure `labs_for(dev, value)` both ways.
 - The Library row reads "Card view" while the icon is shown. A built icon would need its own label there.
 - The look is Victor's call (APP-235). This page records the coordinator's go/no-go only.
