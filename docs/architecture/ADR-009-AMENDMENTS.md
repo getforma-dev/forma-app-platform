@@ -212,3 +212,17 @@ Victor delegated product and design calls on 2026-11-28. Claude decided these wh
 The ledger's "Cancel authority", R-M1, R-m1 and R-m3 sections and E11 are unchanged. J5 replaces the claim order within an organization.
 
 Revised 2026-12-02, before merge, after an independent review of the design's pull request (#172): the J4, J5, J7, J8, J9, J10, J11 and J12 rows above carry the review's fixes. Three more rules sit in the design and supersede nothing here: a finish that fails on a constraint writes `failed` / `commit_refused` in a new fenced transaction, and a panic `handler_panic` (design §3.3); a key outside staging is minted per claim and a refused finish deletes it (§3.4); revoking an agent token stops the jobs it enqueued, and a composer handler rereads the member's standing before each model call (§3.6).
+
+## 2026-12-02: B25, the import bound the parser's fuel keeps (APP-087)
+
+Victor delegated product and design calls on 2026-11-28. Claude decided this while closing APP-087's parser residuals; the measurement and the reasoning are in the [record](../../evidence/APP-017/parser-packaging/residuals-2026-12-02.md), section 1. It takes effect when APP-087's pull request merges. It is labelled B25 so that the next contract edition copies it into ADR-009's Amendments table as the row after B24, with a "Fixed by B25" line under the review dispositions.
+
+| Id | Was | Now | Supersedes |
+| --- | --- | --- | --- |
+| B25 | B24's promised bounds: CSV ≤ min(100,000, ⌊80,000 / columns⌋) records (16,000 for five columns); XLSX ≤ 50,000 cells | Fuel stays 5 × 10⁹ and the guest is unchanged, so nothing is requalified. The promise is the largest round cell count at which a file whose cells average 128 characters still parses: CSV ≤ min(100,000, ⌊50,000 / columns⌋) records (10,000 for five columns) and XLSX ≤ 40,000 cells. A larger or more text-heavy file still ends `failed` with `fuel_exhausted`, never a partial result. | The bounds in B24's row (ADR-009:33) and in D9.2's B24 sentence (ADR-009:45); the "Parser packaging review M4 (fuel)" disposition (ADR-009:237) keeps its history, and its bounds are B25's from this date. |
+
+**Why.** B24's figures were the largest sizes seen to parse once, with one-character cells. Measured 2026-12-02: about 60,500 fuel per one-character CSV cell plus about 230 per further character, and about 85,000 plus about 260 for XLSX. 16,000 five-column records end `fuel_exhausted` once cells average 16 characters, and 50,000 XLSX cells do at 64. A promise ordinary content breaks is not a promise.
+
+**Test.** `imports::sandbox::tests::csv_record_bound_is_fuel_derived` holds the CSV side against the actual parser; APP-017 Task A5's record bound test is written against B25.
+
+**Why here and not in ADR-009.** As this file's opening says, one byte added to ADR-009 fails `contracts/lock.py check` until a new contract edition opens, and APP-087 opens none.

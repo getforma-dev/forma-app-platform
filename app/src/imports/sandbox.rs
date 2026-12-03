@@ -1086,7 +1086,8 @@ exit 2"#,
     }
 
     /// The guest's fuel budget (ADR-009 D9.2), restated here on purpose: a
-    /// changed budget must come back to this test and to B25.
+    /// changed budget must come back to this test and to B25 (ADR-009
+    /// amendment ledger, docs/architecture/ADR-009-AMENDMENTS.md).
     const GUEST_FUEL: u64 = 5_000_000_000;
 
     /// Five-column records shaped like the Northstar events.
@@ -1119,7 +1120,8 @@ exit 2"#,
         text.into_bytes()
     }
 
-    /// ADR-009 B25 (APP-087): the promised import bound comes from the
+    /// ADR-009 B25 (APP-087; kept in ADR-009-AMENDMENTS.md because ADR-009
+    /// is pinned by the contract lock): the promised import bound comes from the
     /// qualified guest's fuel, not from the 320,000-cell cap. Against the
     /// actual parser, 50,000 cells (10,000 five-column records) parse with at
     /// least a quarter of the fuel left when shaped like the Northstar events,
