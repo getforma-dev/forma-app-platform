@@ -43,6 +43,8 @@ class SigninAliasWindows(unittest.TestCase):
         infra.mkdir(parents=True)
         for name in ("window_requests.py", "common.py"):
             shutil.copy2(HERE.parents[1] / "infra/scripts" / name, infra / name)
+        # APP-237: the operator's private pins file, at its default path, for the fixtures' account.
+        shutil.copy2(HERE.parents[1] / "infra/test/fixtures/pins.json", self.repo / "infra/pins.local.json")
         migrations = self.repo / "app/migrations"
         migrations.mkdir(parents=True)
         (migrations / "manifest.json").write_text('{"database_version":19}')

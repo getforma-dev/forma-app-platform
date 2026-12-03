@@ -240,3 +240,4 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 235 | [APP-233: Readiness answers 503 for up to 15 s after every credential refresh](0-backlog/APP-233.md) | [PH09](phases/PH09.md) | S15 | OPS | P2 | S | Backlog | None |
 | 236 | [APP-234: Hosted recipient journey: verify, accept, live updates and a recording](0-backlog/APP-234.md) | [PH08](phases/PH08.md) | S14 | UX | P1 | M | Backlog | None |
 | 237 | [APP-235: Victor's beta browser QA checklist](0-backlog/APP-235.md) | [PH09](phases/PH09.md) | S15 | UX | P2 | S | Backlog | None |
+| 239 | [APP-237: Stop hard-coding the AWS account and database identifiers](3-in-review/APP-237.md) | [PH09](phases/PH09.md) | S15 | OPS | P2 | S | In review | None |

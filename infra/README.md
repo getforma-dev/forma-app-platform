@@ -28,7 +28,7 @@ Dependencies and CLI versions are exact and locked. Synthesis is account-agnosti
 | `OperatorIpv4Cidr` | Actual public operator IPv4 `/32`, still required for the short ingress trial. Broad/private/loopback/link-local/multicast/placeholder ranges are rejected. No default. |
 | `DeploymentExpiresAtUtc` | Required real whole-second UTC time, `YYYY-MM-DDTHH:MM:SSZ`, 10 minutes to 48 hours in the future (bounded plan) or 10 minutes to 45 days (always-on plan, where the one-time stop is a backstop renewed with a new reconciled reservation before it fires; 32 days until ADR-019 amendment 2, 2026-11-15). Preflight checks the calendar and bound; CloudFormation's pattern alone cannot check real time. |
 | `TlsCertificateArn` | Existing, issued ACM certificate in this account/region, covering the operator-owned application hostname. Validate issuance and hostname ownership before deployment. The ARN pattern checks shape only. No default. |
-| `ImageDigest` | Reviewed immutable ECR image URI in account `877573132739`, `us-east-1`, ending in `@sha256:` and 64 lowercase hex digits. Verify the digest exists and is pullable; the repository is not created here. The preflight supports only this account/region even though the raw template's shape pattern is broader. |
+| `ImageDigest` | Reviewed immutable ECR image URI in the pinned beta account (see [Deployment pins](#deployment-pins)), `us-east-1`, ending in `@sha256:` and 64 lowercase hex digits. Verify the digest exists and is pullable; the repository is not created here. The preflight supports only this account/region even though the raw template's shape pattern is broader. |
 | `ImageArchitecture` | `ARM64` or `X86_64`, matching that exact image artifact. No default. Locally qualified ARM64 and CI AMD64 images are distinct artifacts. Both app and migration tasks use this selection. |
 | `QualificationImageDigest` | Optional reviewed immutable ECR digest of the separate APP-075 qualification image built from `app/qualification/Dockerfile`, never the service image. Empty (the default) creates no `QualificationTask` definition, execution role or output. When supplied, the standalone task definition (1 vCPU/2 GiB, count zero: no service, schedule or target) runs `python3 /app/qualification_supervisor.py run` as UID 65532 on the runtime task role only, with an execution role that can pull only that repository and write logs; it receives no migration secret and exposes no port. The arming value and run manifest are supplied per run as environment overrides; nothing here authorizes or schedules a run (APP-078 owns the window). Preflight input `qualification_image_digest` (empty, or a same-account digest distinct from the service and operator images) sets it and binds it to the window. |
 | `OperatorImageDigest` | Optional reviewed immutable ECR digest of the separate APP-077 operator image built from `app/operator/Dockerfile`. Empty (the default) creates no `OperatorTask`, task role or pull grant. Preflight input `operator_image_digest` sets it and binds it to the window. Its documented command overrides are `app/operator/overrides.json`; `infra/scripts/window_requests.py` composes the RunTask requests. |
@@ -36,6 +36,30 @@ Dependencies and CLI versions are exact and locked. Synthesis is account-agnosti
 | Hostname routing | Arrange the reviewed `beta.getforma.dev` DNS CNAME to `LoadBalancerDnsName`. This stack creates no DNS record or certificate. Do not bypass TLS verification by calling the raw ALB hostname. |
 
 Desired count zero still provisions a billable ALB, RDS and retained resources; it is not a free preview or teardown. The [environment plan](../docs/planning/SYNTHETIC-ENVIRONMENT.md) owns the current operating decision and cost record.
+
+## Deployment pins
+
+The operator scripts work against one AWS account and one database only. Those identifiers are not written in the repository: the scripts read them when they run, and refuse to start when they are missing.
+
+Set them once per machine in the private file `infra/pins.local.json` (Git ignores it). Copy `infra/pins.example.json` and replace each placeholder:
+
+```json
+{
+  "aws_account": "<the 12-digit beta AWS account id>",
+  "rds_host": "<the beta RDS endpoint, ending .us-east-1.rds.amazonaws.com>",
+  "rds_resource_id": "<the beta RDS resource id, db- followed by 26 characters>"
+}
+```
+
+Instead of the file, you can export `GENUI_AWS_ACCOUNT`, `GENUI_RDS_HOST` and `GENUI_RDS_RESOURCE_ID`, or point `GENUI_PINS_FILE` at a file kept elsewhere. If a value is set both ways, the two must match. The promotion workflow reads the same three names from repository variables.
+
+| Pin | Used by | Checked against |
+| --- | --- | --- |
+| `aws_account` | `preflight.py`, `window_requests.py`, `readonly_snapshot.py`, `shared_broker_activation.py`, the promotion runner, the qualification image check and local harness | `aws sts get-caller-identity`, every account-scoped ARN and ECR digest, the deployment input's `account` |
+| `rds_host` | `app/qualification/local_harness.py`, `check_image.py` | the qualification image's own built-in database host (`window_requests.py` refuses a mismatch) |
+| `rds_resource_id` | `local_harness.py`, `window_requests.py qualification-manifest` | the live RDS resource id given to `--rds-resource-id` |
+
+A missing pin, a placeholder left in, or two values that disagree stops the script with a message naming the setting to fix. A pinned value that differs from what AWS reports is refused exactly as before. The pins only name the target; they grant nothing.
 
 ## Bounded window and cumulative budget preflight
 
@@ -52,7 +76,7 @@ The input is a closed JSON object with these fields:
 ```json
 {
   "window_id": "00000000-0000-4000-8000-000000000001",
-  "account": "877573132739",
+  "account": "REPLACE_WITH_THE_PINNED_ACCOUNT",
   "region": "us-east-1",
   "hostname": "beta.getforma.dev",
   "operator": "REPLACE_WITH_NAMED_OPERATOR",

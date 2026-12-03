@@ -401,9 +401,10 @@
         "APP-231",
         "APP-232",
         "APP-233",
-        "APP-235"
+        "APP-235",
+        "APP-237"
       ],
-      "ticket_count": 71,
+      "ticket_count": 72,
       "done_count": 24,
       "blocked_count": 0
     }
@@ -7266,6 +7267,32 @@
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; Victor ticks each line when he has seen it on beta.",
+      "dependencies": []
+    },
+    {
+      "id": "APP-237",
+      "title": "Stop hard-coding the AWS account and database identifiers",
+      "path": "3-in-review/APP-237.md",
+      "Field": "Value",
+      "---": "---",
+      "Epic": "OPS",
+      "Status": "In review",
+      "Priority": "P2",
+      "Type": "Task",
+      "Sprint": "S15",
+      "Phase": "PH09",
+      "Order": "239",
+      "Size": "S",
+      "Repos": "forma-app-platform",
+      "Decision": "Coordinator, 2026-12-02, from [POST-CLASS-FOLLOW-UPS](../../docs/planning/POST-CLASS-FOLLOW-UPS.md) row A4: move the values to a private config or repository variable and keep the \"refuse on mismatch\" check. Cleanup, not a vulnerability fix.",
+      "Requirements": "SR1",
+      "Depends on": "None",
+      "External dependencies": "None",
+      "Assignee": "Claude \u2014 GenUI",
+      "Branch / PR": "`ops/app-237-config-pins`, PR pending",
+      "Team": "GenUI",
+      "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
+      "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
       "dependencies": []
     }
   ]

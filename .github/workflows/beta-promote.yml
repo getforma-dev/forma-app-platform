@@ -14,6 +14,11 @@ defaults:
     shell: bash
 env:
   PYTHONDONTWRITEBYTECODE: '1'
+  # APP-237: the deployment pins (infra/scripts/common.py) come from repository
+  # variables, not the source. Unset, preflight and the image check refuse.
+  GENUI_AWS_ACCOUNT: ${{ vars.GENUI_AWS_ACCOUNT }}
+  GENUI_RDS_HOST: ${{ vars.GENUI_RDS_HOST }}
+  GENUI_RDS_RESOURCE_ID: ${{ vars.GENUI_RDS_RESOURCE_ID }}
 jobs:
   candidate:
     if: github.repository == 'getforma-dev/forma-app-platform' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.PROMOTION_ENABLED == 'true'

@@ -80,6 +80,7 @@ For an existing clean-trial broker, repeat for the exact `SharedBrokerServiceNam
 
 - [ ] 0.1 `CANDIDATE=$(git rev-parse HEAD)` from the repository root. The working tree is clean, the commit is pushed and its CI is checked. `just images` requires this checkout at the candidate; `just deploy new` warns when the candidate is not on the branch's upstream. That warning does not waive the pushed-candidate requirement.
 - [ ] 0.2 Checks at the tip: **`just check`** runs the fast set, including formatting/clippy, Rust library tests, admin and infrastructure checks, Python suites, contracts, schema pins and board/shell checks. **`just check --list`** is the exact command list; it names the local venvs and root-workspace package selectors. **`just ci`** adds the tenant schema qualifier and the CI catalog campaigns. Inspect any skipped MSRV check and the exact candidate's GitHub workflow results; older check counts do not establish acceptance at the current schema.
+- [ ] 0.2a Deployment pins are set on this machine: `infra/pins.local.json` (private, ignored by Git; copy `infra/pins.example.json`) or the `GENUI_AWS_ACCOUNT`, `GENUI_RDS_HOST` and `GENUI_RDS_RESOURCE_ID` variables. See [infra/README.md, Deployment pins](../../infra/README.md#deployment-pins). Without them, `just images`, preflight and the request scripts refuse to start.
 - [ ] 0.3 Build and qualify the three ARM64 images exactly as APP-078 §2.1–2.6 → **`just images <candidate>`** (reports in `.cache/images/<sha7>/`):
   - images `genui-service`, `genui-qualification` and `genui-operator`, each tagged `pitch-${CANDIDATE:0:7}`;
   - checks `qualify_image.py`, `qualification/check_image.py` and `operator/check_image.py`;
@@ -95,7 +96,7 @@ For an existing clean-trial broker, repeat for the exact `SharedBrokerServiceNam
 
 Steps 1.1–1.3: **`just deploy observe <window-id>`** [read].
 
-- [ ] 1.1 `aws sts get-caller-identity` returns account `877573132739`.
+- [ ] 1.1 `aws sts get-caller-identity` returns the pinned account (`aws_account` in `infra/pins.local.json`; the scripts refuse any other).
 - [ ] 1.2 `readonly_snapshot.py` shows the stack `UPDATE_COMPLETE`, the service 1/1 on the observed live revision, matching the private window record, and no change sets pending.
 - [ ] 1.3 Save the rollback record of the live state:
   - `aws cloudformation describe-stacks --stack-name $STACK > $W/stack-before.json`
