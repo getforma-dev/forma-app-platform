@@ -654,9 +654,10 @@ async fn listing(auth: &Auth, request: &TrustedRequest) -> Vec<WorkspaceItem> {
 }
 
 /// The protected workspace entry: a live workspace session, the uniform 404
-/// for no, an unknown, an ended or a refused session, or 503 when the
-/// workspace store itself is unavailable or saturated (D7.9; the APP-012
-/// query routes answer the same).
+/// for no, an unknown, an ended or a refused session, 409 `busy` with
+/// `Retry-After` when the lookup waited past `lock_timeout` on the member's
+/// row (D7.9, APP-086), or 503 when the workspace store itself is
+/// unavailable or saturated (the APP-012 query routes answer the same).
 async fn workspace(State(auth): State<Arc<Auth>>, request: Request) -> Response {
     let (parts, _) = request.into_parts();
     let Some(cookie) = cookies::read(&parts.headers, cookies::SESSION) else {
@@ -687,6 +688,9 @@ async fn workspace(State(auth): State<Arc<Auth>>, request: Request) -> Response 
             lookup_failed(&auth, &class);
             http::not_found()
         }
+        // D7.9 (APP-086): the cookie named a stored session and its member
+        // row is held; not a failed lookup, so it is not counted as one.
+        Ok(Lookup::Busy) => http::busy(),
         Err(Error::Denied) => http::not_found(),
         Err(_) => http::unavailable(),
     }
@@ -781,6 +785,7 @@ async fn signout_all(State(auth): State<Arc<Auth>>, request: Request) -> Respons
             auth.revoke(&ended).await;
             return http::not_found();
         }
+        Ok(Lookup::Busy) => return http::busy(),
         Ok(Lookup::Absent) | Err(_) => return http::not_found(),
     };
     match stores.workspace.sign_out_all(&request).await {

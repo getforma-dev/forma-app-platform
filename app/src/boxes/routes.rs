@@ -153,7 +153,10 @@ fn refusal(error: Error) -> Response {
     }
 }
 
-pub(crate) async fn session(state: &Boxes, headers: &HeaderMap) -> Option<TrustedRequest> {
+pub(crate) async fn session(
+    state: &Boxes,
+    headers: &HeaderMap,
+) -> Result<TrustedRequest, Response> {
     crate::sharing::session(&state.auth, headers)
         .await
         .map(|(_, member)| member)
@@ -229,8 +232,9 @@ pub async fn numbered(
 }
 
 async fn list(State(state): State<Arc<Boxes>>, request: Request) -> Response {
-    let Some(member) = session(&state, request.headers()).await else {
-        return http::not_found();
+    let member = match session(&state, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     match numbered(&state, &member).await {
         Ok(rows) => document(
@@ -258,8 +262,9 @@ async fn create(State(state): State<Arc<Boxes>>, request: Request) -> Response {
     if !csrf::same_origin(&parts.headers, state.auth.origin()) {
         return http::cross_site();
     }
-    let Some(member) = session(&state, &parts.headers).await else {
-        return http::not_found();
+    let member = match session(&state, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): a folder write, upload, build or AI call; a viewer is refused.
     if !member.can(crate::storage::Capability::Build) {
@@ -306,8 +311,9 @@ async fn uploads(State(state): State<Arc<Boxes>>, request: Request) -> Response 
     if !csrf::same_origin(&parts.headers, state.auth.origin()) {
         return http::cross_site();
     }
-    let Some(member) = session(&state, &parts.headers).await else {
-        return http::not_found();
+    let member = match session(&state, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): a folder write, upload, build or AI call; a viewer is refused.
     if !member.can(crate::storage::Capability::Build) {
@@ -371,8 +377,9 @@ async fn read(
     if !valid(&box_id) {
         return http::not_found();
     }
-    let Some(member) = session(&state, request.headers()).await else {
-        return http::not_found();
+    let member = match session(&state, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     match box_view_json(&state, &member, &box_id).await {
         Ok(value) => document(StatusCode::OK, &value),
@@ -476,8 +483,9 @@ async fn upload(
     if !valid(&box_id) {
         return http::not_found();
     }
-    let Some(member) = session(&state, &parts.headers).await else {
-        return http::not_found();
+    let member = match session(&state, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): a folder write, upload, build or AI call; a viewer is refused.
     if !member.can(crate::storage::Capability::Build) {
@@ -610,8 +618,9 @@ async fn content(
     if matches!(site, Some(s) if s != "same-origin" && s != "none") {
         return http::not_found();
     }
-    let Some(member) = session(&state, request.headers()).await else {
-        return http::not_found();
+    let member = match session(&state, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let Some(stores) = &state.auth.stores else {
         return http::not_found();
@@ -732,8 +741,9 @@ async fn sheet(
     if !valid(&box_id) || !valid(&file_id) {
         return http::not_found();
     }
-    let Some(member) = session(&state, &parts.headers).await else {
-        return http::not_found();
+    let member = match session(&state, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): a folder write, upload, build or AI call; a viewer is refused.
     if !member.can(crate::storage::Capability::Build) {
@@ -824,8 +834,9 @@ async fn preview(
     if !valid(&box_id) || !valid(&file_id) {
         return http::not_found();
     }
-    let Some(member) = session(&state, request.headers()).await else {
-        return http::not_found();
+    let member = match session(&state, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let Some(stores) = &state.auth.stores else {
         return http::not_found();
@@ -1079,8 +1090,9 @@ async fn data(
     if !valid(&box_id) || !valid(&file_id) {
         return http::not_found();
     }
-    let Some(member) = session(&state, &parts.headers).await else {
-        return http::not_found();
+    let member = match session(&state, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): a folder write, upload, build or AI call; a viewer is refused.
     if !member.can(crate::storage::Capability::Build) {
@@ -1130,8 +1142,9 @@ async fn attach(
     if !valid(&box_id) || !valid(&file_id) {
         return http::not_found();
     }
-    let Some(member) = session(&state, &parts.headers).await else {
-        return http::not_found();
+    let member = match session(&state, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): a folder write, upload, build or AI call; a viewer is refused.
     if !member.can(crate::storage::Capability::Build) {
@@ -1837,8 +1850,9 @@ async fn apps(
     if !valid(&box_id) {
         return http::not_found();
     }
-    let Some(member) = session(&state, &parts.headers).await else {
-        return http::not_found();
+    let member = match session(&state, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): a folder write, upload, build or AI call; a viewer is refused.
     if !member.can(crate::storage::Capability::Build) {
@@ -2024,8 +2038,9 @@ async fn rename(
     if !valid(&box_id) {
         return http::not_found();
     }
-    let Some(member) = session(&state, &parts.headers).await else {
-        return http::not_found();
+    let member = match session(&state, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): a folder write, upload, build or AI call; a viewer is refused.
     if !member.can(crate::storage::Capability::Build) {
@@ -2069,8 +2084,9 @@ async fn share(
     if !valid(&box_id) {
         return http::not_found();
     }
-    let Some(member) = session(&state, &parts.headers).await else {
-        return http::not_found();
+    let member = match session(&state, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): a folder write, upload, build or AI call; a viewer is refused.
     if !member.can(crate::storage::Capability::Build) {
@@ -2133,8 +2149,9 @@ async fn lineage(
     if !valid(&app) || !valid(&work) {
         return http::not_found();
     }
-    let Some(member) = session(&state, request.headers()).await else {
-        return http::not_found();
+    let member = match session(&state, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     match lineage_json(&state, &member, &app, &work).await {
         Ok(Some(value)) => document(StatusCode::OK, &value),
@@ -2348,8 +2365,9 @@ async fn explain_get(
     if !valid(&app) || !valid(&work) {
         return http::not_found();
     }
-    let Some(member) = session(&state, request.headers()).await else {
-        return http::not_found();
+    let member = match session(&state, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     match explanation(&state, &member, &app, &work).await {
         Ok(value) => document(StatusCode::OK, &value),
@@ -2369,8 +2387,9 @@ async fn explain_post(
     if !valid(&app) || !valid(&work) {
         return http::not_found();
     }
-    let Some(member) = session(&state, &parts.headers).await else {
-        return http::not_found();
+    let member = match session(&state, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): a folder write, upload, build or AI call; a viewer is refused.
     if !member.can(crate::storage::Capability::Build) {

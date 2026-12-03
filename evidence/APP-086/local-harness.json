@@ -1,0 +1,1269 @@
+{
+  "cleanup": {
+    "genui-app075-499d2ba7e3-extract": true,
+    "genui-app075-499d2ba7e3-hostname-mismatch": true,
+    "genui-app075-499d2ba7e3-net": true,
+    "genui-app075-499d2ba7e3-pg": true,
+    "genui-app075-499d2ba7e3-positive": true,
+    "genui-app075-499d2ba7e3-root-uid": true,
+    "genui-app075-499d2ba7e3-run-synthetic-ca:local": true,
+    "genui-app075-499d2ba7e3-run-untrusted-ca:local": true,
+    "genui-app075-499d2ba7e3-supervised-positive": true,
+    "genui-app075-499d2ba7e3-supervised-task-volume": true,
+    "genui-app075-499d2ba7e3-task-volume": true,
+    "genui-app075-499d2ba7e3-unarmed": true,
+    "genui-app075-499d2ba7e3-untrusted-ca": true,
+    "genui-app075-499d2ba7e3-wrong-arguments": true,
+    "genui-app075-499d2ba7e3-wrong-password": true,
+    "private_directory": true
+  },
+  "cleanup_complete": true,
+  "entry_cpus": "1",
+  "executable": {
+    "identity": {
+      "cargo_artifact": "genui-dac13c47e56289e5",
+      "executable": "/app/qualification/genui-storage-tests",
+      "executable_sha256": "a04408b1a7bed33a2a75525f25d450a51cab05e2b5aceb10fb1552a9b2505e4a",
+      "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+      "schema_version": 1
+    },
+    "sha256": "a04408b1a7bed33a2a75525f25d450a51cab05e2b5aceb10fb1552a9b2505e4a"
+  },
+  "expectations": [
+    {
+      "expectation": "positive passed with six checks and confirmed cleanup",
+      "met": true
+    },
+    {
+      "expectation": "positive reports exactly the independently recomputed pins",
+      "met": true
+    },
+    {
+      "expectation": "positive ran as UID 65532 with 0700 run directory and 0600 private files",
+      "met": true
+    },
+    {
+      "expectation": "positive used the exact five-argument invocation",
+      "met": true
+    },
+    {
+      "expectation": "supervised positive passed with six checks and confirmed cleanup",
+      "met": true
+    },
+    {
+      "expectation": "task-volume positive passed with six checks and confirmed cleanup",
+      "met": true
+    },
+    {
+      "expectation": "task-volume positive ran as UID 65532 on the image's 0700 run directory with 0600 private files",
+      "met": true
+    },
+    {
+      "expectation": "supervised task-volume positive passed with six checks and confirmed cleanup",
+      "met": true
+    },
+    {
+      "expectation": "task-volume runs mounted only the image's anonymous /run/genui volume (no tmpfs, no /tmp), removed afterwards",
+      "met": true
+    },
+    {
+      "expectation": "unarmed refused with configuration_refused",
+      "met": true
+    },
+    {
+      "expectation": "root-uid refused with configuration_refused",
+      "met": true
+    },
+    {
+      "expectation": "wrong-arguments refused with configuration_refused",
+      "met": true
+    },
+    {
+      "expectation": "untrusted-ca refused with case_refused",
+      "met": true
+    },
+    {
+      "expectation": "wrong-password refused with case_refused",
+      "met": true
+    },
+    {
+      "expectation": "hostname-mismatch refused with case_refused",
+      "met": true
+    },
+    {
+      "expectation": "passing and configuration-refused results carry a null refusal",
+      "met": true
+    },
+    {
+      "expectation": "no run's output carries any of its credentials",
+      "met": true
+    },
+    {
+      "expectation": "untrusted-ca refusal names readiness/workspace/acquire/connect, Unavailable, tls_unknown_issuer",
+      "met": true
+    },
+    {
+      "expectation": "wrong-password refusal names readiness/control/acquire/connect, Unavailable, db_error/28P01",
+      "met": true
+    },
+    {
+      "expectation": "hostname-mismatch refusal names readiness/workspace/acquire/connect, Unavailable, tls_name_mismatch",
+      "met": true
+    }
+  ],
+  "expected_pins": {
+    "catalog_query_sha256": "5e8bf686accd98fa65672e015020b7ce7efa612b699dcf2b1d438e5e52e2ce1b",
+    "catalog_sha256": "c06d8b742d76eb59ff65cfe636fd6cc339fdd2073af8eddddc3a2a032261b59c",
+    "database_version": 25,
+    "fixture_setup_sha256": "7460864468915d3ca1660303e2569e0eb96837e6b6fd703e91be0f92b984ec7c",
+    "migrations_manifest_sha256": "8e1e43b57e1bb41e4f3e5e4dfe54ef49bda51e7b7dcedb8172b74c7676d0eb9e",
+    "seed_library_sha256": "fb92b15e761c84c593dcd1a8a19ee4077f672f40fc0ba05dbf7ee7e889c44828",
+    "seed_northstar_sha256": "45639ea369193d60f45fbafbe6c3aad648881017df57615bdf89bd501dfdd592",
+    "seed_program_sha256": "3f93513b09bb963d22e14d40e1ef2129b901b6f1fc655ad25320df4c00d52f89",
+    "seed_spend_review_sha256": "4a4581f5a7fcfec867070584a00b0fbebdf33558fffe538eec35f97f72aa5650",
+    "seed_validator_sha256": "b48509397f574ad54ba30969709e77883db51f03c29d5f189fe073f978b41309",
+    "source_bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514"
+  },
+  "label": "genui-app075-499d2ba7e3",
+  "network": {
+    "alias": "genuisyntheticfoundation-databaseb269d8bb-pta9s49jelmg.cg58i06y2r4e.us-east-1.rds.amazonaws.com",
+    "driver": "bridge",
+    "internal": true
+  },
+  "passed": true,
+  "postgres": {
+    "authentication": "hostssl scram-sha-256 only; plaintext TCP rejected; distinct random per-role local passwords (not IAM)",
+    "image": "postgres@sha256:5db6dac2ef5dcff512f4f00a009c3c332b9f2f28f24277175bf3e4a3d02ef83a",
+    "migrations": [
+      "0001_role_foundation.sql",
+      "0002_tenant_foundation.sql",
+      "0003_admission.sql",
+      "0004_entitlement_reads.sql",
+      "0005_definition_work_grants.sql",
+      "0006_sessions.sql",
+      "0007_command_outcomes.sql",
+      "0008_sharing.sql",
+      "0009_slack_links.sql",
+      "0010_agent_tokens.sql",
+      "0011_boxes.sql",
+      "0012_review_fixes.sql",
+      "0013_agent_governance.sql",
+      "0014_labels.sql",
+      "0015_member_cards.sql",
+      "0016_authoring_shell.sql",
+      "0017_live_sharing.sql",
+      "0018_work_names.sql",
+      "0019_work_presentation.sql",
+      "0020_work_data_copies.sql",
+      "0021_operator_audit_kinds.sql",
+      "0022_work_artifact_kinds.sql",
+      "0023_consent_names_org_admin.sql",
+      "0024_private_entries_and_roles.sql",
+      "0025_organization_roles.sql"
+    ],
+    "schema_version": 25,
+    "server_version": "16.15 (Debian 16.15-1.pgdg13+2)"
+  },
+  "qualification_image": {
+    "architecture": "arm64",
+    "cmd": [
+      "run"
+    ],
+    "entrypoint": [
+      "python3",
+      "/app/qualification_supervisor.py"
+    ],
+    "id": "sha256:832b8181603d6458ea26d1440ce9b118283b91830af08a3dd9221fa754ff1565",
+    "os": "linux",
+    "user": "65532:65532"
+  },
+  "recorded_at": "2026-12-03T05:24:47.950722+00:00",
+  "runs": [
+    {
+      "arguments": [
+        "--exact",
+        "storage::managed_qualification::managed_readonly_entry",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1"
+      ],
+      "armed": true,
+      "checks_printed": 6,
+      "exit_code": 0,
+      "facts": [
+        {
+          "argv": [
+            "--exact",
+            "storage::managed_qualification::managed_readonly_entry",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1"
+          ],
+          "ca_mode": "0o444",
+          "egid": 65532,
+          "euid": 65532,
+          "files": {
+            "app008-managed-registry.json": [
+              "0o600",
+              65532
+            ],
+            "app008-managed-run.json": [
+              "0o600",
+              65532
+            ],
+            "credentials.json": [
+              "0o600",
+              65532
+            ]
+          },
+          "run_directory": "0o700",
+          "run_directory_uid": 65532
+        }
+      ],
+      "manifest_sha256": "e51753d940e6c5a27008c01a8125e413f90dd538add06b230360036a7ec0e9c7",
+      "name": "positive",
+      "registry_sha256": "980e0dfc0975fb0dcb6783b60367b3ac835d7f91e181c5376b2b1980ec094c6b",
+      "result": {
+        "ca_sha256_self_consistency_only": "31de5c0f77c23d43f1876ba35ea35d5fe5d8244247169d7af7e1ce4cb01dc95a",
+        "checks": [
+          {
+            "name": "aggregate fixed-role native readiness verifies identity, schema and blank scope",
+            "passed": true
+          },
+          {
+            "name": "TLS role identity and scoped two-organization publication/record reads",
+            "passed": true
+          },
+          {
+            "name": "all four fixed roles enforce RLS, blank scope and direct write refusal",
+            "passed": true
+          },
+          {
+            "name": "revocation, epoch, missing grants and registry/DB binding mismatches deny",
+            "passed": true
+          },
+          {
+            "name": "closed action matrix evaluates current scoped grants without granting business writes",
+            "passed": true
+          },
+          {
+            "name": "same-backend commit/error-rollback reuse clears poisoned role/settings, listeners and advisory locks",
+            "passed": true
+          }
+        ],
+        "cleanup_applicable": true,
+        "cleanup_confirmed": true,
+        "declared_control_plane_resource_id": "db-KW4LRMTPI5YXHZXF4LELQZKTAU",
+        "error": null,
+        "limits": [
+          "Fixture identities are synthetic; no hosted identity or application admission is established.",
+          "RDS resource ID and CA provenance require separate reviewed control-plane and immutable-image receipts.",
+          "This subset does not pass managed races, drift, HTTP, recovery or complete APP-008 acceptance."
+        ],
+        "manifest_sha256": "e51753d940e6c5a27008c01a8125e413f90dd538add06b230360036a7ec0e9c7",
+        "original_expires_at": 1796276102,
+        "original_issued_at": 1796275502,
+        "passed": true,
+        "refusal": null,
+        "resource_pins": {
+          "catalog_query_sha256": "5e8bf686accd98fa65672e015020b7ce7efa612b699dcf2b1d438e5e52e2ce1b",
+          "catalog_sha256": "c06d8b742d76eb59ff65cfe636fd6cc339fdd2073af8eddddc3a2a032261b59c",
+          "database_version": 25,
+          "fixture_setup_sha256": "7460864468915d3ca1660303e2569e0eb96837e6b6fd703e91be0f92b984ec7c",
+          "migrations_manifest_sha256": "8e1e43b57e1bb41e4f3e5e4dfe54ef49bda51e7b7dcedb8172b74c7676d0eb9e",
+          "seed_library_sha256": "fb92b15e761c84c593dcd1a8a19ee4077f672f40fc0ba05dbf7ee7e889c44828",
+          "seed_northstar_sha256": "45639ea369193d60f45fbafbe6c3aad648881017df57615bdf89bd501dfdd592",
+          "seed_program_sha256": "3f93513b09bb963d22e14d40e1ef2129b901b6f1fc655ad25320df4c00d52f89",
+          "seed_spend_review_sha256": "4a4581f5a7fcfec867070584a00b0fbebdf33558fffe538eec35f97f72aa5650",
+          "seed_validator_sha256": "b48509397f574ad54ba30969709e77883db51f03c29d5f189fe073f978b41309",
+          "source_bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514"
+        },
+        "run_id": "c6298fec-318c-402a-ae7c-4cfc963ad21f",
+        "schema_version": 1,
+        "scope": "APP-008 isolated application-data-read-only qualification"
+      },
+      "result_lines": 1,
+      "run_id": "c6298fec-318c-402a-ae7c-4cfc963ad21f",
+      "seconds": 2.72,
+      "secrets_absent_from_output": true,
+      "stderr_bytes": 0,
+      "task_volume": null,
+      "user": "65532:65532"
+    },
+    {
+      "exit_code": 0,
+      "manifest_sha256": "8da2f971b484a8f3d47c150a1a8ea614395674da305eee894185dac278cc08a0",
+      "name": "supervised_positive",
+      "result": {
+        "ca_sha256_self_consistency_only": "31de5c0f77c23d43f1876ba35ea35d5fe5d8244247169d7af7e1ce4cb01dc95a",
+        "checks": [
+          {
+            "name": "aggregate fixed-role native readiness verifies identity, schema and blank scope",
+            "passed": true
+          },
+          {
+            "name": "TLS role identity and scoped two-organization publication/record reads",
+            "passed": true
+          },
+          {
+            "name": "all four fixed roles enforce RLS, blank scope and direct write refusal",
+            "passed": true
+          },
+          {
+            "name": "revocation, epoch, missing grants and registry/DB binding mismatches deny",
+            "passed": true
+          },
+          {
+            "name": "closed action matrix evaluates current scoped grants without granting business writes",
+            "passed": true
+          },
+          {
+            "name": "same-backend commit/error-rollback reuse clears poisoned role/settings, listeners and advisory locks",
+            "passed": true
+          }
+        ],
+        "cleanup_applicable": true,
+        "cleanup_confirmed": true,
+        "declared_control_plane_resource_id": "db-KW4LRMTPI5YXHZXF4LELQZKTAU",
+        "error": null,
+        "limits": [
+          "Fixture identities are synthetic; no hosted identity or application admission is established.",
+          "RDS resource ID and CA provenance require separate reviewed control-plane and immutable-image receipts.",
+          "This subset does not pass managed races, drift, HTTP, recovery or complete APP-008 acceptance."
+        ],
+        "manifest_sha256": "8da2f971b484a8f3d47c150a1a8ea614395674da305eee894185dac278cc08a0",
+        "original_expires_at": 1796276105,
+        "original_issued_at": 1796275505,
+        "passed": true,
+        "refusal": null,
+        "resource_pins": {
+          "catalog_query_sha256": "5e8bf686accd98fa65672e015020b7ce7efa612b699dcf2b1d438e5e52e2ce1b",
+          "catalog_sha256": "c06d8b742d76eb59ff65cfe636fd6cc339fdd2073af8eddddc3a2a032261b59c",
+          "database_version": 25,
+          "fixture_setup_sha256": "7460864468915d3ca1660303e2569e0eb96837e6b6fd703e91be0f92b984ec7c",
+          "migrations_manifest_sha256": "8e1e43b57e1bb41e4f3e5e4dfe54ef49bda51e7b7dcedb8172b74c7676d0eb9e",
+          "seed_library_sha256": "fb92b15e761c84c593dcd1a8a19ee4077f672f40fc0ba05dbf7ee7e889c44828",
+          "seed_northstar_sha256": "45639ea369193d60f45fbafbe6c3aad648881017df57615bdf89bd501dfdd592",
+          "seed_program_sha256": "3f93513b09bb963d22e14d40e1ef2129b901b6f1fc655ad25320df4c00d52f89",
+          "seed_spend_review_sha256": "4a4581f5a7fcfec867070584a00b0fbebdf33558fffe538eec35f97f72aa5650",
+          "seed_validator_sha256": "b48509397f574ad54ba30969709e77883db51f03c29d5f189fe073f978b41309",
+          "source_bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514"
+        },
+        "run_id": "2c61a837-aec4-40c7-a415-6022d651509e",
+        "schema_version": 1,
+        "scope": "APP-008 isolated application-data-read-only qualification"
+      },
+      "run_id": "2c61a837-aec4-40c7-a415-6022d651509e",
+      "seconds": 2.56,
+      "secrets_absent_from_output": true,
+      "stderr_bytes": 0,
+      "substitutions": [
+        "credential refresh writes the synthetic local-password envelope instead of STS/IAM tokens",
+        "reviewed-CA pin is the synthetic local CA hash instead of 90a6f1a7..."
+      ],
+      "summary": {
+        "child_exit": 0,
+        "deadline_kill": false,
+        "error": null,
+        "files_removed": true,
+        "launched": true,
+        "passed": true,
+        "refresh_failures": 0,
+        "refreshes": 1,
+        "result_retained": true,
+        "run_id": "2c61a837-aec4-40c7-a415-6022d651509e",
+        "schema_version": 1,
+        "scope": "APP-075 qualification supervisor",
+        "stderr_bytes": 0,
+        "stdout_lines": 14
+      },
+      "task_volume": null
+    },
+    {
+      "arguments": [
+        "--exact",
+        "storage::managed_qualification::managed_readonly_entry",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1"
+      ],
+      "armed": true,
+      "checks_printed": 6,
+      "exit_code": 0,
+      "facts": [
+        {
+          "argv": [
+            "--exact",
+            "storage::managed_qualification::managed_readonly_entry",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1"
+          ],
+          "ca_mode": "0o444",
+          "egid": 65532,
+          "euid": 65532,
+          "files": {
+            "app008-managed-registry.json": [
+              "0o600",
+              65532
+            ],
+            "app008-managed-run.json": [
+              "0o600",
+              65532
+            ],
+            "credentials.json": [
+              "0o600",
+              65532
+            ]
+          },
+          "run_directory": "0o700",
+          "run_directory_uid": 65532
+        }
+      ],
+      "manifest_sha256": "e7053f65909b33a41e26fa2d433c40ce4502879633dcc78d3bf3e7713db36cfd",
+      "name": "task-volume",
+      "registry_sha256": "163f0fa536b46deb14df171aaf07ce81cd83263e1d106b44748a413b3f80b7db",
+      "result": {
+        "ca_sha256_self_consistency_only": "31de5c0f77c23d43f1876ba35ea35d5fe5d8244247169d7af7e1ce4cb01dc95a",
+        "checks": [
+          {
+            "name": "aggregate fixed-role native readiness verifies identity, schema and blank scope",
+            "passed": true
+          },
+          {
+            "name": "TLS role identity and scoped two-organization publication/record reads",
+            "passed": true
+          },
+          {
+            "name": "all four fixed roles enforce RLS, blank scope and direct write refusal",
+            "passed": true
+          },
+          {
+            "name": "revocation, epoch, missing grants and registry/DB binding mismatches deny",
+            "passed": true
+          },
+          {
+            "name": "closed action matrix evaluates current scoped grants without granting business writes",
+            "passed": true
+          },
+          {
+            "name": "same-backend commit/error-rollback reuse clears poisoned role/settings, listeners and advisory locks",
+            "passed": true
+          }
+        ],
+        "cleanup_applicable": true,
+        "cleanup_confirmed": true,
+        "declared_control_plane_resource_id": "db-KW4LRMTPI5YXHZXF4LELQZKTAU",
+        "error": null,
+        "limits": [
+          "Fixture identities are synthetic; no hosted identity or application admission is established.",
+          "RDS resource ID and CA provenance require separate reviewed control-plane and immutable-image receipts.",
+          "This subset does not pass managed races, drift, HTTP, recovery or complete APP-008 acceptance."
+        ],
+        "manifest_sha256": "e7053f65909b33a41e26fa2d433c40ce4502879633dcc78d3bf3e7713db36cfd",
+        "original_expires_at": 1796276108,
+        "original_issued_at": 1796275508,
+        "passed": true,
+        "refusal": null,
+        "resource_pins": {
+          "catalog_query_sha256": "5e8bf686accd98fa65672e015020b7ce7efa612b699dcf2b1d438e5e52e2ce1b",
+          "catalog_sha256": "c06d8b742d76eb59ff65cfe636fd6cc339fdd2073af8eddddc3a2a032261b59c",
+          "database_version": 25,
+          "fixture_setup_sha256": "7460864468915d3ca1660303e2569e0eb96837e6b6fd703e91be0f92b984ec7c",
+          "migrations_manifest_sha256": "8e1e43b57e1bb41e4f3e5e4dfe54ef49bda51e7b7dcedb8172b74c7676d0eb9e",
+          "seed_library_sha256": "fb92b15e761c84c593dcd1a8a19ee4077f672f40fc0ba05dbf7ee7e889c44828",
+          "seed_northstar_sha256": "45639ea369193d60f45fbafbe6c3aad648881017df57615bdf89bd501dfdd592",
+          "seed_program_sha256": "3f93513b09bb963d22e14d40e1ef2129b901b6f1fc655ad25320df4c00d52f89",
+          "seed_spend_review_sha256": "4a4581f5a7fcfec867070584a00b0fbebdf33558fffe538eec35f97f72aa5650",
+          "seed_validator_sha256": "b48509397f574ad54ba30969709e77883db51f03c29d5f189fe073f978b41309",
+          "source_bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514"
+        },
+        "run_id": "e20787ca-9d35-4662-93b3-39411b269dbb",
+        "schema_version": 1,
+        "scope": "APP-008 isolated application-data-read-only qualification"
+      },
+      "result_lines": 1,
+      "run_id": "e20787ca-9d35-4662-93b3-39411b269dbb",
+      "seconds": 3.07,
+      "secrets_absent_from_output": true,
+      "stderr_bytes": 0,
+      "task_volume": {
+        "mounts": [
+          {
+            "Destination": "/run/genui",
+            "RW": true,
+            "Type": "volume"
+          }
+        ],
+        "only_image_volume": true,
+        "volumes": 1,
+        "volumes_removed": true
+      },
+      "user": "65532:65532"
+    },
+    {
+      "exit_code": 0,
+      "manifest_sha256": "ff33488549740d8eda464952555751f20d0b0e6ac325ed59926ce8d2c72260e9",
+      "name": "supervised_task_volume",
+      "result": {
+        "ca_sha256_self_consistency_only": "31de5c0f77c23d43f1876ba35ea35d5fe5d8244247169d7af7e1ce4cb01dc95a",
+        "checks": [
+          {
+            "name": "aggregate fixed-role native readiness verifies identity, schema and blank scope",
+            "passed": true
+          },
+          {
+            "name": "TLS role identity and scoped two-organization publication/record reads",
+            "passed": true
+          },
+          {
+            "name": "all four fixed roles enforce RLS, blank scope and direct write refusal",
+            "passed": true
+          },
+          {
+            "name": "revocation, epoch, missing grants and registry/DB binding mismatches deny",
+            "passed": true
+          },
+          {
+            "name": "closed action matrix evaluates current scoped grants without granting business writes",
+            "passed": true
+          },
+          {
+            "name": "same-backend commit/error-rollback reuse clears poisoned role/settings, listeners and advisory locks",
+            "passed": true
+          }
+        ],
+        "cleanup_applicable": true,
+        "cleanup_confirmed": true,
+        "declared_control_plane_resource_id": "db-KW4LRMTPI5YXHZXF4LELQZKTAU",
+        "error": null,
+        "limits": [
+          "Fixture identities are synthetic; no hosted identity or application admission is established.",
+          "RDS resource ID and CA provenance require separate reviewed control-plane and immutable-image receipts.",
+          "This subset does not pass managed races, drift, HTTP, recovery or complete APP-008 acceptance."
+        ],
+        "manifest_sha256": "ff33488549740d8eda464952555751f20d0b0e6ac325ed59926ce8d2c72260e9",
+        "original_expires_at": 1796276111,
+        "original_issued_at": 1796275511,
+        "passed": true,
+        "refusal": null,
+        "resource_pins": {
+          "catalog_query_sha256": "5e8bf686accd98fa65672e015020b7ce7efa612b699dcf2b1d438e5e52e2ce1b",
+          "catalog_sha256": "c06d8b742d76eb59ff65cfe636fd6cc339fdd2073af8eddddc3a2a032261b59c",
+          "database_version": 25,
+          "fixture_setup_sha256": "7460864468915d3ca1660303e2569e0eb96837e6b6fd703e91be0f92b984ec7c",
+          "migrations_manifest_sha256": "8e1e43b57e1bb41e4f3e5e4dfe54ef49bda51e7b7dcedb8172b74c7676d0eb9e",
+          "seed_library_sha256": "fb92b15e761c84c593dcd1a8a19ee4077f672f40fc0ba05dbf7ee7e889c44828",
+          "seed_northstar_sha256": "45639ea369193d60f45fbafbe6c3aad648881017df57615bdf89bd501dfdd592",
+          "seed_program_sha256": "3f93513b09bb963d22e14d40e1ef2129b901b6f1fc655ad25320df4c00d52f89",
+          "seed_spend_review_sha256": "4a4581f5a7fcfec867070584a00b0fbebdf33558fffe538eec35f97f72aa5650",
+          "seed_validator_sha256": "b48509397f574ad54ba30969709e77883db51f03c29d5f189fe073f978b41309",
+          "source_bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514"
+        },
+        "run_id": "53ccc215-6c2f-4a42-85ff-a1c2cc716e1f",
+        "schema_version": 1,
+        "scope": "APP-008 isolated application-data-read-only qualification"
+      },
+      "run_id": "53ccc215-6c2f-4a42-85ff-a1c2cc716e1f",
+      "seconds": 3.26,
+      "secrets_absent_from_output": true,
+      "stderr_bytes": 0,
+      "substitutions": [
+        "credential refresh writes the synthetic local-password envelope instead of STS/IAM tokens",
+        "reviewed-CA pin is the synthetic local CA hash instead of 90a6f1a7..."
+      ],
+      "summary": {
+        "child_exit": 0,
+        "deadline_kill": false,
+        "error": null,
+        "files_removed": true,
+        "launched": true,
+        "passed": true,
+        "refresh_failures": 0,
+        "refreshes": 1,
+        "result_retained": true,
+        "run_id": "53ccc215-6c2f-4a42-85ff-a1c2cc716e1f",
+        "schema_version": 1,
+        "scope": "APP-075 qualification supervisor",
+        "stderr_bytes": 0,
+        "stdout_lines": 14
+      },
+      "task_volume": {
+        "mounts": [
+          {
+            "Destination": "/run/genui",
+            "RW": true,
+            "Type": "volume"
+          }
+        ],
+        "only_image_volume": true,
+        "volumes": 1,
+        "volumes_removed": true
+      }
+    },
+    {
+      "arguments": [
+        "--exact",
+        "storage::managed_qualification::managed_readonly_entry",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1"
+      ],
+      "armed": false,
+      "checks_printed": 0,
+      "exit_code": 101,
+      "facts": [
+        {
+          "argv": [
+            "--exact",
+            "storage::managed_qualification::managed_readonly_entry",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1"
+          ],
+          "ca_mode": "0o444",
+          "egid": 65532,
+          "euid": 65532,
+          "files": {
+            "app008-managed-registry.json": [
+              "0o600",
+              65532
+            ],
+            "app008-managed-run.json": [
+              "0o600",
+              65532
+            ],
+            "credentials.json": [
+              "0o600",
+              65532
+            ]
+          },
+          "run_directory": "0o700",
+          "run_directory_uid": 65532
+        }
+      ],
+      "manifest_sha256": "cb113fc6d7564326e705c94f083371d7c0b70def8e8d403d550dd41240be2642",
+      "name": "unarmed",
+      "registry_sha256": "f40e55fa58839a49447dce12258f3474aca6e93306ef03f0d6e5fd3bbdaad937",
+      "result": {
+        "ca_sha256_self_consistency_only": null,
+        "checks": [],
+        "cleanup_applicable": false,
+        "cleanup_confirmed": false,
+        "declared_control_plane_resource_id": "db-KW4LRMTPI5YXHZXF4LELQZKTAU",
+        "error": "configuration_refused",
+        "limits": [
+          "Fixture identities are synthetic; no hosted identity or application admission is established.",
+          "RDS resource ID and CA provenance require separate reviewed control-plane and immutable-image receipts.",
+          "This subset does not pass managed races, drift, HTTP, recovery or complete APP-008 acceptance."
+        ],
+        "manifest_sha256": null,
+        "original_expires_at": null,
+        "original_issued_at": null,
+        "passed": false,
+        "refusal": null,
+        "resource_pins": {
+          "catalog_query_sha256": "5e8bf686accd98fa65672e015020b7ce7efa612b699dcf2b1d438e5e52e2ce1b",
+          "catalog_sha256": "c06d8b742d76eb59ff65cfe636fd6cc339fdd2073af8eddddc3a2a032261b59c",
+          "database_version": 25,
+          "fixture_setup_sha256": "7460864468915d3ca1660303e2569e0eb96837e6b6fd703e91be0f92b984ec7c",
+          "migrations_manifest_sha256": "8e1e43b57e1bb41e4f3e5e4dfe54ef49bda51e7b7dcedb8172b74c7676d0eb9e",
+          "seed_library_sha256": "fb92b15e761c84c593dcd1a8a19ee4077f672f40fc0ba05dbf7ee7e889c44828",
+          "seed_northstar_sha256": "45639ea369193d60f45fbafbe6c3aad648881017df57615bdf89bd501dfdd592",
+          "seed_program_sha256": "3f93513b09bb963d22e14d40e1ef2129b901b6f1fc655ad25320df4c00d52f89",
+          "seed_spend_review_sha256": "4a4581f5a7fcfec867070584a00b0fbebdf33558fffe538eec35f97f72aa5650",
+          "seed_validator_sha256": "b48509397f574ad54ba30969709e77883db51f03c29d5f189fe073f978b41309",
+          "source_bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514"
+        },
+        "run_id": null,
+        "schema_version": 1,
+        "scope": "APP-008 isolated application-data-read-only qualification"
+      },
+      "result_lines": 1,
+      "run_id": "a5181e91-3d6a-40fc-9bd6-f88e33b87a52",
+      "seconds": 0.92,
+      "secrets_absent_from_output": true,
+      "stderr_bytes": 39,
+      "task_volume": null,
+      "user": "65532:65532"
+    },
+    {
+      "arguments": [
+        "--exact",
+        "storage::managed_qualification::managed_readonly_entry",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1"
+      ],
+      "armed": true,
+      "checks_printed": 0,
+      "exit_code": 101,
+      "facts": [
+        {
+          "argv": [
+            "--exact",
+            "storage::managed_qualification::managed_readonly_entry",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1"
+          ],
+          "ca_mode": "0o444",
+          "egid": 0,
+          "euid": 0,
+          "files": {
+            "app008-managed-registry.json": [
+              "0o600",
+              0
+            ],
+            "app008-managed-run.json": [
+              "0o600",
+              0
+            ],
+            "credentials.json": [
+              "0o600",
+              0
+            ]
+          },
+          "run_directory": "0o700",
+          "run_directory_uid": 0
+        }
+      ],
+      "manifest_sha256": "dd54505aee1d5f9ee6b5c9302450b3320f4fde9a97d49b27c640a0dd6a2170d3",
+      "name": "root-uid",
+      "registry_sha256": "8aee093e2ec16beec6a2b45b3edbd17159555a6c79900aa92869bfdc78d97b2d",
+      "result": {
+        "ca_sha256_self_consistency_only": null,
+        "checks": [],
+        "cleanup_applicable": false,
+        "cleanup_confirmed": false,
+        "declared_control_plane_resource_id": "db-KW4LRMTPI5YXHZXF4LELQZKTAU",
+        "error": "configuration_refused",
+        "limits": [
+          "Fixture identities are synthetic; no hosted identity or application admission is established.",
+          "RDS resource ID and CA provenance require separate reviewed control-plane and immutable-image receipts.",
+          "This subset does not pass managed races, drift, HTTP, recovery or complete APP-008 acceptance."
+        ],
+        "manifest_sha256": null,
+        "original_expires_at": null,
+        "original_issued_at": null,
+        "passed": false,
+        "refusal": null,
+        "resource_pins": {
+          "catalog_query_sha256": "5e8bf686accd98fa65672e015020b7ce7efa612b699dcf2b1d438e5e52e2ce1b",
+          "catalog_sha256": "c06d8b742d76eb59ff65cfe636fd6cc339fdd2073af8eddddc3a2a032261b59c",
+          "database_version": 25,
+          "fixture_setup_sha256": "7460864468915d3ca1660303e2569e0eb96837e6b6fd703e91be0f92b984ec7c",
+          "migrations_manifest_sha256": "8e1e43b57e1bb41e4f3e5e4dfe54ef49bda51e7b7dcedb8172b74c7676d0eb9e",
+          "seed_library_sha256": "fb92b15e761c84c593dcd1a8a19ee4077f672f40fc0ba05dbf7ee7e889c44828",
+          "seed_northstar_sha256": "45639ea369193d60f45fbafbe6c3aad648881017df57615bdf89bd501dfdd592",
+          "seed_program_sha256": "3f93513b09bb963d22e14d40e1ef2129b901b6f1fc655ad25320df4c00d52f89",
+          "seed_spend_review_sha256": "4a4581f5a7fcfec867070584a00b0fbebdf33558fffe538eec35f97f72aa5650",
+          "seed_validator_sha256": "b48509397f574ad54ba30969709e77883db51f03c29d5f189fe073f978b41309",
+          "source_bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514"
+        },
+        "run_id": null,
+        "schema_version": 1,
+        "scope": "APP-008 isolated application-data-read-only qualification"
+      },
+      "result_lines": 1,
+      "run_id": "784a79e2-3c89-4885-9143-1ed82e99d9e6",
+      "seconds": 0.93,
+      "secrets_absent_from_output": true,
+      "stderr_bytes": 39,
+      "task_volume": null,
+      "user": "0:0"
+    },
+    {
+      "arguments": [
+        "--exact",
+        "storage::managed_qualification::managed_readonly_entry",
+        "--ignored",
+        "--test-threads=1"
+      ],
+      "armed": true,
+      "checks_printed": 0,
+      "exit_code": 101,
+      "facts": [
+        {
+          "argv": [
+            "--exact",
+            "storage::managed_qualification::managed_readonly_entry",
+            "--ignored",
+            "--test-threads=1"
+          ],
+          "ca_mode": "0o444",
+          "egid": 65532,
+          "euid": 65532,
+          "files": {
+            "app008-managed-registry.json": [
+              "0o600",
+              65532
+            ],
+            "app008-managed-run.json": [
+              "0o600",
+              65532
+            ],
+            "credentials.json": [
+              "0o600",
+              65532
+            ]
+          },
+          "run_directory": "0o700",
+          "run_directory_uid": 65532
+        }
+      ],
+      "manifest_sha256": "9b5fa4b8a083b34fd0181aafcaac8333dc20480c1b9da83d00b30e6b8a253a39",
+      "name": "wrong-arguments",
+      "registry_sha256": "853ad32d43f7d3c4854900f2171a3332e60c298ac93ce7f8c1a7b8ac8fb7c516",
+      "result": {
+        "ca_sha256_self_consistency_only": null,
+        "checks": [],
+        "cleanup_applicable": false,
+        "cleanup_confirmed": false,
+        "declared_control_plane_resource_id": "db-KW4LRMTPI5YXHZXF4LELQZKTAU",
+        "error": "configuration_refused",
+        "limits": [
+          "Fixture identities are synthetic; no hosted identity or application admission is established.",
+          "RDS resource ID and CA provenance require separate reviewed control-plane and immutable-image receipts.",
+          "This subset does not pass managed races, drift, HTTP, recovery or complete APP-008 acceptance."
+        ],
+        "manifest_sha256": null,
+        "original_expires_at": null,
+        "original_issued_at": null,
+        "passed": false,
+        "refusal": null,
+        "resource_pins": {
+          "catalog_query_sha256": "5e8bf686accd98fa65672e015020b7ce7efa612b699dcf2b1d438e5e52e2ce1b",
+          "catalog_sha256": "c06d8b742d76eb59ff65cfe636fd6cc339fdd2073af8eddddc3a2a032261b59c",
+          "database_version": 25,
+          "fixture_setup_sha256": "7460864468915d3ca1660303e2569e0eb96837e6b6fd703e91be0f92b984ec7c",
+          "migrations_manifest_sha256": "8e1e43b57e1bb41e4f3e5e4dfe54ef49bda51e7b7dcedb8172b74c7676d0eb9e",
+          "seed_library_sha256": "fb92b15e761c84c593dcd1a8a19ee4077f672f40fc0ba05dbf7ee7e889c44828",
+          "seed_northstar_sha256": "45639ea369193d60f45fbafbe6c3aad648881017df57615bdf89bd501dfdd592",
+          "seed_program_sha256": "3f93513b09bb963d22e14d40e1ef2129b901b6f1fc655ad25320df4c00d52f89",
+          "seed_spend_review_sha256": "4a4581f5a7fcfec867070584a00b0fbebdf33558fffe538eec35f97f72aa5650",
+          "seed_validator_sha256": "b48509397f574ad54ba30969709e77883db51f03c29d5f189fe073f978b41309",
+          "source_bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514"
+        },
+        "run_id": null,
+        "schema_version": 1,
+        "scope": "APP-008 isolated application-data-read-only qualification"
+      },
+      "result_lines": 1,
+      "run_id": "2390ab5a-d716-43b0-afa0-8e99daff1dc5",
+      "seconds": 0.72,
+      "secrets_absent_from_output": true,
+      "stderr_bytes": 0,
+      "task_volume": null,
+      "user": "65532:65532"
+    },
+    {
+      "arguments": [
+        "--exact",
+        "storage::managed_qualification::managed_readonly_entry",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1"
+      ],
+      "armed": true,
+      "checks_printed": 0,
+      "exit_code": 101,
+      "facts": [
+        {
+          "argv": [
+            "--exact",
+            "storage::managed_qualification::managed_readonly_entry",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1"
+          ],
+          "ca_mode": "0o444",
+          "egid": 65532,
+          "euid": 65532,
+          "files": {
+            "app008-managed-registry.json": [
+              "0o600",
+              65532
+            ],
+            "app008-managed-run.json": [
+              "0o600",
+              65532
+            ],
+            "credentials.json": [
+              "0o600",
+              65532
+            ]
+          },
+          "run_directory": "0o700",
+          "run_directory_uid": 65532
+        }
+      ],
+      "manifest_sha256": "3c37112a100c158732fa7191511e5506a10627d8ecac20245b4d4f371891cad1",
+      "name": "untrusted-ca",
+      "registry_sha256": "1f802b3ad3dcc3cbb4436e7fce3f845cd998cb77be3806da427a88efa0015593",
+      "result": {
+        "ca_sha256_self_consistency_only": "eb7503b3caa18fcebed60638cb3733f3057be88d036fd23be7eb67e40725ef24",
+        "checks": [],
+        "cleanup_applicable": true,
+        "cleanup_confirmed": true,
+        "declared_control_plane_resource_id": "db-KW4LRMTPI5YXHZXF4LELQZKTAU",
+        "error": "case_refused",
+        "limits": [
+          "Fixture identities are synthetic; no hosted identity or application admission is established.",
+          "RDS resource ID and CA provenance require separate reviewed control-plane and immutable-image receipts.",
+          "This subset does not pass managed races, drift, HTTP, recovery or complete APP-008 acceptance."
+        ],
+        "manifest_sha256": "3c37112a100c158732fa7191511e5506a10627d8ecac20245b4d4f371891cad1",
+        "original_expires_at": 1796276117,
+        "original_issued_at": 1796275517,
+        "passed": false,
+        "refusal": {
+          "case": "readiness",
+          "cause": "tls_unknown_issuer",
+          "checks_passed": 0,
+          "elapsed_ms": 8,
+          "error": "Unavailable",
+          "pool": "workspace",
+          "pools": [
+            {
+              "cause": "tls_unknown_issuer",
+              "elapsed_ms": 8,
+              "error": "Unavailable",
+              "pool": "workspace",
+              "sqlstate": null,
+              "stage": "acquire",
+              "step": "connect"
+            },
+            {
+              "cause": "tls_unknown_issuer",
+              "elapsed_ms": 9,
+              "error": "Unavailable",
+              "pool": "control",
+              "sqlstate": null,
+              "stage": "acquire",
+              "step": "connect"
+            },
+            {
+              "cause": "tls_unknown_issuer",
+              "elapsed_ms": 12,
+              "error": "Unavailable",
+              "pool": "data",
+              "sqlstate": null,
+              "stage": "acquire",
+              "step": "connect"
+            },
+            {
+              "cause": "tls_unknown_issuer",
+              "elapsed_ms": 9,
+              "error": "Unavailable",
+              "pool": "worker",
+              "sqlstate": null,
+              "stage": "acquire",
+              "step": "connect"
+            }
+          ],
+          "reason": "stage_failed",
+          "sqlstate": null,
+          "stage": "acquire",
+          "step": "connect"
+        },
+        "resource_pins": {
+          "catalog_query_sha256": "5e8bf686accd98fa65672e015020b7ce7efa612b699dcf2b1d438e5e52e2ce1b",
+          "catalog_sha256": "c06d8b742d76eb59ff65cfe636fd6cc339fdd2073af8eddddc3a2a032261b59c",
+          "database_version": 25,
+          "fixture_setup_sha256": "7460864468915d3ca1660303e2569e0eb96837e6b6fd703e91be0f92b984ec7c",
+          "migrations_manifest_sha256": "8e1e43b57e1bb41e4f3e5e4dfe54ef49bda51e7b7dcedb8172b74c7676d0eb9e",
+          "seed_library_sha256": "fb92b15e761c84c593dcd1a8a19ee4077f672f40fc0ba05dbf7ee7e889c44828",
+          "seed_northstar_sha256": "45639ea369193d60f45fbafbe6c3aad648881017df57615bdf89bd501dfdd592",
+          "seed_program_sha256": "3f93513b09bb963d22e14d40e1ef2129b901b6f1fc655ad25320df4c00d52f89",
+          "seed_spend_review_sha256": "4a4581f5a7fcfec867070584a00b0fbebdf33558fffe538eec35f97f72aa5650",
+          "seed_validator_sha256": "b48509397f574ad54ba30969709e77883db51f03c29d5f189fe073f978b41309",
+          "source_bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514"
+        },
+        "run_id": "5ca728bc-f191-402e-8917-9cbf6f3ee86f",
+        "schema_version": 1,
+        "scope": "APP-008 isolated application-data-read-only qualification"
+      },
+      "result_lines": 1,
+      "run_id": "5ca728bc-f191-402e-8917-9cbf6f3ee86f",
+      "seconds": 0.83,
+      "secrets_absent_from_output": true,
+      "stderr_bytes": 39,
+      "task_volume": null,
+      "user": "65532:65532"
+    },
+    {
+      "arguments": [
+        "--exact",
+        "storage::managed_qualification::managed_readonly_entry",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1"
+      ],
+      "armed": true,
+      "checks_printed": 0,
+      "exit_code": 101,
+      "facts": [
+        {
+          "argv": [
+            "--exact",
+            "storage::managed_qualification::managed_readonly_entry",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1"
+          ],
+          "ca_mode": "0o444",
+          "egid": 65532,
+          "euid": 65532,
+          "files": {
+            "app008-managed-registry.json": [
+              "0o600",
+              65532
+            ],
+            "app008-managed-run.json": [
+              "0o600",
+              65532
+            ],
+            "credentials.json": [
+              "0o600",
+              65532
+            ]
+          },
+          "run_directory": "0o700",
+          "run_directory_uid": 65532
+        }
+      ],
+      "manifest_sha256": "918dc8b576053aed40c4b21e5227a7e1b3a9eb85726107f629d030b0b9888cfc",
+      "name": "wrong-password",
+      "registry_sha256": "78be1e90cb9ce37f199a7ab75438e705fca4c7dbbe81bbf01bf1e551ca93d1c6",
+      "result": {
+        "ca_sha256_self_consistency_only": "31de5c0f77c23d43f1876ba35ea35d5fe5d8244247169d7af7e1ce4cb01dc95a",
+        "checks": [],
+        "cleanup_applicable": true,
+        "cleanup_confirmed": true,
+        "declared_control_plane_resource_id": "db-KW4LRMTPI5YXHZXF4LELQZKTAU",
+        "error": "case_refused",
+        "limits": [
+          "Fixture identities are synthetic; no hosted identity or application admission is established.",
+          "RDS resource ID and CA provenance require separate reviewed control-plane and immutable-image receipts.",
+          "This subset does not pass managed races, drift, HTTP, recovery or complete APP-008 acceptance."
+        ],
+        "manifest_sha256": "918dc8b576053aed40c4b21e5227a7e1b3a9eb85726107f629d030b0b9888cfc",
+        "original_expires_at": 1796276117,
+        "original_issued_at": 1796275517,
+        "passed": false,
+        "refusal": {
+          "case": "readiness",
+          "cause": "db_error",
+          "checks_passed": 0,
+          "elapsed_ms": 72,
+          "error": "Unavailable",
+          "pool": "control",
+          "pools": [
+            {
+              "cause": null,
+              "elapsed_ms": 408,
+              "error": null,
+              "pool": "workspace",
+              "sqlstate": null,
+              "stage": "done",
+              "step": null
+            },
+            {
+              "cause": "db_error",
+              "elapsed_ms": 72,
+              "error": "Unavailable",
+              "pool": "control",
+              "sqlstate": "28P01",
+              "stage": "acquire",
+              "step": "connect"
+            },
+            {
+              "cause": null,
+              "elapsed_ms": 412,
+              "error": null,
+              "pool": "data",
+              "sqlstate": null,
+              "stage": "done",
+              "step": null
+            },
+            {
+              "cause": null,
+              "elapsed_ms": 409,
+              "error": null,
+              "pool": "worker",
+              "sqlstate": null,
+              "stage": "done",
+              "step": null
+            }
+          ],
+          "reason": "stage_failed",
+          "sqlstate": "28P01",
+          "stage": "acquire",
+          "step": "connect"
+        },
+        "resource_pins": {
+          "catalog_query_sha256": "5e8bf686accd98fa65672e015020b7ce7efa612b699dcf2b1d438e5e52e2ce1b",
+          "catalog_sha256": "c06d8b742d76eb59ff65cfe636fd6cc339fdd2073af8eddddc3a2a032261b59c",
+          "database_version": 25,
+          "fixture_setup_sha256": "7460864468915d3ca1660303e2569e0eb96837e6b6fd703e91be0f92b984ec7c",
+          "migrations_manifest_sha256": "8e1e43b57e1bb41e4f3e5e4dfe54ef49bda51e7b7dcedb8172b74c7676d0eb9e",
+          "seed_library_sha256": "fb92b15e761c84c593dcd1a8a19ee4077f672f40fc0ba05dbf7ee7e889c44828",
+          "seed_northstar_sha256": "45639ea369193d60f45fbafbe6c3aad648881017df57615bdf89bd501dfdd592",
+          "seed_program_sha256": "3f93513b09bb963d22e14d40e1ef2129b901b6f1fc655ad25320df4c00d52f89",
+          "seed_spend_review_sha256": "4a4581f5a7fcfec867070584a00b0fbebdf33558fffe538eec35f97f72aa5650",
+          "seed_validator_sha256": "b48509397f574ad54ba30969709e77883db51f03c29d5f189fe073f978b41309",
+          "source_bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514"
+        },
+        "run_id": "2f541f7d-d832-444b-93d6-c6afda86d8fb",
+        "schema_version": 1,
+        "scope": "APP-008 isolated application-data-read-only qualification"
+      },
+      "result_lines": 1,
+      "run_id": "2f541f7d-d832-444b-93d6-c6afda86d8fb",
+      "seconds": 1.25,
+      "secrets_absent_from_output": true,
+      "stderr_bytes": 39,
+      "task_volume": null,
+      "user": "65532:65532"
+    },
+    {
+      "arguments": [
+        "--exact",
+        "storage::managed_qualification::managed_readonly_entry",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1"
+      ],
+      "armed": true,
+      "checks_printed": 0,
+      "exit_code": 101,
+      "facts": [
+        {
+          "argv": [
+            "--exact",
+            "storage::managed_qualification::managed_readonly_entry",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1"
+          ],
+          "ca_mode": "0o444",
+          "egid": 65532,
+          "euid": 65532,
+          "files": {
+            "app008-managed-registry.json": [
+              "0o600",
+              65532
+            ],
+            "app008-managed-run.json": [
+              "0o600",
+              65532
+            ],
+            "credentials.json": [
+              "0o600",
+              65532
+            ]
+          },
+          "run_directory": "0o700",
+          "run_directory_uid": 65532
+        }
+      ],
+      "manifest_sha256": "06b109895781f591589e6f12e9afcd1ed513e6f0900701374f1c82f5d9313fd7",
+      "name": "hostname-mismatch",
+      "registry_sha256": "ed612caed5d4b0904b19353ed5783ea1edcb4ec86fe3ce8d390830033fbbacc3",
+      "result": {
+        "ca_sha256_self_consistency_only": "31de5c0f77c23d43f1876ba35ea35d5fe5d8244247169d7af7e1ce4cb01dc95a",
+        "checks": [],
+        "cleanup_applicable": true,
+        "cleanup_confirmed": true,
+        "declared_control_plane_resource_id": "db-KW4LRMTPI5YXHZXF4LELQZKTAU",
+        "error": "case_refused",
+        "limits": [
+          "Fixture identities are synthetic; no hosted identity or application admission is established.",
+          "RDS resource ID and CA provenance require separate reviewed control-plane and immutable-image receipts.",
+          "This subset does not pass managed races, drift, HTTP, recovery or complete APP-008 acceptance."
+        ],
+        "manifest_sha256": "06b109895781f591589e6f12e9afcd1ed513e6f0900701374f1c82f5d9313fd7",
+        "original_expires_at": 1796276119,
+        "original_issued_at": 1796275519,
+        "passed": false,
+        "refusal": {
+          "case": "readiness",
+          "cause": "tls_name_mismatch",
+          "checks_passed": 0,
+          "elapsed_ms": 6,
+          "error": "Unavailable",
+          "pool": "workspace",
+          "pools": [
+            {
+              "cause": "tls_name_mismatch",
+              "elapsed_ms": 6,
+              "error": "Unavailable",
+              "pool": "workspace",
+              "sqlstate": null,
+              "stage": "acquire",
+              "step": "connect"
+            },
+            {
+              "cause": "tls_name_mismatch",
+              "elapsed_ms": 6,
+              "error": "Unavailable",
+              "pool": "control",
+              "sqlstate": null,
+              "stage": "acquire",
+              "step": "connect"
+            },
+            {
+              "cause": "tls_name_mismatch",
+              "elapsed_ms": 6,
+              "error": "Unavailable",
+              "pool": "data",
+              "sqlstate": null,
+              "stage": "acquire",
+              "step": "connect"
+            },
+            {
+              "cause": "tls_name_mismatch",
+              "elapsed_ms": 7,
+              "error": "Unavailable",
+              "pool": "worker",
+              "sqlstate": null,
+              "stage": "acquire",
+              "step": "connect"
+            }
+          ],
+          "reason": "stage_failed",
+          "sqlstate": null,
+          "stage": "acquire",
+          "step": "connect"
+        },
+        "resource_pins": {
+          "catalog_query_sha256": "5e8bf686accd98fa65672e015020b7ce7efa612b699dcf2b1d438e5e52e2ce1b",
+          "catalog_sha256": "c06d8b742d76eb59ff65cfe636fd6cc339fdd2073af8eddddc3a2a032261b59c",
+          "database_version": 25,
+          "fixture_setup_sha256": "7460864468915d3ca1660303e2569e0eb96837e6b6fd703e91be0f92b984ec7c",
+          "migrations_manifest_sha256": "8e1e43b57e1bb41e4f3e5e4dfe54ef49bda51e7b7dcedb8172b74c7676d0eb9e",
+          "seed_library_sha256": "fb92b15e761c84c593dcd1a8a19ee4077f672f40fc0ba05dbf7ee7e889c44828",
+          "seed_northstar_sha256": "45639ea369193d60f45fbafbe6c3aad648881017df57615bdf89bd501dfdd592",
+          "seed_program_sha256": "3f93513b09bb963d22e14d40e1ef2129b901b6f1fc655ad25320df4c00d52f89",
+          "seed_spend_review_sha256": "4a4581f5a7fcfec867070584a00b0fbebdf33558fffe538eec35f97f72aa5650",
+          "seed_validator_sha256": "b48509397f574ad54ba30969709e77883db51f03c29d5f189fe073f978b41309",
+          "source_bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514"
+        },
+        "run_id": "d43fbd2c-03f6-4f87-9014-08c55393aa80",
+        "schema_version": 1,
+        "scope": "APP-008 isolated application-data-read-only qualification"
+      },
+      "result_lines": 1,
+      "run_id": "d43fbd2c-03f6-4f87-9014-08c55393aa80",
+      "seconds": 0.8,
+      "secrets_absent_from_output": true,
+      "stderr_bytes": 39,
+      "task_volume": null,
+      "user": "65532:65532"
+    }
+  ],
+  "scope": "APP-075 local-only positive; synthetic CA, local SCRAM, no AWS/RDS",
+  "synthetic_ca_sha256": "31de5c0f77c23d43f1876ba35ea35d5fe5d8244247169d7af7e1ce4cb01dc95a",
+  "untrusted_ca_sha256": "eb7503b3caa18fcebed60638cb3733f3057be88d036fd23be7eb67e40725ef24"
+}

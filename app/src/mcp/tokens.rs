@@ -163,8 +163,9 @@ async fn mint(State(auth): State<Arc<Auth>>, request: Request) -> Response {
     if !csrf::same_origin(&parts.headers, auth.origin()) {
         return http::cross_site();
     }
-    let Some((_, member)) = sharing::session(&auth, &parts.headers).await else {
-        return http::not_found();
+    let (_, member) = match sharing::session(&auth, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): connecting an agent is not a viewer's.
     if !member.can(crate::storage::Capability::Connect) {
@@ -252,8 +253,9 @@ async fn list(State(auth): State<Arc<Auth>>, request: Request) -> Response {
     if request.uri().query().is_some() {
         return http::not_found();
     }
-    let Some((_, member)) = sharing::session(&auth, request.headers()).await else {
-        return http::not_found();
+    let (_, member) = match sharing::session(&auth, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let Some(stores) = &auth.stores else {
         return http::not_found();
@@ -286,8 +288,9 @@ async fn revoke(
     if !storage::valid_identifier(&token) || request.uri().query().is_some() {
         return http::not_found();
     }
-    let Some((_, member)) = sharing::session(&auth, request.headers()).await else {
-        return http::not_found();
+    let (_, member) = match sharing::session(&auth, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let Some(stores) = &auth.stores else {
         return http::not_found();

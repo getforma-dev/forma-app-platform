@@ -250,6 +250,29 @@ class ConfinementTests(unittest.TestCase):
         self.assertIn("--cpus=%s" % harness.ENTRY_CPUS, harness.confinement())
         self.assertIn("--cpus=0.5", harness.confinement(cpus="0.5"))
 
+    def test_the_task_volume_confinement_has_no_tmpfs_and_no_tmp(self):
+        """APP-075 review m9 (APP-086): the task-volume runs keep every other
+        limit and mount nothing, so /run/genui is the image's own volume."""
+        tmpfs, volume = harness.confinement(), harness.confinement(image_volume=True)
+        self.assertEqual([flag for flag in tmpfs if flag.startswith("--tmpfs=")],
+                         ["--tmpfs=/run/genui:rw,noexec,nosuid,size=1m,uid=65532,gid=65532,mode=0700",
+                          "--tmpfs=/tmp:rw,noexec,nosuid,size=16m"])
+        self.assertEqual(volume, [flag for flag in tmpfs if not flag.startswith("--tmpfs=")])
+        self.assertIn("--read-only", volume)
+        self.assertFalse(any("tmp" in flag or "--mount" in flag or flag == "-v" for flag in volume))
+        dockerfile = (harness.APP / "qualification/Dockerfile").read_text()
+        self.assertIn('VOLUME ["/run/genui"]', dockerfile)
+        self.assertIn("chown 65532:65532 /run/genui && chmod 0700 /run/genui", dockerfile)
+
+    def test_only_the_image_volume_counts_as_the_task_filesystem(self):
+        mount = {"Type": "volume", "Name": "0f" * 32, "Destination": "/run/genui", "RW": True}
+        self.assertTrue(harness.only_image_volume([mount]))
+        for mounts in ([], [mount, {"Type": "tmpfs", "Destination": "/tmp", "RW": True}], [{**mount, "Type": "tmpfs"}],
+                       [{**mount, "Type": "bind"}], [{**mount, "Destination": "/tmp"}], [{**mount, "RW": False}],
+                       [{**mount, "Name": ""}], [mount, mount], None):
+            with self.subTest(mounts=mounts):
+                self.assertFalse(harness.only_image_volume(mounts))
+
     def test_the_cpu_budget_must_be_positive(self):
         self.assertEqual(harness.positive_cpus("0.25"), "0.25")
         for value in ("0", "-1", "nan", "max", ""):

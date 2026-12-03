@@ -21,7 +21,12 @@ Positive runs: (1) the executable directly, private files written 0600 by a
 loader that then execs it; (2) the same executable through the actual
 qualification supervisor with exactly two labeled substitutions: credential
 refresh writes the synthetic local-password envelope instead of STS/IAM
-tokens, and the reviewed-CA pin is the synthetic CA's hash.
+tokens, and the reviewed-CA pin is the synthetic CA's hash; (3) both again
+as the CDK task mounts them (APP-075 review m9, APP-086): a read-only root,
+no /tmp, and the image's own anonymous /run/genui volume in place of the
+tmpfs. Each task-volume container is inspected (its only mount is that
+volume), then removed with its volume, and the volume is confirmed gone.
+Fargate's own volume remains the managed window's to observe.
 
 Negative runs: unarmed, root UID, wrong argument list, an untrusted CA, a
 wrong password for one role, and a trusted CA whose certificate does not name
@@ -115,13 +120,25 @@ def positive_cpus(value):
     return value
 
 
-def confinement(uid=65532, cpus=ENTRY_CPUS):
+def confinement(uid=65532, cpus=ENTRY_CPUS, image_volume=False):
     """No network beyond the internal one, read-only root, no capabilities;
-    the private run directory is a fresh 0700 tmpfs owned by the run UID."""
-    return ["--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=128",
-            "--memory=1g", "--memory-swap=1g", "--cpus=%s" % cpus,
-            "--tmpfs=/run/genui:rw,noexec,nosuid,size=1m,uid=%d,gid=%d,mode=0700" % (uid, uid),
-            "--tmpfs=/tmp:rw,noexec,nosuid,size=16m"]
+    the private run directory is a fresh 0700 tmpfs owned by the run UID.
+    With `image_volume` (APP-075 review m9) there is no tmpfs and no /tmp:
+    /run/genui is the anonymous volume the image declares, as in the CDK task."""
+    base = ["--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=128",
+            "--memory=1g", "--memory-swap=1g", "--cpus=%s" % cpus]
+    if image_volume:
+        return base
+    return base + ["--tmpfs=/run/genui:rw,noexec,nosuid,size=1m,uid=%d,gid=%d,mode=0700" % (uid, uid),
+                   "--tmpfs=/tmp:rw,noexec,nosuid,size=16m"]
+
+
+def only_image_volume(mounts):
+    """True when a container's mounts are exactly one read-write anonymous
+    volume at /run/genui: no tmpfs, no /tmp, no bind mount."""
+    return (isinstance(mounts, list) and len(mounts) == 1 and mounts[0].get("Type") == "volume"
+            and mounts[0].get("Destination") == "/run/genui" and mounts[0].get("RW") is True
+            and isinstance(mounts[0].get("Name"), str) and mounts[0]["Name"] != "")
 
 
 def sha256(data):
@@ -371,7 +388,19 @@ class Harness:
             raise RuntimeError("qualification image changed during the run")
         return tag
 
-    def entry(self, image, *, args=ARGUMENTS, user="65532:65532", armed=True, ca_sha=None, passwords=None, name):
+    def task_volume(self, container):
+        """APP-075 review m9: what a task-volume container had mounted, then
+        the container and its anonymous volume removed and confirmed gone."""
+        inspected = docker("container", "inspect", container, check=False)
+        mounts = json.loads(inspected.stdout)[0]["Mounts"] if inspected.returncode == 0 else []
+        docker("rm", "--force", "--volumes", container, check=False)
+        names = [mount.get("Name") for mount in mounts if mount.get("Type") == "volume" and mount.get("Name")]
+        gone = all(docker("volume", "inspect", name, check=False).returncode != 0 for name in names)
+        return {"mounts": [{key: mount.get(key) for key in ("Type", "Destination", "RW")} for mount in mounts],
+                "only_image_volume": only_image_volume(mounts), "volumes": len(names), "volumes_removed": bool(names) and gone}
+
+    def entry(self, image, *, args=ARGUMENTS, user="65532:65532", armed=True, ca_sha=None, passwords=None, name,
+              image_volume=False):
         run_id = str(uuid.uuid4())
         files = {"app008-managed-run.json": manifest_bytes(run_id, ca_sha or self.ca_sha, self.pins),
                  "app008-managed-registry.json": registry_bytes(run_id),
@@ -380,8 +409,9 @@ class Harness:
                               "files": {k: base64.b64encode(v).decode() for k, v in files.items()}}).encode()
         container = "%s-%s" % (self.label, name)
         self.containers.append(container)
-        command = ["run", "--rm", "-i", "--name", container, "--network", self.network, "--user", user,
-                   *confinement(int(user.split(":")[0]), self.cpus)]
+        # A task-volume container is kept until its mounts are inspected.
+        command = ["run", *([] if image_volume else ["--rm"]), "-i", "--name", container, "--network", self.network, "--user", user,
+                   *confinement(int(user.split(":")[0]), self.cpus, image_volume)]
         if armed:
             command += ["--env", ARM + "=APP-008"]
         command += ["--entrypoint", "python3", image, "-c", LOADER]
@@ -394,28 +424,31 @@ class Harness:
         secrets_absent = not any(value.encode() in streams for value in (passwords or self.passwords).values())
         return {"name": name, "run_id": run_id, "manifest_sha256": sha256(files["app008-managed-run.json"]),
                 "secrets_absent_from_output": secrets_absent,
+                "task_volume": self.task_volume(container) if image_volume else None,
                 "registry_sha256": sha256(files["app008-managed-registry.json"]), "exit_code": completed.returncode,
                 "seconds": round(time.time() - started, 2), "user": user, "armed": armed, "arguments": list(args),
                 "facts": output["facts"], "result": output["results"][-1] if output["results"] else None,
                 "result_lines": len(output["results"]), "checks_printed": output["checks_printed"],
                 "stderr_bytes": len(completed.stderr)}
 
-    def supervised(self, image):
+    def supervised(self, image, *, name="supervised_positive", image_volume=False):
         run_id = str(uuid.uuid4())
         manifest = manifest_bytes(run_id, self.ca_sha, self.pins).decode()
         payload = json.dumps({"manifest": manifest, "passwords": self.passwords, "storage": synthetic_storage(),
                               "host": HOST, "ca_sha256": self.ca_sha}).encode()
-        container = self.label + "-supervised"
+        container = self.label + "-" + name.replace("_", "-")
         self.containers.append(container)
-        command = ["run", "--rm", "-i", "--name", container, "--network", self.network, "--user", "65532:65532", *confinement(cpus=self.cpus),
+        command = ["run", *([] if image_volume else ["--rm"]), "-i", "--name", container, "--network", self.network, "--user", "65532:65532",
+                   *confinement(cpus=self.cpus, image_volume=image_volume),
                    "--env", ARM + "=APP-008", "--env", "GENUI_DATABASE_HOST=" + HOST, "--entrypoint", "python3", image, "-c", SUPERVISED]
         started = time.time()
         completed = docker(*command, input=payload, check=False, timeout=660)
         output = parse_output(completed.stdout)
         streams = completed.stdout + completed.stderr
         secrets_absent = not any(value.encode() in streams for value in self.passwords.values())
-        return {"name": "supervised_positive", "run_id": run_id, "manifest_sha256": sha256(manifest.encode()),
+        return {"name": name, "run_id": run_id, "manifest_sha256": sha256(manifest.encode()),
                 "secrets_absent_from_output": secrets_absent,
+                "task_volume": self.task_volume(container) if image_volume else None,
                 "exit_code": completed.returncode, "seconds": round(time.time() - started, 2),
                 "substitutions": ["credential refresh writes the synthetic local-password envelope instead of STS/IAM tokens",
                                   "reviewed-CA pin is the synthetic local CA hash instead of 90a6f1a7..."],
@@ -434,6 +467,9 @@ class Harness:
         positive = self.entry(positive_image, name="positive")
         runs.append(positive)
         runs.append(self.supervised(positive_image))
+        # APP-075 review m9 (APP-086): the task's filesystem, not the tmpfs stand-in.
+        runs.append(self.entry(positive_image, name="task-volume", image_volume=True))
+        runs.append(self.supervised(positive_image, name="supervised_task_volume", image_volume=True))
         runs.append(self.entry(positive_image, name="unarmed", armed=False))
         runs.append(self.entry(positive_image, name="root-uid", user="0:0"))
         runs.append(self.entry(positive_image, name="wrong-arguments", args=ARGUMENTS[:3] + ARGUMENTS[4:]))
@@ -467,6 +503,26 @@ class Harness:
         expect("supervised positive passed with six checks and confirmed cleanup", supervised["exit_code"] == 0
                and result.get("passed") is True and len(result.get("checks", [])) == 6 and result.get("cleanup_confirmed") is True
                and summary.get("passed") is True and summary.get("files_removed") is True and summary.get("refreshes", 0) >= 1)
+        # APP-075 review m9 (APP-086): the same two positives on the image's
+        # own /run/genui volume with a read-only root and no /tmp.
+        volume = runs["task-volume"]
+        result, facts = volume["result"] or {}, (volume["facts"] or [{}])[0]
+        expect("task-volume positive passed with six checks and confirmed cleanup", volume["exit_code"] == 0
+               and result.get("passed") is True and len(result.get("checks", [])) == 6
+               and result.get("cleanup_confirmed") is True and result.get("run_id") == volume["run_id"]
+               and result.get("resource_pins") == self.pins)
+        expect("task-volume positive ran as UID 65532 on the image's 0700 run directory with 0600 private files",
+               facts.get("euid") == 65532 and facts.get("run_directory") == "0o700" and facts.get("run_directory_uid") == 65532
+               and all(mode == "0o600" and uid == 65532 for mode, uid in facts.get("files", {}).values())
+               and facts.get("argv") == ARGUMENTS)
+        supervised_volume = runs["supervised_task_volume"]
+        result, summary = supervised_volume["result"] or {}, supervised_volume["summary"] or {}
+        expect("supervised task-volume positive passed with six checks and confirmed cleanup", supervised_volume["exit_code"] == 0
+               and result.get("passed") is True and len(result.get("checks", [])) == 6 and result.get("cleanup_confirmed") is True
+               and summary.get("passed") is True and summary.get("files_removed") is True and summary.get("refreshes", 0) >= 1)
+        expect("task-volume runs mounted only the image's anonymous /run/genui volume (no tmpfs, no /tmp), removed afterwards",
+               all((item["task_volume"] or {}).get("only_image_volume") is True and (item["task_volume"] or {}).get("volumes") == 1
+                   and (item["task_volume"] or {}).get("volumes_removed") is True for item in (volume, supervised_volume)))
         for name, error, applicable in (("unarmed", "configuration_refused", False), ("root-uid", "configuration_refused", False),
                                         ("wrong-arguments", "configuration_refused", False),
                                         ("untrusted-ca", "case_refused", True), ("wrong-password", "case_refused", True),
@@ -480,7 +536,8 @@ class Harness:
         forbidden = [HOST, "genui_", "SELECT", "password", "127.0.0.1"]
         expect("passing and configuration-refused results carry a null refusal",
                all("refusal" in (runs[name]["result"] or {}) and (runs[name]["result"] or {}).get("refusal") is None
-                   for name in ("positive", "supervised_positive", "unarmed", "root-uid", "wrong-arguments")))
+                   for name in ("positive", "supervised_positive", "task-volume", "supervised_task_volume", "unarmed", "root-uid",
+                                "wrong-arguments")))
         expect("no run's output carries any of its credentials",
                all(item.get("secrets_absent_from_output") is True for item in self.report["runs"]))
         for name, pool, step, cause, sqlstate, failed in (

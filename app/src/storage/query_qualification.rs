@@ -521,7 +521,7 @@ async fn campaign() {
     );
     let engine = Arc::new(real_engine(&python, &root.0));
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let member = request(&stores, ORG, PRINCIPAL, 1);
     let run = stores
         .data
@@ -1341,6 +1341,15 @@ fn raw_404(reply: &Raw) -> bool {
         && reply.2 == b"{\"code\":\"not_found\",\"status\":404}"
         && reply.1[axum::http::header::CACHE_CONTROL] == "no-store"
 }
+/// ADR-007 D7.9 (APP-086): the typed busy answer of a session route whose
+/// lookup waited past `lock_timeout` on the member's row, byte for byte.
+fn raw_busy(reply: &Raw) -> bool {
+    reply.0 == axum::http::StatusCode::CONFLICT
+        && reply.2 == b"{\"code\":\"busy\",\"retry_after_seconds\":2,\"status\":409}"
+        && reply.1[axum::http::header::RETRY_AFTER] == "2"
+        && reply.1[axum::http::header::CONTENT_TYPE] == "application/problem+json"
+        && reply.1[axum::http::header::CACHE_CONTROL] == "no-store"
+}
 /// The `name=value` pair of the run cookie a raw reply set.
 fn run_cookie_set(reply: &Raw) -> String {
     reply
@@ -1442,7 +1451,7 @@ async fn route_campaign(
         {"issuer":GATEWASM,"provider_tenant_id":harness::NORTHSTAR_TENANT,"organization_id":ORG},
         {"issuer":GATEWASM,"provider_tenant_id":harness::CANARY_TENANT,"organization_id":OTHER}]}));
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let issuer = Issuer::start(harness::tenants()).await;
     // APP-074: invited signups go through the real `POST /invite/validate`;
     // one loopback management stand-in per tenant, one capability secret
@@ -1957,7 +1966,7 @@ async fn route_campaign(
         let reply = send_raw(router, raw_request(method, &uri, &jar(&maya), body)).await;
         let elapsed = started.elapsed();
         assert!(
-            raw_404(&reply),
+            raw_busy(&reply),
             "{method} {uri}: {} {}",
             reply.0,
             String::from_utf8_lossy(&reply.2)
@@ -1968,7 +1977,7 @@ async fn route_campaign(
             elapsed >= Duration::from_millis(900) && elapsed < Duration::from_secs(5),
             "{method} {uri}: {elapsed:?}"
         );
-        lock_wait.push(json!({"method": method, "route": uri.replace(APP, "{app}").replace(ROUTE_WORK, "{work}"), "status": 404, "elapsed_ms": elapsed.as_millis()}));
+        lock_wait.push(json!({"method": method, "route": uri.replace(APP, "{app}").replace(ROUTE_WORK, "{work}"), "status": 409, "code": "busy", "retry_after_seconds": 2, "elapsed_ms": elapsed.as_millis()}));
     }
     holder.client.batch_execute("ROLLBACK").await.unwrap();
     drop(holder);
@@ -1995,7 +2004,7 @@ async fn route_campaign(
     assert_eq!(counting.calls(), calls + 2);
     check(
         checks,
-        "D7.9 lock wait during session resolution (review M4, probe P14): while an operator transaction holds the member's row FOR UPDATE, her live cookie on GET /workspace, the JSON route, the page and the run form answers the uniform 404 after lock_timeout (never 503), with no Set-Cookie and no dispatch; once released the same cookie is live again (200) and the run form shows 1,140,000",
+        "D7.9 lock wait during session resolution (review M4, probe P14; APP-086, APP-014 finding F1): while an operator transaction holds the member's row FOR UPDATE, her live cookie on GET /workspace, the JSON route, the page and the run form answers 409 busy with Retry-After: 2 after lock_timeout (never 503, no longer the Phase 1 uniform 404), with no Set-Cookie and no dispatch; once released the same cookie is live again (200) and the run form shows 1,140,000",
     );
 
     // --- Filters travel in bodies only ---

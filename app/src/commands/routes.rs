@@ -54,18 +54,22 @@ pub fn router(state: Arc<Commands>) -> Router {
         .with_state(state)
 }
 
-/// The live workspace session behind the request, or nothing (uniform 404).
-async fn session(auth: &Auth, headers: &HeaderMap) -> Option<(String, TrustedRequest)> {
-    let cookie = cookies::read(headers, cookies::SESSION)?;
-    let stores = auth.stores.as_ref()?;
+/// The live workspace session behind the request; otherwise the response to
+/// send: the uniform 404, or 409 `busy` with `Retry-After` when session
+/// resolution waited past `lock_timeout` on the member's row (D7.9,
+/// APP-086, APP-014 finding F1).
+async fn session(auth: &Auth, headers: &HeaderMap) -> Result<(String, TrustedRequest), Response> {
+    let cookie = cookies::read(headers, cookies::SESSION).ok_or_else(http::not_found)?;
+    let stores = auth.stores.as_ref().ok_or_else(http::not_found)?;
     let live = |reference: &str| auth.vault.contains(reference);
     match stores.workspace.resolve_session(&cookie, &live).await {
-        Ok(Lookup::Live(request)) => Some((cookie, request)),
+        Ok(Lookup::Live(request)) => Ok((cookie, request)),
         Ok(Lookup::Ended(ended)) => {
             auth.revoke(&ended).await;
-            None
+            Err(http::not_found())
         }
-        Ok(Lookup::Absent) | Err(_) => None,
+        Ok(Lookup::Busy) => Err(http::busy()),
+        Ok(Lookup::Absent) | Err(_) => Err(http::not_found()),
     }
 }
 
@@ -431,8 +435,9 @@ async fn submit(
     {
         return http::not_found();
     }
-    let Some((cookie, trusted)) = session(auth, &parts.headers).await else {
-        return http::not_found();
+    let (cookie, trusted) = match session(auth, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (APP-226): a command commit is a write; a viewer is refused.
     if !trusted.can(crate::storage::Capability::Write) {
@@ -574,8 +579,9 @@ async fn outcome(
     {
         return http::not_found();
     }
-    let Some((_, trusted)) = session(auth, request.headers()).await else {
-        return http::not_found();
+    let (_, trusted) = match session(auth, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let Some(stores) = &auth.stores else {
         return http::not_found();
@@ -623,8 +629,9 @@ async fn record_page(
     {
         return http::not_found();
     }
-    let Some((cookie, trusted)) = session(auth, request.headers()).await else {
-        return http::not_found();
+    let (cookie, trusted) = match session(auth, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let Some(stores) = &auth.stores else {
         return http::not_found();

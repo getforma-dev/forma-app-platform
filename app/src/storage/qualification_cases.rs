@@ -19,6 +19,15 @@ pub(super) const WORK: &str = "00000000-0000-4000-8000-000000000069";
 pub(super) const PUBLICATION: &str = "00000000-0000-4000-8000-000000000068";
 pub(super) const COLLECTION: &str = "00000000-0000-4000-8000-00000000006a";
 pub(super) const RECORD: &str = "00000000-0000-4000-8000-00000000008c";
+/// APP-008 review F3 (APP-086): Spend Review is seeded in the canary
+/// organization only (`tenant_seed.make_bundles`), so under a Northstar
+/// request these ids exist in the other tenant and nowhere in this one.
+pub(super) const CANARY_AUTHOR: &str = "00000000-0000-4000-8000-0000000000ca";
+pub(super) const CANARY_APP: &str = "00000000-0000-4000-8000-0000000000c9";
+pub(super) const CANARY_PUBLICATION: &str = "00000000-0000-4000-8000-0000000000cc";
+pub(super) const CANARY_WORK: &str = "00000000-0000-4000-8000-0000000000cd";
+pub(super) const CANARY_COLLECTION: &str = "00000000-0000-4000-8000-0000000000ce";
+pub(super) const CANARY_RECORD: &str = "00000000-0000-4000-8000-0000000000f0";
 
 pub(super) async fn pid(lease: &Lease) -> i32 {
     lease
@@ -39,6 +48,109 @@ pub(super) async fn readiness(stores: &Stores, checks: &mut Vec<Value>) {
         checks,
         "aggregate fixed-role native readiness verifies identity, schema and blank scope",
     );
+}
+
+/// APP-008 review F3 (APP-086): the guessed and foreign id path, executed.
+/// Runs inside the "revocation, epoch, missing grants" check, so the managed
+/// entry keeps its six named checks. The canary author first reads the Spend
+/// Review publication and record (the ids are real, in the other tenant).
+/// The same ids under a Northstar request, fresh v4 ids, and a real Northstar
+/// parent with one foreign or fresh member are then each `Error::Denied`,
+/// with the display text of a revoked member's refusal: an id that exists
+/// elsewhere, an id that exists nowhere and a lost grant are one answer.
+async fn guessed_and_foreign_ids(
+    stores: &Stores,
+    make_request: &impl Fn(&str, &str, i64) -> TrustedRequest,
+) {
+    let request = make_request(ORG, PRINCIPAL, 1);
+    let canary = make_request(OTHER, CANARY_AUTHOR, 1);
+    assert!(stores
+        .workspace
+        .read_publication(&canary, CANARY_APP, CANARY_PUBLICATION)
+        .await
+        .is_ok());
+    assert!(stores
+        .data
+        .read_record(
+            &canary,
+            CANARY_APP,
+            CANARY_WORK,
+            CANARY_COLLECTION,
+            CANARY_RECORD
+        )
+        .await
+        .is_ok());
+    // The text a known refusal carries: a revoked member's own read.
+    let revoked = make_request(ORG, "00000000-0000-4000-8000-00000000006e", 2);
+    let refusal = stores
+        .workspace
+        .read_publication(&revoked, APP, PUBLICATION)
+        .await
+        .unwrap_err();
+    assert_eq!(refusal, Error::Denied);
+    let text = refusal.to_string();
+    let fresh: Vec<String> = (0..5)
+        .map(|_| super::sessions::fresh_uuid().unwrap())
+        .collect();
+    let publications = [
+        (CANARY_APP, CANARY_PUBLICATION),
+        (APP, CANARY_PUBLICATION),
+        (CANARY_APP, PUBLICATION),
+        (fresh[0].as_str(), fresh[1].as_str()),
+        (APP, fresh[1].as_str()),
+        (fresh[0].as_str(), PUBLICATION),
+    ];
+    // The reviewer reads the real publication through the control store, so
+    // a refusal there is the id's, not a missing review grant.
+    let reviewer = make_request(ORG, REVIEWER, 1);
+    for (app, publication) in publications {
+        let refusals = [
+            stores
+                .workspace
+                .read_publication(&request, app, publication)
+                .await
+                .unwrap_err(),
+            stores
+                .control
+                .read_publication(&reviewer, app, publication)
+                .await
+                .unwrap_err(),
+        ];
+        for error in refusals {
+            assert_eq!(error, Error::Denied, "{app} {publication}");
+            assert_eq!(error.to_string(), text, "{app} {publication}");
+        }
+    }
+    let records = [
+        (CANARY_APP, CANARY_WORK, CANARY_COLLECTION, CANARY_RECORD),
+        (APP, WORK, COLLECTION, CANARY_RECORD),
+        (APP, WORK, CANARY_COLLECTION, RECORD),
+        (APP, CANARY_WORK, COLLECTION, RECORD),
+        (CANARY_APP, WORK, COLLECTION, RECORD),
+        (
+            fresh[0].as_str(),
+            fresh[2].as_str(),
+            fresh[3].as_str(),
+            fresh[4].as_str(),
+        ),
+        (APP, WORK, COLLECTION, fresh[4].as_str()),
+        (APP, WORK, fresh[3].as_str(), RECORD),
+        (APP, fresh[2].as_str(), COLLECTION, RECORD),
+        (fresh[0].as_str(), WORK, COLLECTION, RECORD),
+    ];
+    for (app, work, collection, record) in records {
+        let error = stores
+            .data
+            .read_record(&request, app, work, collection, record)
+            .await
+            .unwrap_err();
+        assert_eq!(error, Error::Denied, "{app} {work} {collection} {record}");
+        assert_eq!(
+            error.to_string(),
+            text,
+            "{app} {work} {collection} {record}"
+        );
+    }
 }
 
 pub(super) async fn read_only_and_reuse(
@@ -161,6 +273,7 @@ pub(super) async fn read_only_and_reuse(
             .await,
         Err(Error::Denied)
     );
+    guessed_and_foreign_ids(stores, &make_request).await;
     check(
         checks,
         "revocation, epoch, missing grants and registry/DB binding mismatches deny",

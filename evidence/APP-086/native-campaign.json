@@ -1,0 +1,176 @@
+{
+  "checks": [
+    {
+      "name": "aggregate fixed-role native readiness verifies identity, schema and blank scope",
+      "passed": true
+    },
+    {
+      "name": "composed readiness requires actual native success plus synthetic helper success and invalidates cache on generation change",
+      "passed": true
+    },
+    {
+      "name": "TLS role identity and scoped two-organization publication/record reads",
+      "passed": true
+    },
+    {
+      "name": "all four fixed roles enforce RLS, blank scope and direct write refusal",
+      "passed": true
+    },
+    {
+      "name": "revocation, epoch, missing grants and registry/DB binding mismatches deny",
+      "passed": true
+    },
+    {
+      "name": "closed action matrix evaluates current scoped grants without granting business writes",
+      "passed": true
+    },
+    {
+      "name": "same-backend commit/error-rollback reuse clears poisoned role/settings, listeners and advisory locks",
+      "passed": true
+    },
+    {
+      "name": "cancellation at recycle discards physical backend",
+      "passed": true
+    },
+    {
+      "name": "cancellation at begin discards physical backend",
+      "passed": true
+    },
+    {
+      "name": "cancellation at finish discards physical backend",
+      "passed": true
+    },
+    {
+      "name": "cancellation at reset discards physical backend",
+      "passed": true
+    },
+    {
+      "name": "cancelled connect retains capacity until owned transport destruction",
+      "passed": true
+    },
+    {
+      "name": "cancellation during real PostgreSQL query discards backend",
+      "passed": true
+    },
+    {
+      "name": "expired commit deadline gives unknown outcome and discards without retry",
+      "passed": true
+    },
+    {
+      "name": "two-second cleanup deadline discards uncertain reset",
+      "passed": true
+    },
+    {
+      "name": "generation rotation retires old leases and expired credentials refuse checkout",
+      "passed": true
+    },
+    {
+      "name": "current source visibility is required in addition to record and run permissions",
+      "passed": true
+    },
+    {
+      "name": "tombstoned source dependencies deny bounded record reads",
+      "passed": true
+    },
+    {
+      "name": "writer-first revocation blocks then invalidates the prior nonfinal precheck",
+      "passed": true
+    },
+    {
+      "name": "operation-first authority fence holds until commit then subsequent stale request denies",
+      "passed": true
+    },
+    {
+      "name": "eight physical connections, two per role, thirty bounded waiters (the 33rd caller refused at once) and absolute acquisition deadline",
+      "passed": true
+    },
+    {
+      "name": "closed pools terminate all eight-capacity transport owners",
+      "passed": true
+    },
+    {
+      "name": "changed-generation connection retry shares the original five-second deadline",
+      "passed": true
+    },
+    {
+      "name": "canonical catalog comparison rejects disabled RLS, extra UPDATE and missing named relation before reuse; a healthy readiness run pulls no document, each drift is refused after a digest mismatch, and the database's digest equals the service's digest of the pinned document (ADR-004 A6)",
+      "passed": true
+    },
+    {
+      "name": "empty registry stays deny-all while fixed-role readiness detects expiry, role drift and aggregate timeout",
+      "passed": true
+    },
+    {
+      "name": "elevated flags, unexpected memberships and unsupported schema refuse new connections",
+      "passed": true
+    },
+    {
+      "name": "a replaced metadata view, or a row-security policy that runs code on it, is refused on new and reused TLS connections (inside the 30 s catalog window too) with zero marker execution and restored readiness",
+      "passed": true
+    },
+    {
+      "name": "ADR-004 A5: inside the 30 s window a reused connection skips only the catalog comparison (catalog drift tolerated, no comparison run), while identity, session-baseline and schema-version drift are refused on reuse; a new backend and readiness always compare; after the window a reuse compares again and refuses; a replaced version relation is refused on reuse inside the window; the four application roles hold no DDL privilege",
+      "passed": true
+    },
+    {
+      "name": "startup and idle search-path shadowing is refused on actual TLS connections with zero marker execution and restored readiness",
+      "passed": true
+    },
+    {
+      "name": "legal version-one row with unchanged current catalog refuses new connections, recycle and readiness until current-version restoration",
+      "passed": true
+    },
+    {
+      "name": "temporary catalog shadow executes under old READ ONLY path but explicit pg_temp-last admission and recycle keep marker untouched before reset removes it",
+      "passed": true
+    },
+    {
+      "name": "committed database replica default is observed by all four roles and refused until operator restoration",
+      "passed": true
+    },
+    {
+      "name": "operator-enabled session replica drift is refused before reset and replaces the backend without app SET repair",
+      "passed": true
+    },
+    {
+      "name": "replica-mode idle session is discarded during recycle before a new origin backend is admitted",
+      "passed": true
+    },
+    {
+      "name": "new physical connection authenticates with changed current role credential material",
+      "passed": true
+    },
+    {
+      "name": "wrong hostname, untrusted CA and plaintext PostgreSQL are refused",
+      "passed": true
+    },
+    {
+      "name": "local database and private fixture files removed",
+      "passed": true
+    }
+  ],
+  "limits": [
+    "Synthetic local password authentication is not RDS IAM.",
+    "Fixture identities do not establish APP-006/009/073/074 readiness.",
+    "Initial application access is read-only; business writes remain denied."
+  ],
+  "managed_acceptance": false,
+  "passed": true,
+  "postgres_image": "postgres@sha256:5db6dac2ef5dcff512f4f00a009c3c332b9f2f28f24277175bf3e4a3d02ef83a",
+  "run": {
+    "finished_at_utc": "2026-12-03T05:13:42Z",
+    "nonce": "7e66cc7f-6a72-4ec2-8302-30a6f16cacc1",
+    "sources": {
+      "bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514",
+      "files": {
+        "app/src/storage/pool.rs": "b31ef8d80839d916bbe8713eebcb2b007c86524309e559ad31828f3fefd5d204",
+        "app/src/storage/qualification.rs": "4eceb201582b24da46030d956cb90fb093ed99b2a55f250a23e416600ac6d93b",
+        "app/src/storage/qualification_cases.rs": "974cd2674be2f3c009c034ec4d476d801349204a1258df8f70592fd79be151b5"
+      }
+    },
+    "started_at_utc": "2026-12-03T05:12:41Z"
+  },
+  "schema_version": 2,
+  "scope": "APP-008 isolated native PostgreSQL TLS qualification",
+  "server_version": "16.15 (Debian 16.15-1.pgdg13+2)"
+}

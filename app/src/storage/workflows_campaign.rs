@@ -278,7 +278,7 @@ async fn campaign() {
     ]);
     demo::configure_for_tests(true, &[ORG]);
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let employee = super::definition_qualification::request(&stores, ORG, EMPLOYEE, 1);
     let context = stores.workspace.composer_context(&employee).await.unwrap();
     let catalog = actions::prompt::catalog(&context.library);

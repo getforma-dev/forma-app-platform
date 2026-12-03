@@ -505,7 +505,7 @@ async fn campaign() {
     let settings = fixture.settings();
     let hooks = settings.hooks.clone();
     let stores = Arc::new(Stores::new(settings).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let author = request(&stores, ORG, AUTHOR, 1);
 
     // --- Whole-output admission refuses before storage, with a coded reason ---
@@ -1405,7 +1405,7 @@ async fn campaign() {
     assert_eq!(super::pool::slots().0, 0);
     drop(stores);
     let restarted = Stores::new(fixture.settings()).unwrap();
-    restarted.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&restarted).await;
     let author = request(&restarted, ORG, AUTHOR, 1);
     assert_eq!(
         restarted

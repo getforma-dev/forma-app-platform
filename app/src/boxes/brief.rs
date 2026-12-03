@@ -567,8 +567,9 @@ pub async fn brief_get(
     if !crate::storage::valid_identifier(&box_id) {
         return http::not_found();
     }
-    let Some(member) = routes::session(&state, request.headers()).await else {
-        return http::not_found();
+    let member = match routes::session(&state, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     match read(&state, &member, &box_id).await {
         Ok(value) => routes::document(StatusCode::OK, &value),
@@ -589,8 +590,9 @@ pub async fn brief_post(
     if !crate::storage::valid_identifier(&box_id) {
         return http::not_found();
     }
-    let Some(member) = routes::session(&state, &parts.headers).await else {
-        return http::not_found();
+    let member = match routes::session(&state, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     if let Err(refused) = routes::admit_explain(&state, &member) {
         return refused.response_for(&Caller::member(&member));

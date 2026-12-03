@@ -309,8 +309,9 @@ async fn list(State(auth): State<Arc<Auth>>, request: Request) -> Response {
     if parts.uri.query().is_some() {
         return http::not_found();
     }
-    let Some((_, member)) = crate::sharing::session(&auth, &parts.headers).await else {
-        return http::not_found();
+    let (_, member) = match crate::sharing::session(&auth, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let Some(stores) = &auth.stores else {
         return http::not_found();
@@ -385,8 +386,9 @@ async fn name(
     if !(storage::valid_identifier(&app) && storage::valid_identifier(&work)) {
         return http::not_found();
     }
-    let Some((_, member)) = crate::sharing::session(&auth, &parts.headers).await else {
-        return http::not_found();
+    let (_, member) = match crate::sharing::session(&auth, &parts.headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     // ADR-021 (review MINOR-3): "Save as /name" writes the organization's
     // names; a viewer is refused before storage.

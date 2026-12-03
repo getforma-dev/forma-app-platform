@@ -188,7 +188,7 @@ async fn campaign() {
     );
     operator(&fixture, &["backfill", "--organization", ORG]);
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let mut checks = Vec::new();
     for member in [OWNER, REV, HAL, ANA, NIA, VIC] {
         admit_member(&fixture, ORG, member);
