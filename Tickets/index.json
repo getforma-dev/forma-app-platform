@@ -2967,7 +2967,7 @@
       "Depends on": "APP-075, APP-078",
       "External dependencies": "None beyond listed local predecessors",
       "Assignee": "Unassigned \u2014 GenUI",
-      "Branch / PR": "`fix/app-086-residuals` \u2014 PR_PLACEHOLDER (pure-code half; the managed half is not started)",
+      "Branch / PR": "`fix/app-086-residuals` \u2014 [PR #184](https://github.com/getforma-dev/forma-app-platform/pull/184) (pure-code half; the managed half is not started)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
