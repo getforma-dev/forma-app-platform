@@ -421,7 +421,7 @@
         "APP-252"
       ],
       "ticket_count": 85,
-      "done_count": 50,
+      "done_count": 51,
       "blocked_count": 0
     }
   ],
@@ -5431,11 +5431,11 @@
     {
       "id": "APP-171",
       "title": "Evaluate a desktop icon presentation for App Cards",
-      "path": "3-in-review/APP-171.md",
+      "path": "4-done/APP-171.md",
       "Field": "Value",
       "---": "---",
       "Epic": "UX",
-      "Status": "In review",
+      "Status": "Done",
       "Priority": "P3",
       "Type": "Feature",
       "Sprint": "S15",
