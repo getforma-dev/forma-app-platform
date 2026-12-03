@@ -5701,7 +5701,7 @@
       "Depends on": "APP-085",
       "External dependencies": "None beyond listed local predecessors",
       "Assignee": "Claude (GenUI)",
-      "Branch / PR": "`feat/app-180-drafter-reviewer`, PR_PLACEHOLDER",
+      "Branch / PR": "`feat/app-180-drafter-reviewer`, [PR #207](https://github.com/getforma-dev/forma-app-platform/pull/207)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
