@@ -21,6 +21,15 @@
 //! words the server overrides. An MCP agent token decides as the approver
 //! and the record carries its label.
 //!
+//! The Slack leg (box 1): over a loopback Slack Web API stub (no real
+//! Slack) and signed synthetic payloads, Diego, Sarah and Priya link their
+//! Slack users at the link page; each of the five apps is filed with
+//! `/forma` and confirmed by button (one audited record, via Slack), the
+//! approver gets the DM with Approve and Reject from the event hub and
+//! decides by button (a $9,600 purchase: Sarah's manager step, then Priya's
+//! finance step from her own DM), the filer's canvas stream receives
+//! `record.committed` and the filer gets the decision by DM.
+//!
 //! With `GENUI_WORKFLOWS_STAND_SECONDS` the campaign then serves the composed
 //! routes on 127.0.0.1 and writes the origin, the three synthetic session
 //! cookies and Sarah's agent token to `GENUI_WORKFLOWS_STAND_FILE` (scratch
@@ -33,6 +42,10 @@ use super::{
     command_qualification::{json_headers, send, vault_token, TestPages},
     qualification::Fixture,
     qualification_cases::{check, ORG, OTHER, PRINCIPAL, REVIEWER},
+    slack_campaign::{
+        buttons, slack_stub, token_in, Harness, BOT_TOKEN, DIEGO, PRIYA, SARAH, SIGNING_SECRET,
+        TEAM,
+    },
     *,
 };
 use crate::{
@@ -50,6 +63,7 @@ use crate::{
         Work,
     },
     sharing,
+    slack::{self, flows, Config, Secret, Slack},
 };
 use axum::{http::StatusCode, Router};
 use serde_json::{json, Value};
@@ -292,6 +306,7 @@ async fn campaign() {
     std::env::set_var(KEY_ENV, "sk-ant-synthetic-not-a-real-key");
     std::env::set_var(ENDPOINT_ENV, &endpoint);
     let parser = Parser::from_env();
+    let (slack_origin, slack_api) = slack_stub().await;
 
     let pages: Arc<TestPages> = Arc::new(TestPages);
     let auth_pages: Arc<dyn Pages> = pages.clone();
@@ -312,6 +327,16 @@ async fn campaign() {
     let sarah = mint(REVIEWER).await;
     let priya = mint(PRINCIPAL).await;
     let record_page: Arc<dyn RecordPage> = pages;
+    let slack_state = Slack::new(
+        auth.clone(),
+        Config {
+            signing_secret: Secret::new(SIGNING_SECRET.into()).unwrap(),
+            bot_token: Secret::new(BOT_TOKEN.into()).unwrap(),
+            api_base: format!("{slack_origin}/api"),
+        },
+        Parser::from_env(),
+    )
+    .unwrap();
     let stand = std::env::var("GENUI_WORKFLOWS_STAND_SECONDS")
         .ok()
         .and_then(|s| s.parse::<u64>().ok());
@@ -357,7 +382,8 @@ async fn campaign() {
                 pages: canvas_pages,
                 live_events: "/v1/events".into(),
                 demo_organizations: [ORG.to_owned()].into_iter().collect(),
-            }))),
+            })))
+            .merge(slack::router(Some(slack_state.clone()))),
         vec![
             (
                 actions::PATH,
@@ -889,6 +915,323 @@ async fn campaign() {
     check(
         &mut checks,
         &format!("MCP: Sarah's agent token \"Haiku\" lists the pending holidays time off (forma_list_pending), drafts the decision across her decidable works (forma_draft_decision, no app named) and commits it (forma_commit) in {} ms; Diego's listing shows approved, via Haiku", timings["mcp_decide_ms"]),
+    );
+
+    // --- The Slack leg: each app filed with /forma, decided from the approver's DM ---
+    let harness = Harness {
+        app: app.clone(),
+        hook_base: slack_origin.clone(),
+        hooks: AtomicUsize::new(0),
+    };
+    for (cookie, user) in [(&diego, DIEGO), (&sarah, SARAH), (&priya, PRIYA)] {
+        let (_, ack, _, _) = harness.command(TEAM, user, "link").await;
+        let token = token_in(&ack);
+        let linked = send(
+            &app,
+            "POST",
+            "/slack/link",
+            Some(cookie),
+            &format!("t={token}"),
+            &[
+                ("sec-fetch-site", "same-origin"),
+                ("content-type", "application/x-www-form-urlencoded"),
+            ],
+        )
+        .await;
+        assert_eq!(linked.status, StatusCode::OK, "{}", linked.body);
+        assert!(linked.body.contains("Slack is linked"), "{}", linked.body);
+    }
+    // Fresh canvas streams for this leg. The earlier legs left unread commits
+    // on the old ones (Diego's two MCP-leg time-off commits, Priya's two
+    // invoice commits), and `until` matches only kind, app and work, so those
+    // leftovers would satisfy this leg's record.committed reads. A new stream
+    // carries no backlog (the hub does not replay), so each read below can
+    // only be met by a commit this leg made.
+    drop((diego_stream, priya_stream));
+    let mut diego_stream = open_stream(&app, &diego).await;
+    let mut priya_stream = open_stream(&app, &priya).await;
+    slack::notify::spawn(slack_state.clone());
+    let calls_before_slack = model_calls.load(Ordering::SeqCst);
+    let internal_records =
+        format!("SELECT count(*) FROM genui.internal_records WHERE organization_id='{ORG}'");
+    struct Step {
+        approver: &'static str,
+        label: &'static str,
+        button: &'static str,
+        status: &'static str,
+        decided: &'static str,
+    }
+    struct SlackFlow {
+        name: &'static str,
+        filer: &'static str,
+        filer_label: &'static str,
+        sentence: &'static str,
+        app: &'static str,
+        noun: &'static str,
+        card: &'static [&'static str],
+        steps: Vec<Step>,
+    }
+    let sarah_step = |button, status, decided| Step {
+        approver: SARAH,
+        label: "Sarah Chen",
+        button,
+        status,
+        decided,
+    };
+    let slack_flows = [
+        SlackFlow {
+            name: "slack_time_off",
+            filer: DIEGO,
+            filer_label: "Diego Ramos",
+            sentence: "Book me off Dec 28–30 for the new year, Sarah approves",
+            app: TIME_OFF.0,
+            noun: "leave request",
+            card: &["vacation", "submitted", "Sarah Chen"],
+            steps: vec![sarah_step(flows::APPROVE, "approved", "Approved by Sarah Chen")],
+        },
+        SlackFlow {
+            name: "slack_purchase_two_step",
+            filer: DIEGO,
+            filer_label: "Diego Ramos",
+            sentence: "Buy 8 conference room displays from Atlas Office Supply for $9,600, cost center operations, Sarah and Priya approve",
+            app: PURCHASE.0,
+            noun: "purchase request",
+            card: &["$9,600.00", "submitted", "Sarah Chen", "Priya Natarajan"],
+            steps: vec![
+                sarah_step(flows::APPROVE, "manager_approved", "Manager approved by Sarah Chen"),
+                Step {
+                    approver: PRIYA,
+                    label: "Priya Natarajan",
+                    button: flows::APPROVE,
+                    status: "approved",
+                    decided: "Approved by Priya Natarajan",
+                },
+            ],
+        },
+        SlackFlow {
+            name: "slack_invoice",
+            filer: PRIYA,
+            filer_label: "Priya Natarajan",
+            sentence: "Log invoice ATL-310 from Atlas Office Supply for $640, due Dec 15, Sarah approves",
+            app: INVOICE.0,
+            noun: "vendor invoice",
+            card: &["$640.00", "received", "Sarah Chen"],
+            steps: vec![sarah_step(flows::APPROVE, "approved", "Approved by Sarah Chen")],
+        },
+        SlackFlow {
+            name: "slack_access",
+            filer: DIEGO,
+            filer_label: "Diego Ramos",
+            sentence: "I need admin access to the billing console until Dec 31 for the year-end close, Sarah approves",
+            app: ACCESS.0,
+            noun: "access request",
+            card: &["requested", "Sarah Chen"],
+            steps: vec![sarah_step(flows::APPROVE, "granted", "Granted by Sarah Chen")],
+        },
+        SlackFlow {
+            name: "slack_discount",
+            filer: DIEGO,
+            filer_label: "Diego Ramos",
+            sentence: "Request a 20% discount for Harbor Freightworks on a $75,000 deal, multi-year commitment, Sarah approves",
+            app: DEAL_DESK.0,
+            noun: "discount request",
+            card: &["20%", "submitted", "Sarah Chen"],
+            steps: vec![sarah_step(flows::REJECT, "rejected", "Rejected by Sarah Chen")],
+        },
+    ];
+    let mut decided_records = std::collections::BTreeSet::new();
+    for flow in &slack_flows {
+        let (filer_cookie, filer_principal) = if flow.filer == PRIYA {
+            (&priya, PRINCIPAL)
+        } else {
+            (&diego, EMPLOYEE)
+        };
+        // /forma <sentence>: acknowledged at once, the card by response_url.
+        let (status, ack, took, route) = harness.command(TEAM, flow.filer, flow.sentence).await;
+        assert_eq!(status, StatusCode::OK, "{}: {ack}", flow.name);
+        assert!(took < 3000, "{}: acknowledged in {took} ms", flow.name);
+        let card = slack_api.wait(&route, Duration::from_secs(10)).await;
+        let shown = card.to_string();
+        for expected in flow.card {
+            assert!(
+                shown.contains(expected),
+                "{}: {expected}: {shown}",
+                flow.name
+            );
+        }
+        let card_buttons = buttons(&card);
+        assert_eq!(
+            card_buttons
+                .iter()
+                .map(|(a, _)| a.as_str())
+                .collect::<Vec<_>>(),
+            [flows::CONFIRM, flows::CANCEL],
+            "{}: {shown}",
+            flow.name
+        );
+        // Confirm by button: exactly one audited record, shared to the approver(s).
+        let before = scalar(&fixture, &internal_records).await;
+        let started = Instant::now();
+        let (_, route) = harness
+            .click(TEAM, flow.filer, flows::CONFIRM, &card_buttons[0].1)
+            .await;
+        let filed = slack_api.wait(&route, Duration::from_secs(5)).await;
+        let filed_text = filed["text"].as_str().unwrap_or("");
+        assert!(
+            filed_text.starts_with("Filed:") && filed_text.contains("sent to *Sarah Chen*"),
+            "{}: {filed}",
+            flow.name
+        );
+        assert_eq!(
+            scalar(&fixture, &internal_records).await,
+            before + 1,
+            "{}: exactly one record",
+            flow.name
+        );
+        // The approver's DM, from the event hub, with Approve and Reject.
+        let head = format!(
+            "{} filed a {} for your approval",
+            flow.filer_label, flow.noun
+        );
+        let dm = slack_api
+            .wait_for(
+                &format!("dm:{}", flow.steps[0].approver),
+                Duration::from_secs(5),
+                |m| {
+                    m["text"] == head.as_str()
+                        && buttons(m)
+                            .first()
+                            .is_some_and(|(_, record)| !decided_records.contains(record))
+                },
+            )
+            .await;
+        timings.insert(
+            format!("{}_confirm_to_approver_dm_ms", flow.name),
+            json!(ms(started)),
+        );
+        let dm_buttons = buttons(&dm);
+        assert_eq!(
+            dm_buttons
+                .iter()
+                .map(|(a, _)| a.as_str())
+                .collect::<Vec<_>>(),
+            [flows::APPROVE, flows::REJECT]
+        );
+        let record = dm_buttons[0].1.clone();
+        // The filer's work holding the record (its canvas stream saw the commit).
+        let mut found = None;
+        for candidate in stores
+            .data
+            .openable_works(&super::definition_qualification::request(
+                &stores,
+                ORG,
+                filer_principal,
+                1,
+            ))
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|w| w.app == flow.app)
+        {
+            let listing = records(filer_cookie, &candidate.app, &candidate.work).await;
+            if !row(&listing, &record).is_null() {
+                found = Some((candidate.app, candidate.work, listing));
+                break;
+            }
+        }
+        let (app_id, work_id, listing) = found.expect("the filed record in the filer's work");
+        let filed_row = row(&listing, &record);
+        assert_eq!(
+            (filed_row["version"].as_i64(), filed_row["via"].as_str()),
+            (Some(1), Some("Slack")),
+            "{}",
+            flow.name
+        );
+        {
+            let stream = if flow.filer == PRIYA {
+                &mut priya_stream
+            } else {
+                &mut diego_stream
+            };
+            until(stream, "record.committed", &app_id, &work_id).await;
+        }
+        // Each step decided by button from the approver's own DM.
+        for (index, step) in flow.steps.iter().enumerate() {
+            if index > 0 {
+                slack_api
+                    .wait_for(
+                        &format!("dm:{}", step.approver),
+                        Duration::from_secs(5),
+                        |m| buttons(m).first().is_some_and(|(_, r)| *r == record),
+                    )
+                    .await;
+            }
+            let started = Instant::now();
+            let (_, route) = harness
+                .click(TEAM, step.approver, step.button, &record)
+                .await;
+            let decided = slack_api.wait(&route, Duration::from_secs(5)).await;
+            assert_eq!(
+                decided["replace_original"], true,
+                "{}: {decided}",
+                flow.name
+            );
+            assert_eq!(decided["text"], step.decided, "{}", flow.name);
+            assert!(
+                buttons(&decided).is_empty(),
+                "the decided message has no buttons"
+            );
+            {
+                let stream = if flow.filer == PRIYA {
+                    &mut priya_stream
+                } else {
+                    &mut diego_stream
+                };
+                until(stream, "record.committed", &app_id, &work_id).await;
+            }
+            let words = format!(
+                "was *{}* by *{}*",
+                step.status.replace('_', " "),
+                step.label
+            );
+            let notice = slack_api
+                .wait_for(&format!("dm:{}", flow.filer), Duration::from_secs(5), |m| {
+                    let text = m["text"].as_str().unwrap_or("");
+                    text.starts_with(&format!("Your {}", flow.noun)) && text.contains(&words)
+                })
+                .await;
+            assert!(buttons(&notice).is_empty());
+            timings.insert(
+                format!("{}_step{}_decide_to_filer_dm_ms", flow.name, index + 1),
+                json!(ms(started)),
+            );
+            let seen = row(&records(filer_cookie, &app_id, &work_id).await, &record);
+            assert_eq!(status_of(&seen), step.status, "{}", flow.name);
+            assert_eq!(seen["version"], json!(index + 2), "{}", flow.name);
+            assert_eq!(seen["via"], "Slack", "{}", flow.name);
+            assert_eq!(seen["updater"]["label"], step.label, "{}", flow.name);
+        }
+        decided_records.insert(record);
+    }
+    assert_eq!(
+        model_calls.load(Ordering::SeqCst),
+        calls_before_slack,
+        "rehearsed sentences in Slack never call the model"
+    );
+    assert_eq!(
+        operator(&fixture, &["verify", "--organization", ORG])["verified"],
+        true
+    );
+    check(
+        &mut checks,
+        &format!(
+            "Slack (loopback Web API stub, signed synthetic payloads, no real Slack): Diego, Sarah and Priya link at the link page; per app /forma with the sentence is acknowledged under 3 s and answers the typed card (Confirm/Cancel; no model call); Confirm files exactly one record via Slack (\"Filed … sent to Sarah Chen\") and the filer's canvas stream (opened fresh for this leg, so no earlier leg's commit counts) gets record.committed; the approver's DM (\"<filer> filed a <noun> for your approval\", Approve/Reject) comes from the event hub; the button decides it through the audited route and the message is replaced without buttons: time off approved, a $9,600 purchase manager approved by Sarah then approved by Priya from her own DM (versions 2 and 3), Priya's $640 invoice approved by Sarah, admin access granted, a 20% discount rejected; after each step the filer's canvas stream gets record.committed and the filer a DM \"Your <noun> … was <status> by <approver>\"; the records listing shows the version, via Slack and the approver; the audit chains verify; confirm → approver DM {} / {} / {} / {} / {} ms",
+            timings["slack_time_off_confirm_to_approver_dm_ms"],
+            timings["slack_purchase_two_step_confirm_to_approver_dm_ms"],
+            timings["slack_invoice_confirm_to_approver_dm_ms"],
+            timings["slack_access_confirm_to_approver_dm_ms"],
+            timings["slack_discount_confirm_to_approver_dm_ms"]
+        ),
     );
 
     // --- The stand: the browser walk and the Haiku agent loop ---
