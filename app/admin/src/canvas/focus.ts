@@ -27,6 +27,7 @@ import { el } from './render';
 import { stackCardsOf } from './stacks';
 import { appViewOf, frameCardsOf, isUniteItem, keepScroll, selectedAppCard } from './unite';
 import { appComponentVisible } from '../presentation/presentation';
+import { MIDDLE_CLICK_EVENT } from './middle-click';
 
 type Session = {
   ids: string[];
@@ -435,9 +436,30 @@ export function focusFromItem(item: HTMLElement | null, opener: HTMLElement | nu
   return own && standalone.has(own.dataset.card ?? '') ? openFocus(own.dataset.card ?? '') : false;
 }
 
-/** The focused card's own controls, in Tab order. */
+/**
+ * Everything the browser's Tab stops on inside a card: the dialog's list plus
+ * editable text, media controls and embedded frames (APP-151 review).
+ */
+const TAB_STOPS = `${FOCUSABLE}, [contenteditable]:not([contenteditable="false"]), audio[controls], video[controls], iframe`;
+
+/** A stop's tabindex as the browser reads it; no attribute is the natural 0. */
+function tabOrder(node: HTMLElement): number {
+  const raw = node.getAttribute('tabindex');
+  const value = raw === null ? 0 : Number.parseInt(raw, 10);
+  return Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * The focused card's own controls, in the browser's Tab order: positive
+ * tabindex first (lowest first, then page order), then the rest in page order.
+ */
 function tabStops(card: HTMLElement): HTMLElement[] {
-  return Array.from(card.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((node) => node.getClientRects().length > 0);
+  return Array.from(card.querySelectorAll<HTMLElement>(TAB_STOPS))
+    .filter((node) => node.getClientRects().length > 0)
+    .map((node, at) => ({ node, at, order: tabOrder(node) }))
+    .filter((stop) => stop.order >= 0)
+    .sort((a, b) => (a.order > 0 ? a.order : Infinity) - (b.order > 0 ? b.order : Infinity) || a.at - b.at)
+    .map((stop) => stop.node);
 }
 
 /** Keyboard focus on the card itself (a component without controls is still a stop). */
@@ -474,7 +496,8 @@ function tabAcrossParts(event: KeyboardEvent): boolean {
   event.stopImmediatePropagation();
   go(step);
   if (!session.card) return true;
-  const stops = tabStops(session.card);
+  // Land on the part's content: its focus button does nothing while it is in focus.
+  const stops = tabStops(session.card).filter((node) => !node.matches('[data-focus-card]'));
   const target = step < 0 ? stops[stops.length - 1] : stops[0];
   if (target) target.focus({ preventScroll: true });
   else focusCard(session.card);
@@ -529,7 +552,7 @@ export function startFocus(document_: Document): void {
   documentRef = document_;
   document_.addEventListener('keydown', onKey, true);
   // The board turns a middle press released without a pan into this event.
-  document_.addEventListener('forma:canvas-middle-click', (event) => {
+  document_.addEventListener(MIDDLE_CLICK_EVENT, (event) => {
     focusFromPointer((event as CustomEvent<{ target?: Element }>).detail?.target ?? null);
   });
   document_.addEventListener('pointerdown', (event) => {

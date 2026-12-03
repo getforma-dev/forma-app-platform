@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
 import {build} from 'esbuild';
+import {MIDDLE_CLICK_EVENT, relayMiddleClick} from '../src/canvas/middle-click';
 
 // APP-151: the real `focus.ts` runs over a small fake page. The board, unite,
 // stacks and presentation are stand-ins for one app with three components
@@ -58,7 +60,7 @@ class Node_ {
   }
   replaceChildren(...nodes: Node_[]) { for (const child of [...this.children]) child.remove(); this.append(...nodes); }
   contains(node: unknown): boolean { return node === this || this.children.some(child => child.contains(node)); }
-  matches(selector: string): boolean { return selector.split(',').some(part => compound(this, part.trim())); }
+  matches(selector: string): boolean { return selector.split(',').some(part => chain(this, part.trim().split(/\s*>\s*/))); }
   querySelectorAll(selector: string): Node_[] {
     return this.children.flatMap(child => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]);
   }
@@ -71,6 +73,11 @@ class Node_ {
   }
   scrollIntoView() {}
   addEventListener() {}
+}
+/** `a > b > c`: the last compound on the node, the ones before on its parents. */
+function chain(node: Node_, parts: string[]): boolean {
+  if (!compound(node, parts[parts.length - 1]!)) return false;
+  return parts.length === 1 || (node.parentElement !== null && chain(node.parentElement, parts.slice(0, -1)));
 }
 /** One compound selector: tag, #id, .class, [attr], [attr="v"] and :not(...). */
 function compound(node: Node_, selector: string): boolean {
@@ -100,6 +107,7 @@ class Document_ {
   getElementById(id: string) { const node = this.ids.get(id); return node?.isConnected ? node : null; }
   querySelector(selector: string) { return this.body.matches(selector) ? this.body : this.body.querySelector(selector); }
   addEventListener(type: string, listener: Listener) { this.listeners.set(type, [...this.listeners.get(type) ?? [], listener]); }
+  dispatchEvent(event: Event) { for (const listener of this.listeners.get(event.type) ?? []) listener(event); return true; }
   key(key: string, shiftKey = false) {
     const event = {key, shiftKey, altKey: false, ctrlKey: false, metaKey: false, isComposing: false, defaultPrevented: false,
       preventDefault() { this.defaultPrevented = true; }, stopImmediatePropagation() {}};
@@ -134,6 +142,8 @@ async function fixture() {
   const weather = make('article', {class: 'cv-card cv-widget', 'data-kind': 'widget', 'data-widget': 'weather'}, make('button', {'data-test': 'weather-ask'}));
   canvas.append(make('div', {class: 'widget-instance', 'data-instance-id': 'w-weather'}, weather));
 
+  // Stand-ins for the unite module; a test points them at a whole-app view.
+  const unite = {appViewOf: (_item: Node_): unknown => null, selectedAppCard: (_item: Node_): Node_ | null => null};
   const group = {app: APP, work: WORK, title: 'Trip planner', cards, items: []};
   const writes: string[] = [];
   const mocks: Record<string, Record<string, unknown>> = {
@@ -153,8 +163,8 @@ async function fixture() {
     './render': {el: (_document: unknown, tag: string, attributes: Record<string, string>, ...children: (Node_ | string)[]) => make(tag, attributes, ...children)},
     './stacks': {stackCardsOf: () => null},
     './unite': {
-      appViewOf: () => null, frameCardsOf: () => null, isUniteItem: (item: Node_) => item.classList.contains('cv-item-unite'),
-      keepScroll: () => () => undefined, selectedAppCard: () => null,
+      appViewOf: (item: Node_) => unite.appViewOf(item), frameCardsOf: () => null, isUniteItem: (item: Node_) => item.classList.contains('cv-item-unite'),
+      keepScroll: () => () => undefined, selectedAppCard: (item: Node_) => unite.selectedAppCard(item),
     },
     '../presentation/presentation': {appComponentVisible: () => true},
     '../canvas-vendor/index': {eventOriginatesInTextEntry: () => false},
@@ -181,11 +191,11 @@ async function fixture() {
   const inStage = () => dialog()?.querySelector('[data-focus-stage]')?.children[0]?.dataset.card ?? null;
   const byTest = (name: string) => document.body.querySelector(`[data-test="${name}"]`)!;
   return {
-    api, document, cards, trip, notes, budget, weather, writes, requests, dialog, inStage, byTest, location,
+    api, document, cards, trip, notes, budget, weather, writes, requests, dialog, inStage, byTest, location, make, canvas, unite,
+    // The same relay the board hands the canvas as `onMiddleClick`.
     middle: (target: Node_) => {
-      const listeners = document.listeners.get('forma:canvas-middle-click') ?? [];
-      assert.equal(listeners.length, 1, 'focus listens for the board’s middle clicks');
-      for (const listener of listeners) listener({detail: {target}});
+      assert.equal(document.listeners.get(MIDDLE_CLICK_EVENT)?.length, 1, 'focus listens for the board’s middle clicks');
+      relayMiddleClick(document as unknown as Document)(target as unknown as Element);
     },
     cleanup: () => {
       delete (globalThis as any)[key];
@@ -294,4 +304,95 @@ test('a middle click on a widget or on empty canvas does not open app focus', as
     assert.equal(f.dialog(), null, 'focus was never built');
     assert.equal(f.api.isFocusOpen(), false);
   } finally { f.cleanup(); }
+});
+
+test('a middle click on an app item outside its cards opens its component: whole-app view, unite frame, stack, group item', async () => {
+  const f = await fixture();
+  try {
+    // A whole-app view: the click lands on its chrome, focus opens the selected component.
+    const chrome = f.make('header', {'data-test': 'app-chrome'});
+    const appItem = f.make('div', {class: 'widget-instance cv-item-app'}, chrome);
+    f.canvas.append(appItem);
+    f.unite.appViewOf = (item) => item === appItem ? {} : null;
+    f.unite.selectedAppCard = (item) => item === appItem ? f.budget : null;
+    f.middle(chrome);
+    assert.equal(f.inStage(), 'c-budget', 'the whole app opens on its selected component');
+    f.document.key('Escape');
+    assert.equal(f.dialog()?.hidden, true);
+    // A unite frame's chrome opens its first card.
+    const frameChrome = f.make('div', {'data-test': 'frame-chrome'});
+    f.canvas.append(f.make('div', {class: 'widget-instance cv-item-unite'}, frameChrome, f.make('article', {class: 'cv-card', 'data-card': 'c-trip'})));
+    f.middle(frameChrome);
+    assert.equal(f.inStage(), 'c-trip');
+    f.document.key('Escape');
+    // A stack opens its top card.
+    const stackChrome = f.make('div', {'data-test': 'stack-chrome'});
+    f.canvas.append(f.make('div', {class: 'widget-instance cv-item-stack'}, stackChrome,
+      f.make('div', {class: 'cv-stack-top'}, f.make('article', {class: 'cv-card', 'data-card': 'c-notes'}))));
+    f.middle(stackChrome);
+    assert.equal(f.inStage(), 'c-notes', 'a stack opens on its top card');
+    f.document.key('Escape');
+    // A group item's own frame (outside the card) opens that item's component.
+    f.middle(f.trip.parentElement!);
+    assert.equal(f.inStage(), 'c-trip');
+    f.document.key('Escape');
+    assert.equal(f.dialog()?.hidden, true);
+  } finally { f.cleanup(); }
+});
+
+test('Tab follows the browser’s order inside a part: editable text, media and a positive tabindex are stops too', async () => {
+  const f = await fixture();
+  try {
+    // Trip ends with editable text after its last field; a -1 stop is skipped like the browser does.
+    const editable = f.make('div', {contenteditable: 'true', 'data-test': 'trip-notes'});
+    f.trip.append(editable, f.make('button', {tabindex: '-1'}), f.make('div', {contenteditable: 'false'}));
+    // Budget has its focus button in the header and a positive tabindex after its controls: that one comes first.
+    const focusButton = f.make('button', {'data-focus-card': ''});
+    const early = f.make('button', {tabindex: '2', 'data-test': 'budget-early'});
+    const video = f.make('video', {controls: '', 'data-test': 'budget-video'});
+    f.budget.children.unshift(focusButton); focusButton.parentElement = f.budget;
+    f.budget.append(early, video);
+    f.middle(f.trip);
+    f.byTest('trip-last').focus();
+    assert.equal(f.document.key('Tab').defaultPrevented, false, 'the editable text after the last field is still in Trip');
+    editable.focus();
+    assert.equal(f.document.key('Tab').defaultPrevented, true, 'past the editable text: the next part');
+    assert.equal(f.inStage(), 'c-notes');
+    f.document.key('Tab');
+    assert.equal(f.inStage(), 'c-budget');
+    assert.equal(f.document.activeElement, early, 'the positive tabindex is the browser’s first stop');
+    f.byTest('budget-last').focus();
+    assert.equal(f.document.key('Tab').defaultPrevented, false, 'the video controls after it are still in Budget');
+    f.byTest('budget-first').focus();
+    assert.equal(f.document.key('Tab', true).defaultPrevented, false, 'the positive tabindex comes before the first field');
+    early.focus();
+    assert.equal(f.document.key('Tab', true).defaultPrevented, true);
+    assert.equal(f.inStage(), 'c-notes');
+    f.document.key('Tab');
+    assert.equal(f.document.activeElement, early);
+    // Without it, the first stop in page order is the focus button: landing skips it for the content.
+    early.remove();
+    f.byTest('budget-first').focus();
+    assert.equal(f.document.key('Tab', true).defaultPrevented, false, 'the focus button is still Budget’s first stop');
+    focusButton.focus();
+    assert.equal(f.document.key('Tab', true).defaultPrevented, true);
+    assert.equal(f.inStage(), 'c-notes');
+    f.document.key('Tab');
+    assert.equal(f.inStage(), 'c-budget');
+    assert.equal(f.document.activeElement, f.byTest('budget-first'), 'landing skips the part’s focus button');
+  } finally { f.cleanup(); }
+});
+
+test('the board hands the canvas the relay, and the relay sends the middle-click event with its target', () => {
+  const target = new EventTarget();
+  const seen: unknown[] = [];
+  target.addEventListener(MIDDLE_CLICK_EVENT, (event) => seen.push((event as CustomEvent).detail.target));
+  const clicked = {tag: 'card'};
+  relayMiddleClick(target as unknown as Document)(clicked as unknown as Element);
+  assert.deepEqual(seen, [clicked]);
+  const board = readFileSync(new URL('../src/canvas/board.ts', import.meta.url), 'utf8');
+  const options = board.slice(board.indexOf('canvas = new WidgetCanvas(surface.elements, {'));
+  assert.match(options.slice(0, 600), /onMiddleClick: relayMiddleClick\(document_\)/, 'the canvas reports middle clicks to focus');
+  const focus = readFileSync(new URL('../src/canvas/focus.ts', import.meta.url), 'utf8');
+  assert.match(focus, /addEventListener\(MIDDLE_CLICK_EVENT,/, 'focus listens on the same event name');
 });
