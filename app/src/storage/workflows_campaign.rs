@@ -941,6 +941,15 @@ async fn campaign() {
         assert_eq!(linked.status, StatusCode::OK, "{}", linked.body);
         assert!(linked.body.contains("Slack is linked"), "{}", linked.body);
     }
+    // Fresh canvas streams for this leg. The earlier legs left unread commits
+    // on the old ones (Diego's two MCP-leg time-off commits, Priya's two
+    // invoice commits), and `until` matches only kind, app and work, so those
+    // leftovers would satisfy this leg's record.committed reads. A new stream
+    // carries no backlog (the hub does not replay), so each read below can
+    // only be met by a commit this leg made.
+    drop((diego_stream, priya_stream));
+    let mut diego_stream = open_stream(&app, &diego).await;
+    let mut priya_stream = open_stream(&app, &priya).await;
     slack::notify::spawn(slack_state.clone());
     let calls_before_slack = model_calls.load(Ordering::SeqCst);
     let internal_records =
@@ -1216,7 +1225,7 @@ async fn campaign() {
     check(
         &mut checks,
         &format!(
-            "Slack (loopback Web API stub, signed synthetic payloads, no real Slack): Diego, Sarah and Priya link at the link page; per app /forma with the sentence is acknowledged under 3 s and answers the typed card (Confirm/Cancel; no model call); Confirm files exactly one record via Slack (\"Filed … sent to Sarah Chen\") and the filer's canvas stream gets record.committed; the approver's DM (\"<filer> filed a <noun> for your approval\", Approve/Reject) comes from the event hub; the button decides it through the audited route and the message is replaced without buttons: time off approved, a $9,600 purchase manager approved by Sarah then approved by Priya from her own DM (versions 2 and 3), Priya's $640 invoice approved by Sarah, admin access granted, a 20% discount rejected; after each step the filer's canvas stream gets record.committed and the filer a DM \"Your <noun> … was <status> by <approver>\"; the records listing shows the version, via Slack and the approver; the audit chains verify; confirm → approver DM {} / {} / {} / {} / {} ms",
+            "Slack (loopback Web API stub, signed synthetic payloads, no real Slack): Diego, Sarah and Priya link at the link page; per app /forma with the sentence is acknowledged under 3 s and answers the typed card (Confirm/Cancel; no model call); Confirm files exactly one record via Slack (\"Filed … sent to Sarah Chen\") and the filer's canvas stream (opened fresh for this leg, so no earlier leg's commit counts) gets record.committed; the approver's DM (\"<filer> filed a <noun> for your approval\", Approve/Reject) comes from the event hub; the button decides it through the audited route and the message is replaced without buttons: time off approved, a $9,600 purchase manager approved by Sarah then approved by Priya from her own DM (versions 2 and 3), Priya's $640 invoice approved by Sarah, admin access granted, a 20% discount rejected; after each step the filer's canvas stream gets record.committed and the filer a DM \"Your <noun> … was <status> by <approver>\"; the records listing shows the version, via Slack and the approver; the audit chains verify; confirm → approver DM {} / {} / {} / {} / {} ms",
             timings["slack_time_off_confirm_to_approver_dm_ms"],
             timings["slack_purchase_two_step_confirm_to_approver_dm_ms"],
             timings["slack_invoice_confirm_to_approver_dm_ms"],
