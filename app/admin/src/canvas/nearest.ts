@@ -6,7 +6,8 @@
 // what the member sees at that moment: a card on screen first, then the
 // closest one off screen. The distance is read when the slot frees, not when
 // the card asked, so a pan while the board loads changes what loads next.
-// Cards the same distance away keep the order they asked in.
+// Cards the same distance away keep the order they asked in. No run waits
+// without limit: one passed over `MAX_PASSES` times starts next.
 //
 // Nothing here reads data or changes how a view is authorized: it only picks
 // which already-requested run starts next.
@@ -35,31 +36,53 @@ export function nearest(gaps: readonly number[]): number {
   return best;
 }
 
-export type Slots = <T>(run: () => Promise<T>, gapNow?: () => number) => Promise<T>;
+/**
+ * What one pick has already read, so that every waiter is measured against
+ * the same viewport box: it is read once per freed slot, not once per waiter.
+ */
+export type Seen = Map<object, Box>;
+export type Slots = <T>(run: () => Promise<T>, gapNow?: (seen: Seen) => number) => Promise<T>;
+
+/**
+ * How many times a waiting run may be passed over by one that asked later.
+ * After that it starts next whatever its distance, so a card with no box (a
+ * hidden Browse component, a parked card) or far off screen cannot be held
+ * back without limit by re-runs of the cards on screen.
+ */
+export const MAX_PASSES = 8;
 
 /**
  * At most `max` runs at a time. A run that has to wait gives `gapNow`, its
  * distance from the viewport, read each time a slot frees; the nearest
- * waiter gets the slot. A freed slot passes straight to that waiter, so the
- * count in flight never goes over `max`.
+ * waiter gets the slot, unless the one that has waited longest was already
+ * passed over `MAX_PASSES` times. A freed slot passes straight to that
+ * waiter, so the count in flight never goes over `max`.
  */
 export function nearestFirst(max: number): Slots {
   let inFlight = 0;
-  const waiting: { start: () => void; gap: () => number }[] = [];
-  const read = (gapNow: () => number): number => {
+  // In the order they asked: the first is always the one passed over most.
+  const waiting: { start: () => void; gap: (seen: Seen) => number; passed: number }[] = [];
+  const read = (gapNow: (seen: Seen) => number, seen: Seen): number => {
     try {
-      return gapNow();
+      return gapNow(seen);
     } catch {
       return Infinity;
     }
   };
-  return async function slot<T>(run: () => Promise<T>, gapNow: () => number = () => 0): Promise<T> {
-    if (inFlight >= max) await new Promise<void>((resolve) => waiting.push({ start: resolve, gap: gapNow }));
+  const pick = (): number => {
+    if (waiting[0]!.passed >= MAX_PASSES) return 0;
+    const seen: Seen = new Map();
+    const chosen = nearest(waiting.map((waiter) => read(waiter.gap, seen)));
+    for (let index = 0; index < chosen; index += 1) waiting[index]!.passed += 1;
+    return chosen;
+  };
+  return async function slot<T>(run: () => Promise<T>, gapNow: (seen: Seen) => number = () => 0): Promise<T> {
+    if (inFlight >= max) await new Promise<void>((resolve) => waiting.push({ start: resolve, gap: gapNow, passed: 0 }));
     else inFlight += 1;
     try {
       return await run();
     } finally {
-      const next = waiting.length ? waiting.splice(nearest(waiting.map((waiter) => read(waiter.gap))), 1)[0] : undefined;
+      const next = waiting.length ? waiting.splice(pick(), 1)[0] : undefined;
       if (next) next.start();
       else inFlight -= 1;
     }

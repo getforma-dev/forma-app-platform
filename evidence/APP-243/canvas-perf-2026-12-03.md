@@ -10,7 +10,7 @@ PLAYWRIGHT_MODULE=<an installed playwright>/index.mjs node app/scripts/canvas_pe
 
 - 90 cards (ten columns by nine rows, each a card with a header and an eight-row table) mounted on the canvas this app ships: `app/admin/src/canvas-vendor/` bundled from source, with the stylesheets `/canvas` loads (`themes.css`, `app.css`, `canvas-vendor/canvas.css`, `canvas.css`, `app-window.css`).
 - Headless Chrome 158.0.8127.91 through Playwright, window 1600 × 1000. No server, sign-in, data or network.
-- The three interactions the earlier canvas's `performance-regression.ts` measured, with synthetic events as it did: 500 pan moves (the hand tool's drag), 500 moves of one card by its handle, 200 zoom steps (Ctrl + wheel). Each has two numbers: the time the events took to handle, and the time until two frames had been drawn after them.
+- The three interactions the earlier canvas's `performance-regression.ts` measured, with synthetic events as it did: 500 pan moves (the hand tool's drag), 500 moves of one card by its handle, 200 zoom steps (Ctrl + wheel). Each has two numbers: the time the events took to handle, and the time until two animation frames had passed after them (two `requestAnimationFrame` callbacks, the earlier script's wait: one fully drawn frame, so a settled number cannot go much below two frame intervals, about 33 ms at 60 Hz).
 - One unmeasured warm-up run, then five measured runs. The number judged is the median of the five.
 - The machine was busy with other builds: load average 8.9, 11.4, 12.2.
 
@@ -32,6 +32,8 @@ The slowest single sample of the five was 1.4, 35.6, 8.0, 34.0, 3.2 and 34.5 ms 
 ## Proof that the canvas really moved
 
 A run counts only when the canvas did what the events asked. In every run the pan moved the camera 499 px, the drag moved the card 499 px, the zoom ended at 1.82 times its start, and the wheel pan moved the camera 1000 px. After the pan, 74 of the 90 cards were parked (far-off cards skip rendering and keep their height), so the containment the harness is there to measure was in effect.
+
+Review note, 2026-12-03 (PR #208): when this run was made the script reported the parked count but did not require it. It now does (`effects()` fails a run with no parked card); this run's 74 passes that check, so the run was not repeated. The raw report's `scope` line still says "two drawn frames", the script's wording at the time; the script now says "two animation frames".
 
 ## Limits
 

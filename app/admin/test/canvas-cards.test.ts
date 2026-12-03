@@ -485,7 +485,8 @@ test('waiting view runs start nearest the viewport first, and follow a pan while
   const document_ = freshDocument();
   const viewport = document_.createElement('div');
   viewport.setAttribute('data-forma-canvas-viewport', '');
-  (viewport as unknown as { getBoundingClientRect(): unknown }).getBoundingClientRect = () => ({ left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800 });
+  let viewportReads = 0;
+  (viewport as unknown as { getBoundingClientRect(): unknown }).getBoundingClientRect = () => { viewportReads += 1; return { left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800 }; };
   document_.body.append(viewport);
   const { runView, cardGap } = await import('../src/canvas/queries.ts');
   const places = new Map<string, { left: number; top: number }>();
@@ -510,15 +511,18 @@ test('waiting view runs start nearest the viewport first, and follow a pan while
   const runs = cards.map((node) => runView(node as never, {}, request));
   await settle();
   assert.deepEqual(calls, ['one', 'two']);
+  const readsBefore = viewportReads;
   held[0]!.release(refused);
   await settle();
   assert.deepEqual(calls, ['one', 'two', 'seen'], 'the card on screen, though it asked last');
+  assert.equal(viewportReads - readsBefore, 1, 'the viewport is measured once for the three cards that waited (APP-243 review)');
   // The member pans down: the far row is on screen now, the near row is above it.
   places.set('far', { left: 0, top: 100 });
   places.set('near', { left: 0, top: -2900 });
   held[1]!.release(refused);
   await settle();
   assert.deepEqual(calls, ['one', 'two', 'seen', 'far'], 'the distance is read when the slot frees');
+  assert.equal(viewportReads - readsBefore, 2, 'and once more for the next free slot');
   held[2]!.release(refused);
   await settle();
   assert.deepEqual(calls, ['one', 'two', 'seen', 'far', 'near']);

@@ -39,13 +39,16 @@ test('a value over its budget, or missing, fails; the median of the runs is what
 });
 
 test('timings count only when the canvas really moved (DS-68)', () => {
-  const moved = { pan_moved_px: 499, drag_moved_px: 499, zoom_ratio: 1.82, wheel_moved_px: 1000 };
+  const moved = { pan_moved_px: 499, drag_moved_px: 499, zoom_ratio: 1.82, wheel_moved_px: 1000, parked_after_pan: 74 };
   assert.deepEqual(effects(moved), []);
   assert.equal(effects({ ...moved, pan_moved_px: 0 }).length, 1, 'a pan that moved nothing measured nothing');
   assert.equal(effects({ ...moved, drag_moved_px: 3 }).length, 1);
   assert.equal(effects({ ...moved, zoom_ratio: 1 }).length, 1);
   assert.equal(effects({ ...moved, wheel_moved_px: undefined }).length, 1);
-  assert.equal(effects({}).length, 4);
+  // APP-243 review: the pan must have parked cards, or containment was not what was measured.
+  assert.equal(effects({ ...moved, parked_after_pan: 0 }).length, 1, 'parking broken: the run does not count');
+  assert.equal(effects({ ...moved, parked_after_pan: undefined }).length, 1);
+  assert.equal(effects({}).length, 5);
 });
 
 test('the fixture page builds from the shipped canvas source and stylesheets (DS-68)', async () => {

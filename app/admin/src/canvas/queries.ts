@@ -7,7 +7,7 @@
 // `Retry-After` and retries, showing busy meanwhile.
 import { released, renderNoValue, renderReleased } from './render';
 import type { Fetch } from './live';
-import { gap, nearestFirst } from './nearest';
+import { gap, nearestFirst, type Seen } from './nearest';
 
 export type Parameters = { window?: { start: string; end: string }; destination?: string };
 
@@ -22,15 +22,20 @@ const slot = nearestFirst(MAX_IN_FLIGHT);
 /**
  * APP-243: how far a card is from what the member sees now (0: on screen).
  * The canvas viewport when the page has one, otherwise the window. Read when
- * a slot frees, so it follows the camera.
+ * a slot frees, so it follows the camera; `seen` holds the viewport box for
+ * that one pick, so it is found and measured once however many cards wait.
  */
-export function cardGap(card: HTMLElement): number {
+export function cardGap(card: HTMLElement, seen: Seen = new Map()): number {
   const document_ = card.ownerDocument;
-  const view = document_.querySelector<HTMLElement>('[data-forma-canvas-viewport]')?.getBoundingClientRect();
-  const window_ = document_.defaultView;
-  const screen = view && view.width > 0 && view.height > 0
-    ? view
-    : { left: 0, top: 0, right: window_?.innerWidth ?? 0, bottom: window_?.innerHeight ?? 0 };
+  let screen = seen.get(document_);
+  if (!screen) {
+    const view = document_.querySelector<HTMLElement>('[data-forma-canvas-viewport]')?.getBoundingClientRect();
+    const window_ = document_.defaultView;
+    screen = view && view.width > 0 && view.height > 0
+      ? { left: view.left, top: view.top, right: view.right, bottom: view.bottom }
+      : { left: 0, top: 0, right: window_?.innerWidth ?? 0, bottom: window_?.innerHeight ?? 0 };
+    seen.set(document_, screen);
+  }
   return gap(screen, card.getBoundingClientRect());
 }
 
@@ -108,7 +113,7 @@ export async function runView(card: HTMLElement, parameters: Parameters, request
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ parameters }),
         })
-        : Promise.resolve(null)), () => cardGap(card));
+        : Promise.resolve(null)), (seen) => cardGap(card, seen));
     } catch {
       if (current()) renderNoValue(card, 'failed', 'failed', 'This card couldn’t load. Check your connection.');
       return;

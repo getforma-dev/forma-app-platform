@@ -5,8 +5,10 @@
 // headless browser, measured the way the earlier canvas's
 // `performance-regression.ts` measured its three canvas interactions: the
 // time 500 pan moves, 500 card-drag moves and 200 zoom steps take to handle,
-// and the time until the page has drawn two frames after each. The six
-// budgets are that script's canvas budgets, unchanged.
+// and the time until two animation frames have passed after each (two
+// `requestAnimationFrame` callbacks, that script's wait: one fully drawn
+// frame, so a settled time cannot go much below two frame intervals). The
+// six budgets are that script's canvas budgets, unchanged.
 //
 // It needs no server, sign-in or data: the page is built here from source
 // with esbuild and loaded with `setContent`. So it measures the canvas layer
@@ -194,13 +196,18 @@ export async function fixturePage() {
     + `<body><main id="cv-canvas" class="cv-canvas is-canvas" style="position:fixed;inset:0"></main><script>${script}</script></body></html>`;
 }
 
-/** What a run must show for its timings to mean anything: the canvas really moved. */
+/**
+ * What a run must show for its timings to mean anything: the canvas really
+ * moved, and the pan parked cards (the containment the harness measures was
+ * in effect; with parking broken the timings would be of another canvas).
+ */
 export function effects(checks) {
   const problems = [];
   if (!(Math.abs(checks.pan_moved_px) >= 400)) problems.push(`the pan moved the camera ${checks.pan_moved_px} px, not about 499`);
   if (!(Math.abs(checks.drag_moved_px) >= 400)) problems.push(`the drag moved the card ${checks.drag_moved_px} px, not about 499`);
   if (!(checks.zoom_ratio > 1.05)) problems.push(`the zoom changed by ${checks.zoom_ratio}, not a zoom in`);
   if (!(Math.abs(checks.wheel_moved_px) >= 900)) problems.push(`the wheel moved the camera ${checks.wheel_moved_px} px, not about 1000`);
+  if (!(checks.parked_after_pan > 0)) problems.push(`${checks.parked_after_pan} cards were parked after the pan, so far-off cards were not skipped`);
   return problems;
 }
 
@@ -238,7 +245,7 @@ async function main(argv) {
   if (facts.cards !== CARDS) problems.push(`${facts.cards} cards mounted, not ${CARDS}`);
   if (errors.length) problems.push(`page errors: ${errors.join('; ')}`);
   const report = {
-    scope: 'The vendored canvas with the app stylesheets and a 90-card fixture in a headless browser. No server, sign-in, data or network. Synthetic pointer and wheel events; times are handler cost and two drawn frames, medians over the measured runs.',
+    scope: 'The vendored canvas with the app stylesheets and a 90-card fixture in a headless browser. No server, sign-in, data or network. Synthetic pointer and wheel events; times are handler cost and two animation frames, medians over the measured runs.',
     cards: CARDS, viewport: VIEWPORT, runs, channel, ...facts,
     load_average: loadavg().map(rounded),
     metrics, budgets: verdicts,

@@ -3,7 +3,7 @@ import { invalidatePresentation, disposePresentation } from '../presentation/pre
 import { WidgetCanvas, createCanvasItem, createCanvasSurface } from '../canvas-vendor/index';
 import { isShareKey, setConnected, sharingRequest } from '../sharing/api';
 import { fetchShared, replaceSharedParts, syncDemoNote, syncSampleNote } from './document';
-import { watchAuthority, type AuthorityMonitor } from './authority';
+import { AUTHORITY_LEASE_MS, watchAuthority, type AuthorityMonitor } from './authority';
 
 export type ConnectedEntry = { id: string; title: string; href: string; owner_label: string; can_add_to_canvas: boolean };
 export function connectedEntries(value: unknown): ConnectedEntry[] {
@@ -23,9 +23,21 @@ export type ConnectedHost = {
   mount(key: string, title: string, card: HTMLElement): HTMLElement;
   remove(item: HTMLElement): void;
   status?(message: string): void;
-  /** APP-243: each verified inventory as it is read; `null` when it could not be verified. */
+  /**
+   * APP-243: what the Library's "Shared with me" group may list now: the
+   * entries of the last verified inventory whose card is on the canvas, or
+   * `null` when no inventory is verified (a failed read, offline, a hidden
+   * page, or none answered within `INVENTORY_LEASE_MS`).
+   */
   inventory?(entries: readonly ConnectedEntry[] | null): void;
 };
+/**
+ * APP-243: how long a verified inventory may name its apps, counted from the
+ * start of the request that read it. The card's own bound (`authority.ts`,
+ * ADR-002's 5,000 ms display bound), so a row never outlives the title on
+ * the card it stands for.
+ */
+export const INVENTORY_LEASE_MS = AUTHORITY_LEASE_MS;
 function node(document: Document, tag: string, attributes: Record<string, string> = {}, ...children: (Node | string)[]): HTMLElement {
   const result = document.createElement(tag);
   for (const [key, value] of Object.entries(attributes)) result.setAttribute(key, value);
@@ -50,6 +62,23 @@ export function startConnectedApps(host: ConnectedHost, initial: HTMLElement[] =
   let generation = 0;
   let inventoryHealthy = true;
   const removing = new Set<string>();
+  /** APP-243: the last verified inventory and when its request started; null when none is fresh. */
+  let verified: { entries: readonly ConnectedEntry[]; started: number } | null = null;
+  let expiry: ReturnType<typeof window.setTimeout> | undefined;
+  /**
+   * Tells the host what it may list: only apps whose card is on the canvas
+   * and is not being removed (a row says "On canvas"), and only until the
+   * lease of the answer that named them runs out. Freshness belongs to the
+   * request's start, so a slow answer cannot show names past the bound.
+   */
+  function publish(): void {
+    window.clearTimeout(expiry); expiry = undefined;
+    const left = verified ? verified.started + INVENTORY_LEASE_MS - performance.now() : 0;
+    if (!verified || !(left > 0)) { verified = null; host.inventory?.(null); return; }
+    host.inventory?.(verified.entries.filter(entry => items.has(entry.id) && !removing.has(entry.id)));
+    expiry = window.setTimeout(() => { verified = null; publish(); }, left);
+  }
+  const forget = () => { verified = null; publish(); };
   function mask(target: Target, message: string): void {
     target.epoch += 1;
     target.records?.invalidate();
@@ -67,7 +96,7 @@ export function startConnectedApps(host: ConnectedHost, initial: HTMLElement[] =
   }
   const remove = (key: string) => {
     const target = items.get(key);
-    if (target) { target.records?.dispose(); disposePresentation(target.card); target.monitor?.dispose(); host.remove(target.item); items.delete(key); }
+    if (target) { target.records?.dispose(); disposePresentation(target.card); target.monitor?.dispose(); host.remove(target.item); items.delete(key); if (verified) publish(); }
   };
   async function refreshData(target: Target): Promise<void> {
     const key = target.entry.id;
@@ -116,14 +145,15 @@ export function startConnectedApps(host: ConnectedHost, initial: HTMLElement[] =
   }
   async function refresh(): Promise<void> {
     if (busy || host.document.visibilityState === 'hidden') return;
-    if (navigator.onLine === false) { host.status?.('You are offline. Reconnect to verify your connected apps.'); return; }
+    if (navigator.onLine === false) { forget(); host.status?.('You are offline. Reconnect to verify your connected apps.'); return; }
     busy = true;
     const observed = generation;
+    const started = performance.now();
     try {
       const entries = connectedEntries(await sharingRequest('/v1/shared'));
       if (observed !== generation) return;
       inventoryHealthy = true;
-      host.inventory?.(entries);
+      verified = { entries, started };
       const allowed = new Set(entries.map(entry => entry.id));
       for (const key of items.keys()) if (!allowed.has(key)) remove(key);
       for (const entry of entries) {
@@ -131,10 +161,11 @@ export function startConnectedApps(host: ConnectedHost, initial: HTMLElement[] =
         try { const target = items.get(entry.id) ?? attach(entry); void refreshData(target); }
         catch { host.status?.('A connected app could not be placed. Refresh to try again.'); }
       }
+      publish();
       host.status?.(items.size ? `${items.size} connected ${items.size === 1 ? 'app' : 'apps'} · Live access checks active` : 'No connected apps yet.');
     } catch { if (observed === generation) {
       inventoryHealthy = false;
-      host.inventory?.(null);
+      forget();
       for (const target of items.values()) mask(target, 'Connected apps could not be verified. Retrying…');
       host.status?.('Sign in or refresh to verify your connected apps.');
     } }
@@ -146,14 +177,17 @@ export function startConnectedApps(host: ConnectedHost, initial: HTMLElement[] =
     if (!button || !items.has(key) || removing.has(key)) return;
     event.preventDefault(); event.stopPropagation();
     removing.add(key); generation += 1; button.disabled = true;
+    if (verified) publish();
     void setConnected(key, false).then(() => { remove(key); host.status?.('App removed from your canvas. Your invitation is unchanged.'); }).catch(error => {
       host.status?.(error instanceof Error ? error.message : 'Removal could not be confirmed. Try again.'); button.disabled = false;
-    }).finally(() => { removing.delete(key); void refresh(); });
+    }).finally(() => { removing.delete(key); if (verified) publish(); void refresh(); });
   });
   host.document.addEventListener('forma:connected-refresh', () => { void refresh(); for (const item of items.values()) item.monitor?.refresh(); });
-  host.document.addEventListener('visibilitychange', () => { generation += 1; if (host.document.visibilityState === 'visible') void refresh(); });
+  // APP-243: a page that is hidden, offline or put away verifies nothing, so it names nothing until it has checked again.
+  host.document.addEventListener('visibilitychange', () => { generation += 1; if (host.document.visibilityState === 'visible') void refresh(); else forget(); });
   window.addEventListener('online', () => { void refresh(); });
-  window.addEventListener('pagehide', () => { generation += 1; });
+  window.addEventListener('offline', forget);
+  window.addEventListener('pagehide', () => { generation += 1; forget(); });
   window.addEventListener('pageshow', event => { if (event.persisted) { generation += 1; void refresh(); } });
   window.setInterval(() => { void refresh(); }, 3000);
   void refresh();

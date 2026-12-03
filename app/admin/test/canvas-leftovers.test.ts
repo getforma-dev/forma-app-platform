@@ -7,7 +7,7 @@
 //   inventory it is drawn from (`connected-authority.test.ts`).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { gap, nearest, nearestFirst } from '../src/canvas/nearest.ts';
+import { gap, MAX_PASSES, nearest, nearestFirst } from '../src/canvas/nearest.ts';
 import { bindScrub, scrubIndex, STEP_MS, type ScrubClock } from '../src/canvas/scrub.ts';
 import { renderSharedWithMe, setSharedInventory, sharedInventory, syncSharedCategory } from '../src/canvas/shared-group.ts';
 
@@ -97,6 +97,57 @@ test('a gap that cannot be read counts as far away, and a failed run still frees
   assert.deepEqual(started, ['fine', 'broken']);
 });
 
+test('no run waits without limit: one passed over the limit of times starts next, whatever its distance (APP-243 review)', async () => {
+  const slot = nearestFirst(1);
+  const started: string[] = [];
+  const gates = new Map<string, () => void>();
+  const run = (name: string, distance: number) => slot(() => {
+    started.push(name);
+    return new Promise<void>((resolve) => gates.set(name, resolve));
+  }, () => distance);
+  const runs = [run('holder', 0)];
+  // Asked first, with no box (a hidden Browse component, a parked card): infinitely far.
+  runs.push(run('far', Infinity));
+  // On-screen cards keep re-running: each time the slot frees there is a nearer waiter than `far`.
+  for (let turn = 0; turn < MAX_PASSES; turn += 1) {
+    runs.push(run(`near ${turn}`, 0));
+    await settle();
+    gates.get(started.at(-1)!)!();
+    await settle();
+    assert.equal(started.at(-1), `near ${turn}`, 'the nearer waiter goes first while the limit is not reached');
+  }
+  assert.equal(started.includes('far'), false);
+  runs.push(run('later', 0));
+  await settle();
+  gates.get(started.at(-1)!)!();
+  await settle();
+  assert.equal(started.at(-1), 'far', `passed over ${MAX_PASSES} times: it starts now, ahead of the nearer one that asked later`);
+  gates.get('far')!();
+  await settle();
+  assert.equal(started.at(-1), 'later');
+  gates.get('later')!();
+  await Promise.all(runs);
+  assert.equal(started.length, MAX_PASSES + 3, 'every run started exactly once');
+  assert.equal(new Set(started).size, started.length);
+});
+
+test('one pick measures every waiter against one reading of the viewport (APP-243 review)', async () => {
+  const slot = nearestFirst(1);
+  const seenBy: object[] = [];
+  let release = () => {};
+  const holder = slot(() => new Promise<void>((resolve) => { release = resolve; }));
+  const waiters = [1, 2, 3].map((distance) => slot(async () => {}, (seen) => { seenBy.push(seen); return distance; }));
+  await settle();
+  assert.deepEqual(seenBy, [], 'nothing is measured until a slot frees');
+  release();
+  await Promise.all([holder, ...waiters]);
+  // Three waiters at the first pick, two at the second, one at the third.
+  assert.equal(seenBy.length, 6);
+  assert.equal(new Set(seenBy.slice(0, 3)).size, 1, 'the first pick shared one reading');
+  assert.equal(new Set(seenBy.slice(3, 5)).size, 1);
+  assert.equal(new Set(seenBy).size, 3, 'each pick reads afresh, so it follows a pan');
+});
+
 // --- Hover-scrub ---
 
 type Handler = (event: Record<string, unknown>) => void;
@@ -123,16 +174,22 @@ function clock(): ScrubClock & { advance(ms: number): void } {
     },
   };
 }
-function host(count = 5, current = 1) {
+/**
+ * The Browse view as the scrub sees it: `kept` is the component that is
+ * saved, `look` the one a hover shows meanwhile. `end` is recorded only when
+ * there was a look to end, as the real host does nothing otherwise.
+ */
+function host(count = 5, kept = 1) {
   const calls: string[] = [];
-  const state = { count, current };
+  const state = { count, kept, look: null as number | null, get current() { return this.look ?? this.kept; } };
   return {
     calls, state,
     host: {
       count: () => state.count,
       current: () => state.current,
-      show: (index: number) => { calls.push(`show ${index}`); state.current = index; },
-      keep: (index: number) => { calls.push(`keep ${index}`); state.current = index; },
+      show: (index: number) => { calls.push(`show ${index}`); state.look = index; },
+      end: () => { if (state.look === null) return; calls.push('end'); state.look = null; },
+      keep: (index: number) => { calls.push(`keep ${index}`); state.kept = index; state.look = null; },
     },
   };
 }
@@ -167,9 +224,10 @@ test('moving across the strip shows the component under the pointer; leaving put
   time.advance(STEP_MS);
   fire('pointermove', 390);
   assert.deepEqual(calls, ['show 0', 'show 4']);
+  assert.equal(state.kept, 1, 'a look does not change the kept component');
   fire('pointerleave');
-  assert.deepEqual(calls, ['show 0', 'show 4', 'show 1'], 'back to the component that was showing');
-  assert.equal(state.current, 1);
+  assert.deepEqual(calls, ['show 0', 'show 4', 'end'], 'the look ended');
+  assert.equal(state.current, 1, 'back to the component that was showing');
   // Entering on the showing segment and leaving again changes nothing.
   fire('pointerenter', 170);
   fire('pointerleave');
@@ -197,7 +255,7 @@ test('a click keeps the component under the pointer; leaving afterwards leaves i
 test('a fast sweep shows at most one component per step, and the last position always lands (APP-243)', () => {
   const { track, fire } = strip();
   const time = clock();
-  const { calls, host: scrub } = host(5, 0);
+  const { calls, state, host: scrub } = host(5, 0);
   bindScrub(track, scrub, time);
   fire('pointerenter', 170);
   // 1 → 2 → 3 → 4 within one step.
@@ -218,7 +276,8 @@ test('a fast sweep shows at most one component per step, and the last position a
   time.advance(10); fire('pointermove', 290);
   fire('pointerleave');
   time.advance(STEP_MS * 2);
-  assert.deepEqual(calls, ['show 1', 'show 4', 'show 2', 'show 0'], 'the waiting 3 never showed');
+  assert.deepEqual(calls, ['show 1', 'show 4', 'show 2', 'end'], 'the waiting 3 never showed');
+  assert.equal(state.current, 0, 'the first one is back');
 });
 
 test('entering the strip starts afresh: a scrub that ended with no leave (the view changed under the pointer) puts nothing stale back (APP-243)', () => {
@@ -227,11 +286,61 @@ test('entering the strip starts afresh: a scrub that ended with no leave (the vi
   bindScrub(track, scrub, clock());
   fire('pointerenter', 390);
   assert.deepEqual(calls, ['show 4']);
-  // The app left Browse view and came back on another component; no leave was seen.
-  state.current = 3;
+  // The app left Browse view (which ends the look) and came back on another component; no leave was seen.
+  state.kept = 3;
+  state.look = null;
   fire('pointerenter', 110);
   fire('pointerleave');
-  assert.deepEqual(calls, ['show 4', 'show 0', 'show 3'], 'back to the component showing when this scrub began, not the earlier one');
+  assert.deepEqual(calls, ['show 4', 'show 0', 'end']);
+  assert.equal(state.current, 3, 'back to the component showing when this scrub began, not the earlier one');
+});
+
+test('a step by ← / → while the pointer rests on the strip is the kept component: leaving does not undo it (APP-243 review)', () => {
+  const { track, fire } = strip();
+  const time = clock();
+  const { calls, state, host: scrub } = host(5, 1);
+  bindScrub(track, scrub, time);
+  fire('pointerenter', 390);
+  assert.deepEqual(calls, ['show 4']);
+  // → from the looked-at component: the host keeps and saves it, and the look is over.
+  state.kept = 0;
+  state.look = null;
+  fire('pointerleave');
+  assert.deepEqual(calls, ['show 4'], 'nothing is put back over the step');
+  assert.equal(state.current, 0, 'the view shows what was saved');
+  // The pointer moves on the strip again after a step: a new look, which ends on the stepped component.
+  fire('pointerenter', 390);
+  state.kept = 2;
+  state.look = null;
+  time.advance(STEP_MS);
+  fire('pointermove', 385);
+  assert.deepEqual(calls, ['show 4', 'show 4', 'show 4'], 'the segment under the pointer shows again');
+  fire('pointerleave');
+  assert.equal(state.current, 2);
+});
+
+test('a component hidden during a look: the segment is read again from the pointer, and the scrub restores nothing by position (APP-243 review)', () => {
+  const { track, fire } = strip();
+  const time = clock();
+  const { calls, state, host: scrub } = host(5, 0);
+  bindScrub(track, scrub, time);
+  fire('pointerenter', 170);
+  assert.deepEqual(calls, ['show 1']);
+  // A change to the last segment waits for its step; meanwhile three components are hidden.
+  time.advance(10); fire('pointermove', 390);
+  state.count = 2;
+  time.advance(STEP_MS);
+  assert.deepEqual(calls, ['show 1'], 'x = 390 is segment 1 of 2 now, which is showing: segment 4 is not asked for');
+  // What comes back is the host's kept component; the scrub names no index for it.
+  fire('pointerleave');
+  assert.deepEqual(calls, ['show 1', 'end']);
+  // The strip shrank to one component under the pointer: nothing to scrub, and the look still ends on leave.
+  fire('pointerenter', 390);
+  assert.deepEqual(calls, ['show 1', 'end', 'show 1']);
+  state.count = 1;
+  fire('pointermove', 110);
+  fire('pointerleave');
+  assert.deepEqual(calls, ['show 1', 'end', 'show 1', 'end']);
 });
 
 test('a drag across the strip is not a scrub: a held button moves the app or pans, as anywhere on its background (APP-243)', () => {

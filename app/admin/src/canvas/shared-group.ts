@@ -5,8 +5,15 @@
 // are mounted from (`GET /v1/shared`, read by `shared/canvas-controller.ts`).
 // A row is a reference, as the card is: the app stays view only, opens at its
 // own `/s/{share}` address in a new tab, and is never copied, placed or
-// removed from here. When the inventory cannot be verified the group lists
-// nothing, so a name is never shown from an old answer.
+// removed from here.
+//
+// The controller decides what may be listed, by the rule the card itself
+// follows: only the apps of an inventory verified within the card's display
+// bound (`INVENTORY_LEASE_MS`, counted from the start of the request), and of
+// those only the ones whose card is on the canvas and is not being removed,
+// which is what a row's "On canvas" says. A failed read, an offline or hidden
+// page, or a read that does not answer in time gives `null` here and the
+// group lists nothing, so a name is never shown from an old answer.
 //
 // Not here yet: an app a teammate shared inside the organization. The canvas
 // listing does not say who owns a work, so those still list under "My apps"
@@ -22,8 +29,9 @@ let inventory: readonly SharedEntry[] = [];
 const signature = (entries: readonly SharedEntry[]) => JSON.stringify(entries.map((entry) => [entry.id, entry.title]));
 
 /**
- * The verified inventory, or `null` when it could not be verified. Returns
- * whether the list changed (the canvas polls; an unchanged answer redraws nothing).
+ * What the controller says may be listed now, or `null` when nothing is
+ * verified (see above). Returns whether the list changed (the canvas polls;
+ * an unchanged answer redraws nothing).
  */
 export function setSharedInventory(entries: readonly SharedEntry[] | null): boolean {
   const next = (entries ?? []).filter((entry) => isShareKey(entry.id) && typeof entry.title === 'string').map(({ id, title }) => ({ id, title }));
