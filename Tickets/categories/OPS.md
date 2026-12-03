@@ -34,17 +34,17 @@ Jobs, release controls, recovery, retention, support and pilot operations.
 | 172 | [APP-172: Upgrade GenUI and GateWasm PostgreSQL from 16.13 to 16.15 after the image release](../4-done/APP-172.md) | [PH08](../phases/PH08.md) | S14 | OPS | P1 | L | Done | APP-167 |
 | 173 | [APP-173: Review the November 5 base-image scan findings so beta promotion can continue](../4-done/APP-173.md) | [PH08](../phases/PH08.md) | S14 | OPS | P0 | S | Done | APP-167 |
 | 175 | [APP-175: A reviewed operator schema release for migrations 21 and 22](../4-done/APP-175.md) | [PH09](../phases/PH09.md) | S15 | OPS | P1 | M | Done | APP-084, APP-169, APP-167 |
-| 181 | [APP-181: Record the real live test charter and the beta notice](../0-backlog/APP-181.md) | [PH09](../phases/PH09.md) | S15 | OPS | P0 | S | Backlog | APP-139 |
-| 185 | [APP-185: Operator back office for admissions after the cutover](../0-backlog/APP-185.md) | [PH09](../phases/PH09.md) | S15 | OPS | P0 | M | Backlog | APP-181 |
-| 186 | [APP-186: Renew the beta and the budget for the test window](../0-backlog/APP-186.md) | [PH09](../phases/PH09.md) | S15 | OPS | P0 | S | Backlog | APP-181 |
-| 187 | [APP-187: Email alarms and a budget alert](../0-backlog/APP-187.md) | [PH09](../phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-181 |
+| 181 | [APP-181: Record the real live test charter and the beta notice](../4-done/APP-181.md) | [PH09](../phases/PH09.md) | S15 | OPS | P0 | S | Done | APP-139 |
+| 185 | [APP-185: Operator back office for admissions after the cutover](../4-done/APP-185.md) | [PH09](../phases/PH09.md) | S15 | OPS | P0 | M | Done | APP-181 |
+| 186 | [APP-186: Renew the beta and the budget for the test window](../4-done/APP-186.md) | [PH09](../phases/PH09.md) | S15 | OPS | P0 | S | Done | APP-181 |
+| 187 | [APP-187: Email alarms and a budget alert](../4-done/APP-187.md) | [PH09](../phases/PH09.md) | S15 | OPS | P1 | S | Done | APP-181 |
 | 188 | [APP-188: Operations runbook, restore drill and end-of-test purge](../0-backlog/APP-188.md) | [PH09](../phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-185 |
-| 194 | [APP-194: Schema release B: migrations 0023 and 0024](../0-backlog/APP-194.md) | [PH09](../phases/PH09.md) | S15 | OPS | P0 | S | Backlog | APP-175, APP-182, APP-183, APP-186, APP-190, APP-191, APP-192 |
+| 194 | [APP-194: Schema release B: migrations 0023 and 0024](../4-done/APP-194.md) | [PH09](../phases/PH09.md) | S15 | OPS | P0 | S | Done | APP-175, APP-182, APP-183, APP-186, APP-190, APP-191, APP-192 |
 | 197 | [APP-196: Tier A review of the schema restore command and the scan-delta binding](../4-done/APP-196.md) | [PH09](../phases/PH09.md) | S15 | OPS | P1 | S | Done | APP-175 |
 | 200 | [APP-189: Go-live: build day, rehearsal, codes and the class](../0-backlog/APP-189.md) | [PH09](../phases/PH09.md) | S15 | OPS | P0 | S | Backlog | APP-182, APP-183, APP-184, APP-185, APP-186, APP-187, APP-188, APP-190, APP-191, APP-192, APP-194, APP-195, APP-196, APP-197, APP-198 |
 | 203 | [APP-201: A read-only, lock-aware operator command to read the schema version during a held schema release](../0-backlog/APP-201.md) | [PH09](../phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-196 |
 | 211 | [APP-209: Release C: the participation primitives as one normal promotion](../0-backlog/APP-209.md) | [PH09](../phases/PH09.md) | S15 | OPS | P0 | S | Backlog | APP-202, APP-203, APP-204, APP-205, APP-206, APP-207 |
-| 212 | [APP-210: Reviewed contract-only release: image contexts may change without a migration](../0-backlog/APP-210.md) | [PH09](../phases/PH09.md) | S15 | OPS | P0 | S | Backlog | APP-175, APP-194 |
+| 212 | [APP-210: Reviewed contract-only release: image contexts may change without a migration](../4-done/APP-210.md) | [PH09](../phases/PH09.md) | S15 | OPS | P0 | S | Done | APP-175, APP-194 |
 | 215 | [APP-212: End-of-test purge deletes guest links at schema 24](../0-backlog/APP-212.md) | [PH09](../phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-188, APP-194 |
 | 216 | [APP-214: WAF and free security-event alerts (infra review H2/H3)](../0-backlog/APP-214.md) | [PH09](../phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-187 |
 | 217 | [APP-215: Security release: limits, per-member AI allowance, guest names and links, HSTS (2026-11-15 reviews)](../0-backlog/APP-215.md) | [PH09](../phases/PH09.md) | S15 | OPS | P0 | M | Backlog | APP-154, APP-189 |
