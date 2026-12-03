@@ -419,13 +419,17 @@ test('a composed app draws its view cards with a 3:1 edge, light and dark', () =
 // custom properties and inheritance) for `color`, `fill` and `background`,
 // and measures every element that holds text against the background behind
 // it: for a light and a dark reader, the three app modes, the nine accents,
-// at rest and under the pointer.
+// at rest and under the pointer. Review round 4 added the states a control's
+// text is also read in: disabled (through every `opacity` above the text; a
+// disabled control must state its own opacity, so no browser's own disabled
+// look decides it) and an empty field's placeholder (the author's
+// `::placeholder` color and opacity, never the browser's own).
 type Rgba = [number, number, number, number];
 type Simple = { kind: 'tag' | 'class' | 'id' | 'attr' | 'pseudo' | 'element'; name: string; op?: string; value?: string; args?: Complex[] };
 type Complex = { compounds: Simple[][]; combinators: string[] };
 type Rule_ = { selector: Complex; media: string; decls: { prop: string; value: string; important: boolean }[]; order: number; weight: number };
 type Node_ = { tag: string; id: string; classes: string[]; attrs: Record<string, string>; text: boolean; parent: Node_ | null; children: Node_[]; label: string };
-type Styles = { custom: Map<string, string>; color: string; fill: string; ground: Rgba | 'ua' };
+type Styles = { custom: Map<string, string>; color: string; fill: string; ground: Rgba | 'ua'; opacity: number | 'ua' };
 
 function splitTop(text: string, separator: string): string[] {
   const parts: string[] = [];
@@ -462,7 +466,7 @@ function complexOf(text: string): Complex {
         let args: Complex[] | undefined;
         if (rest.startsWith('(')) {
           const close = closing(rest, 0);
-          assert.ok(['not', 'is', 'where'].includes(m[10]), `teach this test :${m[10]}() in "${text}"`);
+          assert.ok(['not', 'is', 'where', 'has'].includes(m[10]), `teach this test :${m[10]}() in "${text}"`);
           args = splitTop(rest.slice(1, close), ',').map(complexOf);
           rest = rest.slice(close + 1);
         }
@@ -491,7 +495,7 @@ function weightOf(complex: Complex): number {
   }
   return weight;
 }
-/** The rules of the sheets, in order, that set a color, a background, a fill or a custom property. */
+/** The rules of the sheets, in order, that set a color, a background, a fill, an opacity or a custom property. */
 function rulesOf(sheets: string[]): Rule_[] {
   const rules: Rule_[] = [];
   const walk = (css: string, media: string) => {
@@ -507,7 +511,7 @@ function rulesOf(sheets: string[]): Rule_[] {
         const colon = line.indexOf(':');
         const value = line.slice(colon + 1).trim();
         return { prop: line.slice(0, Math.max(colon, 0)).trim().toLowerCase(), value: value.replace(/\s*!important$/, ''), important: /!important$/.test(value) };
-      }).filter(({ prop }) => /^(color|background|background-color|fill|--[\w-]+)$/.test(prop));
+      }).filter(({ prop }) => /^(color|background|background-color|fill|opacity|--[\w-]+)$/.test(prop));
       if (!decls.length) continue;
       for (const selector of splitTop(prelude, ',')) {
         const complex = complexOf(selector);
@@ -543,6 +547,7 @@ function matchesCompound(compound: Simple[], node: Node_, hover: Node_ | null): 
       case 'root': return node.parent === null;
       case 'not': return !simple.args!.some((arg) => matchesComplex(arg, node, hover));
       case 'is': case 'where': return simple.args!.some((arg) => matchesComplex(arg, node, hover));
+      case 'has': { const below = (up: Node_): boolean => up.children.some((child) => simple.args!.some((arg) => matchesComplex(arg, child, hover)) || below(child)); return below(node); }
       case 'hover': { for (let up = hover; up; up = up.parent) if (up === node) return true; return false; }
       case 'first-child': return node.parent?.children[0] === node;
       case 'last-child': return node.parent?.children[node.parent.children.length - 1] === node;
@@ -601,6 +606,7 @@ function rgbaOf(text: string): Rgba | null {
 const over = (top: Rgba, under: Rgba): Rgba => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])).concat(1) as Rgba;
 const light = ([r, g, b]: Rgba): number => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 const UA_COLORED = ['button', 'input', 'select', 'textarea', 'dialog'];
+const CONTROLS = ['button', 'input', 'select', 'textarea'];
 /** What the cascade leaves on `node`: its custom properties, its text color, its SVG fill and the background behind its text. */
 function stylesOf(rules: Rule_[], node: Node_, dark: boolean, hover: Node_ | null, memo: Map<Node_, Styles>): Styles {
   const known = memo.get(node);
@@ -636,9 +642,76 @@ function stylesOf(rules: Rule_[], node: Node_, dark: boolean, hover: Node_ | nul
     assert.ok(own, `teach this test the background "${background}" of ${node.label}`);
     ground = own[3] === 1 ? own : ground === 'ua' ? 'ua' : over(own, ground);
   }
-  const styles = { custom, color, fill, ground };
+  // A disabled control with no opacity of its own is left to the browser's own disabled look.
+  const faded = value('opacity');
+  const opacity = faded === undefined ? ('disabled' in node.attrs && CONTROLS.includes(node.tag) ? 'ua' : 1) : Number.parseFloat(faded);
+  assert.ok(opacity === 'ua' || Number.isFinite(opacity), `teach this test the opacity "${faded}" of ${node.label}`);
+  const styles = { custom, color, fill, ground, opacity };
   memo.set(node, styles);
   return styles;
+}
+const outranks = (rank: number[], held: number[] | undefined): boolean =>
+  !held || rank[0] > held[0] || (rank[0] === held[0] && (rank[1] > held[1] || (rank[1] === held[1] && rank[2] > held[2])));
+/** The color and opacity the author's `::placeholder` rules give `node`; undefined where the browser's own would show. */
+function placeholderOf(rules: Rule_[], node: Node_, dark: boolean, hover: Node_ | null, styles: Styles): { color?: string; opacity?: number } {
+  const won = new Map<string, { rank: number[]; value: string }>();
+  for (const rule of rules) {
+    const { compounds, combinators } = rule.selector;
+    const last = compounds[compounds.length - 1];
+    if (!last.some((simple) => simple.kind === 'element' && simple.name === 'placeholder') || !applies(rule.media, dark)) continue;
+    if (!matchesComplex({ compounds: [...compounds.slice(0, -1), last.filter((simple) => simple.kind !== 'element')], combinators }, node, hover)) continue;
+    for (const decl of rule.decls) {
+      const rank = [decl.important ? 1 : 0, rule.weight, rule.order];
+      if ((decl.prop === 'color' || decl.prop === 'opacity') && outranks(rank, won.get(decl.prop)?.rank)) won.set(decl.prop, { rank, value: decl.value });
+    }
+  }
+  const of = (prop: string) => { const own = won.get(prop); return own ? substitute(own.value, (name) => styles.custom.get(name)).trim() : undefined; };
+  const opacity = of('opacity');
+  return { color: of('color'), opacity: opacity === undefined ? undefined : Number.parseFloat(opacity) };
+}
+type Reading = { ratio: number } | { said: string };
+/** The ratio of a text (or an empty field's placeholder) to the ground behind it, through every opacity above it. */
+function readingOf(rules: Rule_[], node: Node_, dark: boolean, hover: Node_ | null, memo: Map<Node_, Styles>, placeholder: boolean): Reading {
+  const styles = stylesOf(rules, node, dark, hover, memo);
+  let paint = node.tag === 'text' ? styles.fill : styles.color, fade = 1;
+  if (placeholder) {
+    const held = placeholderOf(rules, node, dark, hover, styles);
+    if (held.color === undefined || held.opacity === undefined) return { said: 'draws the browser’s own placeholder' };
+    [paint, fade] = [held.color, held.opacity];
+  }
+  const own = paint === 'ua' ? null : rgbaOf(paint);
+  if (!own || styles.ground === 'ua') return { said: `draws ${own ? 'the browser’s own background' : `"${paint}"`}` };
+  let ground: Rgba = styles.ground, ink = over([own[0], own[1], own[2], own[3] * fade], ground);
+  for (let up: Node_ | null = node; up; up = up.parent) {
+    const { opacity } = stylesOf(rules, up, dark, hover, memo);
+    if (opacity === 'ua') return { said: 'takes the browser’s own disabled look' };
+    if (opacity >= 1) continue;
+    const behind = up.parent ? stylesOf(rules, up.parent, dark, hover, memo).ground : [255, 255, 255, 1] as Rgba;
+    if (behind === 'ua') return { said: 'draws the browser’s own background' };
+    [ink, ground] = [over([ink[0], ink[1], ink[2], opacity], behind), over([ground[0], ground[1], ground[2], opacity], behind)];
+  }
+  const [a, b] = [light(ink), light(ground)];
+  return { ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) };
+}
+type Memos = Map<Node_ | null, Map<Node_ | null, Map<Node_, Styles>>>;
+/** Every state a text is read in: at rest and under the pointer, with its control enabled and disabled, and an empty field's placeholder. */
+function eachReading(rules: Rule_[], node: Node_, dark: boolean, memos: Memos, visit: (reading: Reading, where: string) => void): void {
+  let target: Node_ | null = node, control: Node_ | null = node;
+  while (target && !['a', 'button', 'summary'].includes(target.tag)) target = target.parent;
+  while (control && !CONTROLS.includes(control.tag)) control = control.parent;
+  const holder = ['input', 'textarea'].includes(node.tag) && 'placeholder' in node.attrs;
+  for (const off of control ? [null, control] : [null]) {
+    if (off) off.attrs.disabled = '';
+    try {
+      const byHover = memos.get(off) ?? memos.set(off, new Map()).get(off)!;
+      for (const hover of target ? [null, target] : [null]) {
+        const memo = byHover.get(hover) ?? byHover.set(hover, new Map()).get(hover)!;
+        for (const placeholder of holder ? [false, true] : [false]) {
+          visit(readingOf(rules, node, dark, hover, memo, placeholder), `${node.label}${off ? ' (disabled)' : ''}${hover ? ' (pointer over)' : ''}${placeholder ? ' (placeholder)' : ''}`);
+        }
+      }
+    } finally { if (off) delete off.attrs.disabled; }
+  }
 }
 /** A page from an outline: two spaces a level, `tag.class#id[attr=value]`, and `"…"` when the element holds text of its own. */
 function treeOf(outline: string): Node_ {
@@ -814,7 +887,7 @@ const ASK = `
 div.context-ask[data-document-ask]
   p.context-ask-label[role=status] "This app"
   form.context-ask-form
-    input[type=text] "A question"
+    input[type=text][placeholder] "A question"
     button[type=submit] "Ask"
   div.context-ask-output "Reading…"
     section.context-ask-answer
@@ -870,7 +943,7 @@ dialog.share-dialog
   p.share-description "Only the named recipient can open this app."
   form.share-create
     label "Recipient email"
-      input[type=email][name=recipient_email] "typed"
+      input[type=email][name=recipient_email][placeholder] "typed"
     label "Access expires in"
       select[name=expires_in_days] "7 days"
     label.share-check
@@ -1111,23 +1184,14 @@ test('the work page and the shared page draw every text at 4.5:1, light and dark
         const collect = (node: Node_) => { if (node.text) texts.push(node); node.children.forEach(collect); };
         collect(html);
         for (const dark of [false, true]) {
-          const rest = new Map<Node_, Styles>();
-          const pointed = new Map<Node_, Map<Node_, Styles>>();
+          const memos: Memos = new Map();
           for (const node of texts) {
-            let target: Node_ | null = node;
-            while (target && !['a', 'button', 'summary'].includes(target.tag)) target = target.parent;
-            for (const hover of target ? [null, target] : [null]) {
-              const memo = hover ? pointed.get(hover) ?? pointed.set(hover, new Map()).get(hover)! : rest;
-              const styles = stylesOf(rules, node, dark, hover, memo);
-              const paint = node.tag === 'text' ? styles.fill : styles.color;
-              const ink = paint === 'ua' ? null : rgbaOf(paint);
+            eachReading(rules, node, dark, memos, (reading, where) => {
               const scene = `${page} page, ${dark ? 'dark' : 'light'} reader, ${mode} app`;
-              const where = `${node.label}${hover ? ' (pointer over)' : ''}`;
               measured += 1;
               const miss = (ratio: number, said: string) => { if (ratio < (misses.get(`${scene}: ${where}`)?.ratio ?? 99)) misses.set(`${scene}: ${where}`, { ratio, said: `${scene}: ${where} ${said}` }); };
-              if (!ink || styles.ground === 'ua') { miss(0, `draws ${ink ? 'the browser’s own background' : `"${paint}"`}`); continue; }
-              const [a, b] = [light(over(ink, styles.ground)), light(styles.ground)];
-              const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+              if (!('ratio' in reading)) { miss(0, reading.said); return; }
+              const { ratio } = reading;
               if (ratio < 4.5) miss(ratio, `at ${ratio.toFixed(2)}:1 (${accent} accent)`);
               let region = 'the site footer';
               for (let up: Node_ | null = node; up; up = up.parent) {
@@ -1136,7 +1200,7 @@ test('the work page and the shared page draw every text at 4.5:1, light and dark
               }
               const key = `${region}, ${dark ? 'dark' : 'light'} reader, ${mode} app`;
               if (ratio < (lowest.get(key)?.ratio ?? 99)) lowest.set(key, { ratio, where: `${where}, ${accent} accent` });
-            }
+            });
           }
         }
       }
@@ -1256,20 +1320,14 @@ test('the other native pages draw every text at 4.5:1 for a light and a dark rea
     collect(html);
     assert.ok(texts.length >= 3, `${route} was read (${texts.length} texts)`);
     for (const dark of [false, true]) {
+      const memos: Memos = new Map();
       for (const node of texts) {
-        let target: Node_ | null = node;
-        while (target && !['a', 'button', 'summary'].includes(target.tag)) target = target.parent;
-        for (const hover of target ? [null, target] : [null]) {
-          const styles = stylesOf(rules, node, dark, hover, new Map());
-          const paint = node.tag === 'text' ? styles.fill : styles.color;
-          const ink = paint === 'ua' ? null : rgbaOf(paint);
-          const where = `${route}, ${dark ? 'dark' : 'light'} reader: ${node.label}${hover ? ' (pointer over)' : ''}`;
+        eachReading(rules, node, dark, memos, (reading, label) => {
+          const where = `${route}, ${dark ? 'dark' : 'light'} reader: ${label}`;
           measured += 1;
-          if (!ink || styles.ground === 'ua') { misses.push(`${where} draws ${ink ? 'the browser’s own background' : `"${paint}"`}`); continue; }
-          const [a, b] = [light(over(ink, styles.ground)), light(styles.ground)];
-          const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-          if (ratio < 4.5) misses.push(`${where} at ${ratio.toFixed(2)}:1`);
-        }
+          if (!('ratio' in reading)) misses.push(`${where} ${reading.said}`);
+          else if (reading.ratio < 4.5) misses.push(`${where} at ${reading.ratio.toFixed(2)}:1`);
+        });
       }
     }
   }

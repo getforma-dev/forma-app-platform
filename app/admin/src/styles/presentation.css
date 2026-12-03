@@ -18,6 +18,8 @@
 /* The Ask panel inside a composed page takes the app's palette too. */
 .page.composed-app .context-ask { background:var(--app-panel);color:var(--app-ink);border-color:var(--app-control-line); }
 .page.composed-app .context-ask-form button { background:var(--app-accent);color:var(--app-on-accent); }
+/* APP-090 (review round 4): a field's placeholder draws the app's muted color. */
+.composed-app input::placeholder,.composed-app textarea::placeholder { color:var(--app-muted);opacity:1; }
 [data-app-accent=green] { --app-accent:#166534; } [data-app-accent=crimson] { --app-accent:#9f1239; } [data-app-accent=amber] { --app-accent:#92400e; } [data-app-accent=cyan] { --app-accent:#155e75; } [data-app-accent=violet] { --app-accent:#5b21b6; } [data-app-accent=rose] { --app-accent:#9d174d; } [data-app-accent=ice] { --app-accent:#075985; } [data-app-accent=slate] { --app-accent:#334155; }
 [data-app-mode=dark][data-app-accent=green] { --app-accent:#86efac; } [data-app-mode=dark][data-app-accent=crimson] { --app-accent:#fda4af; } [data-app-mode=dark][data-app-accent=amber] { --app-accent:#fcd34d; } [data-app-mode=dark][data-app-accent=cyan] { --app-accent:#67e8f9; } [data-app-mode=dark][data-app-accent=violet] { --app-accent:#c4b5fd; } [data-app-mode=dark][data-app-accent=rose] { --app-accent:#f9a8d4; } [data-app-mode=dark][data-app-accent=ice] { --app-accent:#bae6fd; } [data-app-mode=dark][data-app-accent=slate] { --app-accent:#cbd5e1; }
 [data-app-density=compact] { --app-gap:.75rem;--app-padding:.75rem; } [data-app-density=comfortable] { --app-gap:1.25rem;--app-padding:1.5rem; } [data-app-density=spacious] { --app-gap:2rem;--app-padding:2rem; }

@@ -276,6 +276,9 @@ button, input, select, textarea { font: inherit; }
 .page input, .page select { max-width: 100%; background: var(--forma-surface); color: var(--fg); }
 .page button { background: var(--fg); color: var(--bg); border-color: var(--fg); cursor: pointer; font-size: 14px; font-weight: 500; }
 .page button:hover { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+/* APP-090 (review round 4): a disabled control keeps its text at full strength,
+   never faded below 4.5:1, and shows its state with a dashed edge. */
+.page :is(button, input, select, textarea):disabled { opacity: 1; border-style: dashed; }
 .page form + form { margin-top: 12px; }
 .entry { max-width: 28rem; gap: 12px; }
 .entry label { font-size: 13px; }
