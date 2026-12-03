@@ -7,8 +7,8 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 3 | [APP-003: Qualify a 3.2 native canvas with the full required primitive library](../4-done/APP-003.md) | [PH01](../phases/PH01.md) | S01 | UX | P0 | M | Done | APP-001 |
 | 21 | [APP-019: Implement accessible drop/upload source cards](../0-backlog/APP-019.md) | [PH02](../phases/PH02.md) | S03 | UX | P1 | L | Backlog | APP-003, APP-017, APP-018 |
 | 27 | [APP-025: Link views by exact context and filter epoch](../0-backlog/APP-025.md) | [PH02](../phases/PH02.md) | S04 | UX | P1 | L | Backlog | APP-023, APP-024 |
-| 28 | [APP-026: Company home, spaces, catalogs, click/slash navigation](../3-in-review/APP-026.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | In review | APP-009, APP-010 |
-| 29 | [APP-027: Port measured canvas interaction and structured alternative](../0-backlog/APP-027.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Backlog | APP-003, APP-010 |
+| 28 | [APP-026: Company home, spaces, catalogs, click/slash navigation](../4-done/APP-026.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Done | APP-009, APP-010 |
+| 29 | [APP-027: Port measured canvas interaction and structured alternative](../4-done/APP-027.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Done | APP-003, APP-010 |
 | 30 | [APP-028: Complete the trusted native renderer catalog](../0-backlog/APP-028.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Backlog | APP-027 |
 | 31 | [APP-029: Verify accessible component states and equivalent focused workflows](../0-backlog/APP-029.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | M | Backlog | APP-028 |
 | 34 | [APP-081: Integrate linked views and evidence connections on the canvas](../0-backlog/APP-081.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | M | Backlog | APP-025, APP-027 |
@@ -38,7 +38,7 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 148 | [APP-147: Spike — what a component of an app is](../4-done/APP-147.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | S | Done | APP-120 |
 | 149 | [APP-148: Spike — what a widget is](../4-done/APP-148.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | S | Done | APP-103, APP-120 |
 | 150 | [APP-149: Spike — what a box is, and where it sits](../4-done/APP-149.md) | [PH08](../phases/PH08.md) | S14 | UX | P0 | S | Done | APP-108, APP-120 |
-| 151 | [APP-150: Favorite sections, and a way to go to one](../3-in-review/APP-150.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | S | In review | APP-142 |
+| 151 | [APP-150: Favorite sections, and a way to go to one](../4-done/APP-150.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | S | Done | APP-142 |
 | 152 | [APP-151: Middle-click zooms into focus, then Tab moves through the app](../3-in-review/APP-151.md) | [PH08](../phases/PH08.md) | S14 | UX | P2 | S | In review | APP-106, APP-142 |
 | 154 | [APP-153: Spike — why the library pane has four tabs](../4-done/APP-153.md) | [PH08](../phases/PH08.md) | S14 | UX | P1 | S | Done | APP-112, APP-122 |
 | 155 | [APP-155: One coherent app presentation on the canvas and at its own URL](../0-backlog/APP-155.md) | [PH09](../phases/PH09.md) | S15 | UX | P1 | L | Backlog | APP-139, APP-140, APP-142, APP-144, APP-146, APP-147, APP-154 |

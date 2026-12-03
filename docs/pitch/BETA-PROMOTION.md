@@ -73,7 +73,7 @@ The snapshot and the task start are journaled mutations with immutable receipts;
      - When the start receipt `promotions/<promotion id>/schema-migrate.json` names the task, it describes that task. It requires `lastStatus` `STOPPED`. ECS keeps a stopped task visible for at least an hour and then answers `MISSING` for its ARN. A running task is never missing, so `MISSING` for the receipt's own ARN also proves it stopped.
      - When the start is only an intent, it lists the tasks started by `forma-schema-release` with desired status `RUNNING`, then `STOPPED`, and describes every task either listing returns. Each must be `STOPPED` (or `MISSING`). If neither listing returns a task, none is running.
      - **If the task has not stopped**, the command refuses before any read and never stops the task. A task stopped from outside can stop on either side of its COMMIT, which leaves the outcome as unknown as before. Keep the lock and the services stopped, and run the command again every few minutes. Each migration statement is bounded (`statement_timeout` 30 s, `lock_timeout` 5 s), so a healthy migration ends within minutes. A task still running after an hour needs a separately reviewed operator decision, and stopping it is an AWS mutation that needs Victor's approval.
-  3. **Read the schema version, read-only, with the operator command** ([APP-201](../../Tickets/0-backlog/APP-201.md)):
+  3. **Read the schema version, read-only, with the operator command** ([APP-201](../../Tickets/4-done/APP-201.md)):
 
      ```bash
      python -m ops.promotion.maintenance inspect --state-bucket "$PROMOTION_STATE_BUCKET"

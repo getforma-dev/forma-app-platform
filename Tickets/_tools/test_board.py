@@ -32,14 +32,18 @@ SPLIT = ('APP-187', 'APP-188', 'APP-205', 'APP-209', 'APP-211', 'APP-213', 'APP-
 REMARKED = ['APP-096', 'APP-140', 'APP-105', 'APP-097', 'APP-124', 'APP-193']
 
 
+# The day a clause moved: any ISO date (YYYY-MM-DD), not one pass's date.
+ISO_DATE = r'\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])'
+
+
 def moved(target, clause):
     """The line a source ticket keeps where a clause left for `target`, in any status folder:
-    "- Moved … to [target](…) (the box is there now): clause", or the clause itself marked
-    "- [~] clause — *Carried … to [target](…".
+    "- Moved <date> to [target](…) (the box is there now): clause", or the clause itself marked
+    "- [~] clause — *Carried <date> to [target](…", with <date> any ISO date.
     """
     link = r'\[' + target + r'\]\((?:\.\./\d-[a-z-]+/)?' + target + r'\.md\)'
-    return re.compile(r'^(?:- Moved 2026-12-02 to ' + link + r' \(the box is there now\): ' + re.escape(clause) + '$'
-                      + r'|- \[~\] ' + re.escape(clause) + r' — \*Carried 2026-12-02 to ' + link + ')', re.M)
+    return re.compile(r'^(?:- Moved ' + ISO_DATE + ' to ' + link + r' \(the box is there now\): ' + re.escape(clause) + '$'
+                      + r'|- \[~\] ' + re.escape(clause) + r' — \*Carried ' + ISO_DATE + ' to ' + link + ')', re.M)
 
 
 def minimal_ticket(checks):
@@ -129,7 +133,25 @@ class MovedClauses(unittest.TestCase):
         source = ticket('APP-105').read_text()
         for source_id, _, text in lines:
             self.assertEqual(source_id, 'APP-105')
-            self.assertRegex(source, re.compile(r'^- \[~\] ' + re.escape(text) + r' — \*Carried 2026-12-02 to \[APP-243\]\(', re.M))
+            self.assertRegex(source, re.compile(r'^- \[~\] ' + re.escape(text) + r' — \*Carried ' + ISO_DATE + r' to \[APP-243\]\(', re.M))
+
+    def test_a_moved_line_may_carry_any_iso_date_but_not_a_changed_word_or_a_tick(self):
+        clause = 'Victor sees the note on a student\'s page.'
+        rule = moved('APP-235', clause)
+        for date in ('2026-12-02', '2026-12-03', '2027-01-15'):
+            self.assertRegex(f'- Moved {date} to [APP-235](../0-backlog/APP-235.md) (the box is there now): {clause}', rule)
+            self.assertRegex(f'- [~] {clause} — *Carried {date} to [APP-235](APP-235.md) (the box is there now).*', rule)
+        for line in [
+            '- Moved 2026-12-03 to [APP-235](../0-backlog/APP-235.md) (the box is there now): Victor sees the note on a pupil\'s page.',
+            '- Moved 2026-12-03 to [APP-235](../0-backlog/APP-235.md) (the box is there now): Victor sees the note on a student\'s page',
+            f'- [x] {clause} — *Carried 2026-12-03 to [APP-235](APP-235.md) (the box is there now).*',
+            f'- [ ] {clause} — *Carried 2026-12-03 to [APP-235](APP-235.md) (the box is there now).*',
+            f'- Moved 2026-12-3 to [APP-235](../0-backlog/APP-235.md) (the box is there now): {clause}',
+            f'- Moved 2026-13-03 to [APP-235](../0-backlog/APP-235.md) (the box is there now): {clause}',
+            f'- Moved Dec 3 to [APP-235](../0-backlog/APP-235.md) (the box is there now): {clause}',
+            f'- Moved 2026-12-03 to [APP-241](../0-backlog/APP-241.md) (the box is there now): {clause}',
+        ]:
+            self.assertNotRegex(line, rule, line)
 
     def test_app_187_does_not_tick_a_test_notification_that_was_never_recorded(self):
         ticked = [l for l in ticket('APP-187').read_text().splitlines() if l.startswith('- [x] ')]

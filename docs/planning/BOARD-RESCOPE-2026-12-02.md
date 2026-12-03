@@ -136,3 +136,61 @@ The coordinator made these calls under Victor's 2026-11-28 delegation; this part
 
 **Counts for this part.** Closed: 17 (APP-097, APP-123, APP-124, APP-188, APP-202, APP-204, APP-205, APP-206, APP-207, APP-211, APP-212, APP-215, APP-217, APP-223, APP-224, APP-225, APP-226). New: 3 (APP-241, APP-242, APP-243). Clauses moved: two to APP-235 (from APP-188 and APP-205), two to APP-241, two to APP-243, two to APP-076.
 
+
+## Pass 3 (2026-12-03)
+
+This pass closes tickets whose work lands with [PR #188](https://github.com/getforma-dev/forma-app-platform/pull/188), "Integration 2026-12-03" (branch `integration/2026-12-03`, head `c0e2262c`). That PR carries 21 pull requests, each reviewed independently and each ending GO or GO_WITH_NITS. The coordinator made these calls under Victor's 2026-11-28 delegation. The conventions of passes 1 and 2 still apply. This pull request is stacked on #188: "landed on main via #188" in a closing line becomes true when #188 merges, and this pull request merges after it. No application code, migration, contract or deployment changed. No AWS call was made, and no live model call. The only reads were `gh pr view` and `gh variable list` on the repository.
+
+**What decides a closing.** A ticket closes only if three things hold: every acceptance box is ticked with evidence, or is `- [~]` or moved with a dated note; every predecessor is Done; and the ticket's own Verification asks for nothing that is missing. Review verdicts come from #188's constituent table. Their texts are in the coordinator's review record, not in this repository. Where a box asks for a review, its tick says that.
+
+### Closed: 7
+
+| Ticket | Pull request (review) | What closed it |
+| --- | --- | --- |
+| [APP-150](../../Tickets/4-done/APP-150.md) | #165 (GO_WITH_NITS) | All four boxes ticked with named tests; APP-142 Done. |
+| [APP-026](../../Tickets/4-done/APP-026.md) | #178 (GO_WITH_NITS) | All three boxes ticked; the browser look is on APP-235. |
+| [APP-027](../../Tickets/4-done/APP-027.md) | #181 (GO_WITH_NITS) | Boxes 1 and 3 ticked, box 2 carried to APP-235. #188's branch ran the `canvas` campaign that the review asked for. |
+| [APP-201](../../Tickets/4-done/APP-201.md) | #168 (GO_WITH_NITS, Tier A recheck after NO_GO) | Box 5 is ticked today from that recheck and from the runbook's fix-forward step 3, which names `maintenance read-schema-version`. |
+| [APP-203](../../Tickets/4-done/APP-203.md) | #175 (GO_WITH_NITS) | Box 5 is ticked today. The NO_GO review file is in `evidence/APP-203/`, and the recheck is #175's review: no blocker or major. The `participation` campaign passed on #188's branch. |
+| [APP-208](../../Tickets/4-done/APP-208.md) | #131 (implementation) | Every box was already ticked; APP-203 was its last predecessor. |
+| [APP-213](../../Tickets/4-done/APP-213.md) | #131, widened by #175 | Every item was already ticked or moved; APP-203 was its last predecessor. |
+
+**Done: 111 before, 118 after** (`board.py render`: 244 tickets).
+
+### Not closed, and what remains
+
+Each ticket below has a dated 2026-12-03 Log line that names exactly what remains.
+
+| Ticket | What remains |
+| --- | --- |
+| APP-151 (#169) | Every box is ticked, but its Verification asks for Victor's hand QA before the merge. No hand QA is recorded. |
+| APP-221 (#161, on `main`) | Every box is ticked, but no independent review of #161 is recorded anywhere. |
+| APP-233 (#167) | Box 3: the operator's 5xx check after the release. |
+| APP-236 (#174) | Box 4: the operator's check on beta after the release. APP-213 is now Done. |
+| APP-237 (#177) | Box 8. `gh variable list` shows only `PROMOTION_ENABLED`. **`GENUI_AWS_ACCOUNT`, `GENUI_RDS_HOST` and `GENUI_RDS_RESOURCE_ID` do not exist**, yet beta-promote reads them, and the box says they come before the merge. This is Victor's repository-settings step. |
+| APP-219 (#179) | All three boxes, which are not yet matched to evidence. |
+| APP-107 (#180) | Boxes 1 and 2 need real Haiku runs. Predecessors APP-099 and APP-100 are not Done. |
+| APP-019 (#182) | Boxes 1 to 3. Predecessors APP-017 and APP-018 are not Done. |
+| APP-030 (#183) | Predecessors APP-028 and APP-029 are not Done. Every box is ticked or moved. |
+| APP-086 (#184) | Boxes 3 to 5 (the managed half). Predecessor APP-078 is not Done. |
+| APP-113 (#187) | Predecessors APP-099, APP-100 and APP-107 are not Done. Every box is ticked. |
+| APP-229, APP-230 (#163) | The managed path on the dev stand and release H. For APP-230, also the deletion rehearsal and Victor's review of the reply template. |
+| APP-216 | Part 1's code is in #160, but its box has no break-and-restore or transmit-rate evidence. Parts 2 and 3 are not started. |
+| APP-228 | Box 1 is ticked today from a local run of the renewal and preflight tests (20 and 48 OK). Its `Branch / PR` field now names #159. Boxes 2 to 5 are release H itself, which is Victor's run. |
+| APP-015 (#172), APP-222, APP-231, APP-238, APP-239 (#173), APP-232 (#170) | The designs and the memo land. The builds remain, and so does APP-232's decision. That decision spends money, so it is Victor's. |
+| APP-209 | Box 1. APP-205 and APP-207 have no review files. Release C went out as a contract-only release ([record](../../evidence/APP-209/CONTRACT-RELEASE.md)), not as the "digest equals the live baseline" normal release that the box describes. Closing needs those review files, or a recorded decision that covers them, and a recorded re-scope of that part of the box. |
+| APP-099 | Pass 2 did not close it because of **box 2**, not the clause moved to APP-241. A non-token-shaped credential is refused in 0.04 to 0.18 ms; a well-shaped token takes 56 to 67 ms. Closing needs a recorded decision that accepts the shape-only difference, or code that equalises it. Until then APP-100, APP-105, APP-107, APP-113 and APP-129 stay open. |
+
+### The integrator's open points
+
+1. **APP-097's open APP-113 item.** The brief named a new APP-245 for it, but **APP-245 already exists**. PR #183 created it ("Prove source references and a missing reference target on a general definition", order 247), and #188 carries it. No ticket was created and no box moved. The item stays open in [APP-097](../../Tickets/4-done/APP-097.md), with a Log line, until a free number is assigned. No other number was used.
+2. **The moved-clause date.** `Tickets/_tools/test_board.py` now accepts any ISO date (`ISO_DATE`, a valid `YYYY-MM-DD`) in a "Moved" line and in a "Carried" note, including the APP-243 check, where it had read only 2026-12-02. The rule is otherwise unchanged. A new test, `test_a_moved_line_may_carry_any_iso_date_but_not_a_changed_word_or_a_tick`, accepts three dates. It refuses a changed word, a missing final full stop, a `- [x]` or `- [ ]` carried line, a malformed date, a month 13 and the wrong target. Two broken versions were tried once each: with `ISO_DATE` set to `.+` and to the literal `2026-12-02`, the new test fails. Restored, all 11 tests pass. APP-030's "Moved 2026-12-02" line is left as it is.
+3. **APP-242** is untouched, because another branch owns it.
+4. **APP-203's campaign record.** A Log line says that `evidence/APP-203/participation-campaign-2026-12-02.json` predates the `Refused(Locked)` answer.
+
+**Follow-ups that now sit only in Done tickets' Logs.** These add to pass 2's list:
+- APP-203's operator read of stored `\u0000` revisions. It is not yet a step in the release H checklist.
+- APP-203 review findings 4 to 8, and the U+0000 edition question meant for APP-242.
+- APP-208's record-components load sensitivity (APP-204 review nit 15).
+- APP-027's `restoreAppViews` NIT.
+- APP-026's three review follow-ups.
