@@ -28,6 +28,37 @@ test('shortcuts stand down while another modal owns the keyboard (finding 2)', a
   assert.equal(modalOwnsKeys(key(null), hiddenLayer), false);
 });
 
+test('the canvas key handler does nothing while a modal is open (finding 2, at the handler)', async () => {
+  // The guard above is only half of the fix: `onKey` must consult it. Before
+  // the fix `onKey` checked focus mode alone, so H (and Delete) ran behind the
+  // file viewer. This drives the real handler through `startControls`.
+  const controls = await import('../src/canvas/controls.ts');
+  let modal = true;
+  const handTool = { dataset: { tool: 'hand' }, pressed: '', setAttribute(_name: string, value: string) { this.pressed = value; } };
+  const document_ = {
+    getElementById: () => null,
+    querySelector: (selector: string) => (modal && selector.includes('[data-modal-above]') ? {} : null),
+    querySelectorAll: (selector: string) => (selector.includes('data-tool') ? [handTool] : []),
+    addEventListener: () => undefined,
+  };
+  (globalThis as { document?: unknown }).document = document_;
+  controls.startControls(document_ as unknown as Document);
+  const press = (name: string) => {
+    const event = { key: name, code: `Key${name.toUpperCase()}`, target: null, defaultPrevented: false, isComposing: false,
+      shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, composedPath: () => [],
+      preventDefault() { this.defaultPrevented = true; } };
+    controls.onKey(event as unknown as KeyboardEvent);
+    return event;
+  };
+  // The file viewer is open: H is not taken and the hand tool stays off.
+  assert.equal(press('h').defaultPrevented, false, 'no shortcut behind the modal');
+  assert.equal(handTool.pressed, '');
+  // Closed: the same key switches to the hand tool.
+  modal = false;
+  assert.equal(press('h').defaultPrevented, true);
+  assert.equal(handTool.pressed, 'true');
+});
+
 test('a dock card shown over a pending one settles it (finding 3)', async () => {
   const { showDockCard } = await import('../src/canvas/dock-card.ts');
   let shown: unknown = null;
