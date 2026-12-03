@@ -201,7 +201,7 @@ class AdmissionTests(unittest.TestCase):
             if s == 'ecs' and o == 'run_task' and self.aws.results:
                 command = a['overrides']['containerOverrides'][0]['command']
                 self.aws.results[0][1]['code_digest'] = command[command.index('--code-digest') + 1]
-                if '--note' in command:  # APP-230 item 8: as an operator image before APP-230 item 8 prints it, the note echoed
+                if '--note' in command:  # APP-246: as an operator image before APP-246 prints it, the note echoed
                     self.aws.results[0][1]['note'] = command[command.index('--note') + 1]
             return original(s, o, a)
         self.aws._call = bind
@@ -212,7 +212,7 @@ class AdmissionTests(unittest.TestCase):
         trial, public = self.run_issue()
         self.assertEqual((public['status'], public['issued'], public['failed'], public['not_issued']), ('issued', 2, 0, 0))
         self.assertEqual((public['capabilities_before'], public['capabilities_max'], public['input_cleared']), (0, 128, True))
-        # The one-shot input: written once with both entries, then the empty document twice (ADR-003, APP-230 item 8), in that order.
+        # The one-shot input: written once with both entries, then the empty document twice (ADR-003, APP-246), in that order.
         self.assertEqual([arn for arn, _ in self.aws.puts], [INPUT_ARN, INPUT_ARN, INPUT_ARN])
         written = json.loads(self.aws.puts[0][1])
         self.assertEqual(written['format'], 'forma:operator-invitation-input:v1')
@@ -275,7 +275,7 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(run['response']['tasks'][0]['overrides']['containerOverrides'][0]['command'], redacted)
             self.assertEqual(stopped['command'], redacted)
             self.assertEqual(dict(run['request'], overrides=None), dict(request, overrides=None))
-            # APP-230 item 8: the task's printed result echoed the note (the fake prints it as the operator did); the stopped
+            # APP-246: the task's printed result echoed the note (the fake prints it as the operator did); the stopped
             # receipt keeps the result with that one value redacted and every other field as printed.
             printed = self.aws.tasks[stopped['task_arn']][1]
             self.assertEqual(printed['note'], notes[index])
@@ -338,7 +338,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(len(record['codes']), 2)
 
     def test_one_empty_put_is_not_a_clear_the_address_bearing_version_must_leave_every_stage(self):
-        """APP-230 item 8 (ADR-003): emptying the input takes two puts, because one only moves the address-bearing version
+        """APP-246 (ADR-003): emptying the input takes two puts, because one only moves the address-bearing version
         to AWSPREVIOUS. A lost second put, or a staged version the front did not write, leaves `input_cleared` false
         and the command refuses, with the codes kept in the private file."""
         trial = self.trial()
@@ -373,7 +373,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual((staged['staged_versions'], staged['cleared_versions']), (['v-foreign', 'v2', 'v3'], ['v2', 'v3']))
 
     def test_a_denied_stage_check_after_both_empty_puts_refuses_with_its_own_text(self):
-        """APP-230 item 8 review: an operator identity without secretsmanager:DescribeSecret on the input. Both empty
+        """APP-246 review: an operator identity without secretsmanager:DescribeSecret on the input. Both empty
         puts land, `input_cleared` is false and the refusal says the stages are unconfirmed, not that a leftover exists."""
         trial = self.trial()
         self.aws.results = self.issue_results(2)
@@ -395,7 +395,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual((staged['staged_versions'], staged['cleared_versions'], staged['check_error']), (None, ['v2', 'v3'], 'PermissionError'))
 
     def test_the_clear_needs_two_distinct_version_ids_and_an_empty_current_value(self):
-        """APP-230 item 8 review: each conjunct of the clear's verdict is proven. A put response without a VersionId,
+        """APP-246 review: each conjunct of the clear's verdict is proven. A put response without a VersionId,
         or two puts answering one id, with describe_secret showing nothing staged, is not a clear; nor is a clean
         stage map whose current value is not the empty document."""
         def run(patch_call):
@@ -439,7 +439,7 @@ class AdmissionTests(unittest.TestCase):
         run(current_not_empty)
 
     def test_a_written_put_whose_receipt_fails_is_still_cleared(self):
-        """APP-230 item 8 review: the input put lands but its receipt write fails. The addresses would stay AWSCURRENT;
+        """APP-246 review: the input put lands but its receipt write fails. The addresses would stay AWSCURRENT;
         the put sits inside the try, so the finally empties the secret twice and the command still refuses."""
         trial = self.trial()
         self.aws.results = self.issue_results(2)
@@ -459,7 +459,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual((record['status'], record['input_cleared'], len(record['codes'])), ('incomplete', True, 2))
 
     def test_list_keeps_every_note_out_of_its_receipts_and_gives_them_to_the_caller(self):
-        """APP-230 item 8 (final recheck of PR #163, MINOR 1): every code in a list result carries its note beside the
+        """APP-246 (final recheck of PR #163, MINOR 1): every code in a list result carries its note beside the
         redeemer's principal id. The caller's output keeps the notes; the list's stopped receipt carries every one
         as `[redacted]`, and a code with no note keeps its null."""
         trial = self.trial()

@@ -219,7 +219,7 @@ class PureTests(unittest.TestCase):
 
     def test_issue_with_a_note_binds_it_to_the_insert_and_the_result(self):
         """With the column present (mocked: the proof of the real schema is begin()'s), the note is the
-        INSERT's last parameter and the printed result says a note was stored without its text (APP-230 item 8);
+        INSERT's last parameter and the printed result says a note was stored without its text (APP-246);
         without the column nothing is written."""
         import datetime as dt
         parser = op.parser()
@@ -845,7 +845,7 @@ class DatabaseTests(OperatorDatabase, unittest.TestCase):
 
     def test_issue_note_is_stored_once_0023_is_applied(self):
         """The real-user trial (W3, release B): this tree's schema carries 0023's access_codes.note, so a note
-        is stored on the code, shown by list, and never printed by the issue (APP-230 item 8). Before 0023 a note refuses
+        is stored on the code, shown by list, and never printed by the issue (APP-246). Before 0023 a note refuses
         note_unsupported before any write: test_issue_with_a_note_binds_it_to_the_insert_and_the_result
         (the column probe mocked absent), whose probe test_issue_note_is_bounded_and_chooses_the_0023_insert pins."""
         self.ensure_backfill()

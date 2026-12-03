@@ -275,7 +275,7 @@ ROLE_DOMAIN = b"forma:member-role:v1"
 # access_codes.note once migration 0023 adds that column (the real-user trial, W1).
 # Before it, a note refuses `note_unsupported` before any write. Never an address.
 NOTE_BYTES_MAX = 200
-# APP-230 item 8 (final recheck of PR #163): the issue result says a note was stored without
+# APP-246 (final recheck of PR #163): the issue result says a note was stored without
 # printing it. The managed task's printed result goes to the operator log for a month
 # and into the back office's receipts; the caller already holds the note it passed.
 # Effective on the beta from the first app release whose operator image carries it;

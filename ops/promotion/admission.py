@@ -138,7 +138,7 @@ def redact_notes(value):
 
 
 def redact_result_notes(value):
-    """A deep copy of a task's printed result with the value of every `note` key replaced (APP-230 item 8, the final
+    """A deep copy of a task's printed result with the value of every `note` key replaced (APP-246, the final
     recheck of PR #163): the issue result echoes the code's note and every code in a list result carries its
     note, and a stopped receipt is immutable. The caller's own output still gets the result as printed."""
     if isinstance(value, dict):
@@ -174,7 +174,7 @@ def stack_ready(stack, organization, state):
 
 
 class StageCheckUnreadable(Exception):
-    """Both empty puts of the invitation input landed, but `describe_secret` raised (APP-230 item 8 review)."""
+    """Both empty puts of the invitation input landed, but `describe_secret` raised (APP-246 review)."""
 
 
 class Trial:
@@ -274,7 +274,7 @@ class Trial:
         return response.get('VersionId')
 
     def clear_input(self, arn):
-        """Empty the one-shot invitation input as ADR-003 says (APP-230 item 8): two puts of the empty document, each with
+        """Empty the one-shot invitation input as ADR-003 says (APP-246): two puts of the empty document, each with
         its own client request token, because one put only moves the address-bearing version to AWSPREVIOUS; the
         second moves it out of every staging label. True only when both puts returned two distinct version ids,
         `describe_secret` shows no version but those two carrying a stage, and the current value is the empty document.
@@ -339,7 +339,7 @@ class Trial:
         _write(output, record)  # The codes exist on disk before anything reaches AWS.
         issued = failed = 0
         try:
-            # Inside the try (APP-230 item 8 review): a put that lands but whose response or receipt fails still leaves
+            # Inside the try (APP-246 review): a put that lands but whose response or receipt fails still leaves
             # the addresses as AWSCURRENT, so the finally clears after an ambiguous write too.
             self.put_secret(input_arn, text, 'invitation-input-written')
             for index, entry in enumerate(record['codes']):
