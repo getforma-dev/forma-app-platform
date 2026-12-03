@@ -293,6 +293,29 @@ class EngineChild(unittest.TestCase):
             result = self.child(self.request(query))
             self.assertEqual((result["outcome"], result["reason"]), ("refused", "ratio_refused"), label)
             self.assertEqual(set(result), {"outcome", "reason", "elapsed_ms"}, label)
+        # APP-020 review: a `sum` of money (minor units) or decimal (a scaled coefficient) is no
+        # operand, as numerator or as denominator: the ratio column would drop the exponent or the
+        # scale ($12.50 over 2 rows read as 625). A `count` of the same field and a `sum` of an
+        # integer field stay operands. Refused when the query is compiled, before any row is read.
+        fields = query_engine.FIELDS + [
+            {"id": "amount", "value_type": {"type": "money", "currency": "USD", "minor_unit_exponent": 2}, "nullable": False},
+            {"id": "share", "value_type": {"type": "decimal", "scale": 4, "unit": "percent"}, "nullable": False}]
+        measures = self.aggregate(total_bytes=("sum", "bytes"), spend=("sum", "amount"), shares=("sum", "share"),
+                                  payments=("count", "amount"))
+        by = lambda measure: {"type": "measure", "id": measure}  # noqa: E731
+        for label, operation in {
+            "a money sum": self.ratio("spend", by("payments")),
+            "a decimal sum": self.ratio("shares", by("payments")),
+            "a money sum as the denominator": self.ratio("total_bytes", by("spend")),
+            "a decimal sum as the denominator": self.ratio("total_bytes", by("shares")),
+            "a money sum over the window minutes": self.ratio("spend"),
+        }.items():
+            with self.assertRaises(query_engine.Refused, msg=label) as refusal:
+                query_engine.compile_plan(self.typed(measures, operation), "unread.parquet", fields=fields)
+            self.assertEqual(str(refusal.exception), "ratio_refused", label)
+        for operation in (self.ratio("payments", by("total_bytes")), self.ratio("total_bytes", by("payments")), self.ratio("payments")):
+            derived = query_engine.compile_plan(self.typed(measures, operation), "unread.parquet", fields=fields)[2]
+            self.assertEqual([ratio["output"] for ratio in derived["ratios"]], ["rate"])
 
     def test_ratio_cells_are_bounded_exact_text(self):
         derived = {"hidden": ["_unknown_0"], "ratios": [{"output": "rate", "numerator": "n", "measure": "d"}]}

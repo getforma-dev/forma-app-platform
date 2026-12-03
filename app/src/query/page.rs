@@ -281,6 +281,11 @@ fn currency_prefix(currency: &str) -> String {
     }
 }
 
+/// What a released card of a view with its own window says (APP-020 review):
+/// the page's time range does not change it.
+pub const OWN_WINDOW_NOTE: &str =
+    "This view has its own time range. The time range you choose does not change it.";
+
 /// An exact engine value as its column type displays it (APP-093 review
 /// M4): money minor units as currency (`26262004`, USD, 2 → `$262,620.04`),
 /// a decimal coefficient at its scale, an integer digit-grouped; text
@@ -543,6 +548,11 @@ pub fn card(view: &WorkView, outcome: Outcome<'_>) -> CardProps {
                 "empty"
             } else {
                 card.ready = true;
+                if view.own_window {
+                    // The page's time range was not sent to this view
+                    // (`routes::view_parameters`); the card says so.
+                    card.message = OWN_WINDOW_NOTE.into();
+                }
                 let integer = |column: usize| {
                     result
                         .columns
@@ -721,7 +731,7 @@ pub(crate) fn document_parts(
         let view = views.iter().find(|view| view.id == part.id).cloned().or_else(|| {
             (!matches!(part.kind.as_str(), "form" | "note") && !super::record_routes::is_record_kind(&part.kind)).then(|| card(&WorkView {
                 id: part.id.clone(), title: part.title.clone(), kind: part.kind.clone(),
-                integer_columns: Vec::new(), column_types: Default::default(),
+                integer_columns: Vec::new(), column_types: Default::default(), own_window: false,
             }, Outcome::Failed(Reason::NotQualified)))
         });
         PartProps {

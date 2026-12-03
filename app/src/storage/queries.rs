@@ -393,6 +393,23 @@ impl Parameters {
     }
 }
 
+/// The outline of an admitted definition, for tests outside this module.
+#[cfg(test)]
+pub(crate) fn tests_outline(admitted: &admission::AdmittedDefinition) -> WorkOutline {
+    outline(&admitted.canonical).expect("an admitted definition has an outline")
+}
+
+/// What [`Parameters::apply`] answers for request `parameters`, for tests
+/// outside this module (`query::routes::view_parameters`, APP-020 review).
+#[cfg(test)]
+pub(crate) fn effective_query(
+    parameters: &Value,
+    stored: &Value,
+    fields: &[Value],
+) -> Option<Value> {
+    parse_parameters(parameters)?.apply(stored, fields)
+}
+
 fn local_id(value: &str) -> bool {
     let bytes = value.as_bytes();
     (1..=64).contains(&bytes.len())
@@ -915,6 +932,11 @@ pub struct WorkView {
     /// of the stored query over its input's contract fields): how the page
     /// and the canvas display each value (APP-093 review M4).
     pub column_types: BTreeMap<String, ColumnType>,
+    /// The stored query declares its own `window` (the Northstar `rate`
+    /// view). [`Parameters::apply`] refuses a window parameter for such a
+    /// view, so the work page and the canvas send it none: it runs over its
+    /// declared window and keeps the destination filter (APP-020 review).
+    pub own_window: bool,
 }
 /// Trusted presentation metadata from the pinned, re-admitted definition.
 /// This grants no query or command authority. Unsupported data views remain
@@ -1040,6 +1062,7 @@ fn outline(content: &[u8]) -> Result<WorkOutline> {
                 kind: label(view.get("kind"))?,
                 integer_columns: integer_backed(&column_types).into_iter().collect(),
                 column_types,
+                own_window: query.get("window").is_some(),
             });
         }
     }
@@ -2006,7 +2029,7 @@ mod tests {
             {"id": "destinations", "title": "destinations", "kind": "table", "query": {"inputs": ["events", "inventory"], "operations": [{"type": "lookup"}]}},
             {"id": "record_observation", "title": "record observation", "kind": "form"},
             // Edition two's `rate`: one input and a ratio, which the engine runs (APP-020).
-            {"id": "rate", "title": "rate", "kind": "summary", "query": {"inputs": ["events"], "operations": [{"type": "aggregate", "group_by": [], "measures": [{"id": "total_bytes", "operation": "sum", "field": {"input_id": "events", "field_id": "bytes"}}]}, {"type": "ratio", "output_field": "bytes_per_minute", "output_unit": "byte_per_minute"}]}},
+            {"id": "rate", "title": "rate", "kind": "summary", "query": {"inputs": ["events"], "operations": [{"type": "aggregate", "group_by": [], "measures": [{"id": "total_bytes", "operation": "sum", "field": {"input_id": "events", "field_id": "bytes"}}]}, {"type": "ratio", "output_field": "bytes_per_minute", "output_unit": "byte_per_minute"}], "window": {"start": "2026-10-22T10:00:00Z", "end": "2026-10-22T10:10:00Z", "bounds": "half_open"}}},
             // One input, but an operator outside the engine's set stays unlisted (m10).
             {"id": "joined", "title": "joined", "kind": "table", "query": {"inputs": ["events"], "operations": [{"type": "lookup"}]}},
             {"id": "timeline", "title": "timeline", "kind": "timeline", "query": {"inputs": ["events"], "operations": [{"type": "time_bucket"}, {"type": "aggregate"}, {"type": "sort"}, {"type": "limit"}]}}
@@ -2034,6 +2057,16 @@ mod tests {
             )])
         );
         assert!(listed.views[2].integer_columns.is_empty());
+        // Only `rate` declares its own window: the page and the canvas send
+        // it no window parameter (APP-020 review).
+        assert_eq!(
+            listed
+                .views
+                .iter()
+                .map(|v| v.own_window)
+                .collect::<Vec<_>>(),
+            [false, false, true, false]
+        );
         assert_eq!(
             outline(&admission::encode(&json!({"views": []})).unwrap()),
             Err(Error::Unavailable)

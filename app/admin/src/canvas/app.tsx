@@ -66,6 +66,7 @@ type Card = {
   message: string;
   query: string;
   integerColumns: string;
+  ownWindow: boolean;
   hasInsight: boolean;
   insightLabel: string;
   insight: string;
@@ -527,6 +528,7 @@ function Canvas(props: CanvasProps) {
                   data-state={card.state}
                   data-query={card.query}
                   data-integers={card.integerColumns}
+                  data-own-window={card.ownWindow}
                   aria-label={card.title}
                 >
                   <header class="cv-card-head">

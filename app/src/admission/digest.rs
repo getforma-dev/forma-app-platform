@@ -99,6 +99,14 @@ pub fn normalized_rows<'a>(
 /// spelling each (admission refuses `+7`, `007` and a zone offset), so none is
 /// rewritten. Normalizing a normal form changes nothing.
 ///
+/// Because `inputs` is sorted, its order carries nothing: `inputs[0]` of a
+/// normal form is the first id in byte order, not "the primary input".
+/// Single-input views are the only ones that run today, so readers of
+/// `inputs[0]` (`storage::Parameters::apply`, `storage::view_query`) are
+/// safe. When `lookup` runs (APP-020 clause 1), it must name each side by its
+/// field references (`left.input_id`, `right.input_id`), never by position
+/// in `inputs` (APP-020 review).
+///
 /// The value is not judged here: admission did that. A value that is not a
 /// query object with an `inputs` array of strings and an `operations` array
 /// is refused.

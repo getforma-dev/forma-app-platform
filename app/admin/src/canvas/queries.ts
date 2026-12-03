@@ -57,6 +57,17 @@ export function parametersOf(form: HTMLFormElement | null): Parameters | null {
   return parameters;
 }
 
+/**
+ * The group's parameters as `card` takes them (`routes::view_parameters`,
+ * APP-020 review): a card whose view declares its own window
+ * (`data-own-window`) runs over that window. The server refuses a window
+ * parameter for it, so none is sent; the destination filter still is.
+ */
+export function parametersFor(card: HTMLElement, parameters: Parameters): Parameters {
+  if (card.dataset.ownWindow !== 'true' || !parameters.window) return parameters;
+  return parameters.destination ? { destination: parameters.destination } : {};
+}
+
 const NO_NUMBER = 'No number is shown.';
 const WINDOW = 'That time range isn’t valid: the start must come before the end.';
 function failure(status: number, code: string): [string, string, string] {
@@ -101,7 +112,7 @@ export async function runView(card: HTMLElement, parameters: Parameters, request
           credentials: 'same-origin',
           cache: 'no-store',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ parameters }),
+          body: JSON.stringify({ parameters: parametersFor(card, parameters) }),
         })
         : Promise.resolve(null)));
     } catch {

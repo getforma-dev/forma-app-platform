@@ -175,6 +175,74 @@ fn log_mentions(needle: &str) -> bool {
     String::from_utf8_lossy(&LOG.get().unwrap().lock().unwrap()).contains(needle)
 }
 const FIXTURE_BUNDLE: &str = "contracts/fixtures/impl-2026-10-28.1/northstar.json";
+/// APP-020 review: an app of its own for the definition with a `rate` view.
+const RATE_APP: &str = "00000000-0000-4000-8000-0000000020a1";
+/// tenant_seed.SPACE and tenant_seed.OWNER_PUBLISH_POLICY (version 1).
+const SPACE: &str = "00000000-0000-4000-8000-000000000384";
+const OWNER_POLICY: &str = "00000000-0000-4000-8000-0000000000e0";
+/// The Northstar definition this campaign's uploaded revision fits (edition
+/// impl-2026-10-28.1: the input contracts the seeded sources carry), with the
+/// current edition's `rate` view added: a `sum` over the ten-minute window the
+/// view itself declares and a `ratio` over that window's minutes (S02's
+/// 114,000 bytes a minute). Edition 1 does not register the `window_minutes`
+/// denominator, so the same ten minutes are its registered `constant`; the
+/// window the view declares, which is what this fixture is for, is unchanged.
+/// The envelope is re-scoped to this organization and to [`RATE_APP`].
+fn rate_definition() -> Value {
+    let read = |path: &str| -> Value {
+        serde_json::from_slice(&std::fs::read(repository().join(path)).unwrap()).unwrap()
+    };
+    let mut definition = read(FIXTURE_BUNDLE)["definition"].clone();
+    let current = read("contracts/fixtures/northstar.json");
+    let mut rate = current["definition"]["content"]["views"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|view| view["id"] == "rate")
+        .expect("the current edition's rate view")
+        .clone();
+    assert_eq!(
+        rate["query"]["window"],
+        json!({"start": "2026-10-22T10:00:00Z", "end": "2026-10-22T10:10:00Z", "bounds": "half_open"}),
+        "rate declares its own ten-minute window"
+    );
+    let ratio = &mut rate["query"]["operations"][1];
+    assert_eq!(ratio["denominator"], json!({"type": "window_minutes"}));
+    ratio["denominator"] = json!({"type": "constant", "value": "10", "unit": "minute"});
+    definition["organization_id"] = json!(ORG);
+    definition["app_id"] = json!(RATE_APP);
+    let content = &mut definition["content"];
+    content["views"].as_array_mut().unwrap().push(rate);
+    content["default_layout"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"view_id": "rate", "column": 0, "row": 5, "width": 12}));
+    let content = crate::admission::encode(&definition["content"]).unwrap();
+    definition["digest"] = json!(crate::admission::digest::digest(
+        crate::admission::digest::APP_DEFINITION,
+        &content
+    ));
+    definition
+}
+
+/// The campaign's `rate` definition admits and lists `rate` as a view with
+/// its own window (no database; the campaign below runs it).
+#[test]
+fn the_rate_definition_admits_and_lists_a_view_with_its_own_window() {
+    let admitted =
+        crate::admission::admit_definition(&serde_json::to_vec(&rate_definition()).unwrap())
+            .expect("the definition with a rate view admits");
+    let listed = super::queries::tests_outline(&admitted);
+    assert_eq!(
+        listed
+            .views
+            .iter()
+            .map(|view| (view.id.as_str(), view.own_window))
+            .collect::<Vec<_>>(),
+        [("total", false), ("timeline", false), ("rate", true)]
+    );
+}
+
 /// The seeded work's inventory dependency (`…0071`, placeholder digests),
 /// which `create-bound-work` copies: a receipt of a bound work lists it beside
 /// the events revision it read (APP-012 review M3).
@@ -1866,6 +1934,187 @@ async fn route_campaign(
     check(
         checks,
         "work page: GET /w/{app}/{work} runs the definition's two source views with their declared defaults and released receipts; the run form (optional complete window, destination, synchronizer token) answers 303 to the page with the run cookie and the page then shows total 1,140,000 and the five timeline buckets with contract-valid receipts listing every source dependency, 900,000 for the destination, and empty (never zero) for a destination with no event; a partial window and an impossible day (2026-02-31, year 0000) are 422 with every view idle and the run cookie untouched, a forged token 403, none reaching the engine",
+    );
+
+    // --- APP-020 review (MAJOR): a view with its own window runs from the page ---
+    // The only ratio view there is declares its own window, and `run_query`
+    // refuses a window parameter for it. The page sent its window to every
+    // view, so the card read "You do not have access to this result". The
+    // member's own app carries the definition with `rate`; the run cookie of
+    // the route work is put back afterwards.
+    let kept_run = maya.cookie(crate::auth::cookies::RUN).unwrap();
+    operator(
+        &c.fixture,
+        &[
+            "create-app",
+            "--organization",
+            ORG,
+            "--app",
+            RATE_APP,
+            "--space",
+            SPACE,
+            "--owner",
+            &member,
+        ],
+    );
+    for permission in ["discover", "run"] {
+        grant(&c.fixture, &member, permission, &["--app", RATE_APP]);
+    }
+    let author = TrustedRequest {
+        organization: ORG.into(),
+        principal: member.clone(),
+        epoch: c.epoch(&member).await,
+        issuer: GATEWASM.into(),
+        provider_tenant: harness::NORTHSTAR_TENANT.into(),
+        provider_subject: maya_subject.clone(),
+        registry_sha256: stores.registry_identity().sha256.clone(),
+        role: OrgRole::Member,
+    };
+    let admitted =
+        crate::admission::admit_definition(&serde_json::to_vec(&rate_definition()).unwrap())
+            .expect("the definition with a rate view admits");
+    let revision = stores
+        .workspace
+        .create_definition_revision(&author, RATE_APP, &admitted)
+        .await
+        .unwrap();
+    let PublishResult::Published(publication) = stores
+        .control
+        .publish(&author, RATE_APP, &revision.revision, OWNER_POLICY)
+        .await
+        .unwrap()
+    else {
+        panic!("uncontended publication is not stale");
+    };
+    let inventory_revision = inventory_dependency()["source_revision_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let rate_work = stores
+        .workspace
+        .create_work(
+            &author,
+            RATE_APP,
+            &publication.publication_id,
+            "Northstar with a rate view (synthetic, APP-020)",
+            &[
+                WorkBinding::Source {
+                    input: "events".into(),
+                    source: SOURCE.into(),
+                    revision: REVISION.into(),
+                },
+                WorkBinding::Source {
+                    input: "inventory".into(),
+                    source: INVENTORY.into(),
+                    revision: inventory_revision,
+                },
+                WorkBinding::Records {
+                    input: "decisions".into(),
+                    schema: "decision".into(),
+                },
+            ],
+        )
+        .await
+        .unwrap()
+        .work;
+    let rate_page = format!("/w/{RATE_APP}/{rate_work}");
+    let rate_query = format!("/v1/work/{RATE_APP}/{rate_work}/queries/rate");
+    let states = |props: &WorkProps| -> Vec<(String, String)> {
+        props
+            .views
+            .iter()
+            .map(|v| (v.id.clone(), v.state.clone()))
+            .collect()
+    };
+    let all_ready: Vec<(String, String)> = ["total", "timeline", "rate"]
+        .iter()
+        .map(|id| ((*id).to_owned(), "ready".to_owned()))
+        .collect();
+    // Without a run cookie the page runs the declared defaults (the route
+    // work's cookie would leave another work's views idle).
+    maya.jar.remove(crate::auth::cookies::RUN);
+    let opened = maya.get(&routes, &rate_page).await;
+    assert_eq!(opened.status, StatusCode::OK);
+    let props = last_page();
+    assert_eq!(states(&props), all_ready, "declared defaults");
+    assert_eq!(props.views[2].summary[1].value, "114,000");
+    let rate_csrf = props.csrf.clone();
+    // The form's window is three minutes; `rate` declares ten.
+    let shown = run_and_show(
+        &mut maya,
+        &routes,
+        &rate_page,
+        &format!(
+            "csrf={rate_csrf}&window_start=2026-10-22T10:00&window_end=2026-10-22T10:03&destination="
+        ),
+    )
+    .await;
+    assert_eq!(shown.status, StatusCode::OK);
+    let props = last_page();
+    assert_eq!(states(&props), all_ready, "with the form window set");
+    assert_eq!(props.window_end, "2026-10-22T10:03:00");
+    let total_card = &props.views[0];
+    assert_ne!(
+        total_card.summary[0].value, "1,140,000",
+        "the form window narrows every other view"
+    );
+    assert!(total_card.message.is_empty());
+    let rate_card = &props.views[2];
+    assert_eq!(
+        (
+            rate_card.id.as_str(),
+            rate_card.state.as_str(),
+            rate_card.badge.as_str(),
+            rate_card.denied
+        ),
+        ("rate", "ready", "ready", false)
+    );
+    assert_eq!(
+        rate_card
+            .summary
+            .iter()
+            .map(|pair| (pair.value.as_str(), pair.raw.as_str()))
+            .collect::<Vec<_>>(),
+        [("1,140,000", "1140000"), ("114,000", "114000/1")]
+    );
+    assert_eq!(rate_card.message, crate::query::page::OWN_WINDOW_NOTE);
+    let rate_receipt: Value = serde_json::from_str(&rate_card.receipt_json).unwrap();
+    assert!(contract_valid(&rate_receipt), "{rate_receipt}");
+    assert!(
+        !rate_receipt.to_string().contains("window_start"),
+        "the receipt records no window parameter that did not run: {rate_receipt}"
+    );
+    // The destination filter still reaches the view: 900,000 bytes to this
+    // destination in its ten minutes is 90,000 a minute.
+    let shown = run_and_show(
+        &mut maya,
+        &routes,
+        &rate_page,
+        &format!(
+            "csrf={rate_csrf}&window_start=2026-10-22T10:00&window_end=2026-10-22T10:03&destination=198.51.100.7"
+        ),
+    )
+    .await;
+    assert_eq!(shown.status, StatusCode::OK);
+    let props = last_page();
+    assert_eq!(states(&props), all_ready, "with the destination");
+    assert_eq!(props.views[2].summary[1].value, "90,000");
+    // The JSON route is unchanged: a direct request that sends this view a
+    // window is the uniform 404; with none it is the exact ratio.
+    let direct = maya
+        .post(&routes, &rate_query, &query_body(&window()))
+        .await;
+    assert!(direct.uniform_404(), "{}", direct.body);
+    let direct = maya
+        .post(&routes, &rate_query, &query_body(&json!({})))
+        .await;
+    assert_eq!(direct.status, StatusCode::OK, "{}", direct.body);
+    let (rows, _) = receipted(&direct.body);
+    assert_eq!(rows, json!([["1140000", "114000/1"]]));
+    maya.install_cookie(crate::auth::cookies::RUN, &kept_run);
+    check(
+        checks,
+        "APP-020 review: a work whose definition has the rate view (a ratio over the ten-minute window the view itself declares) shows total, timeline and rate ready on GET /w/{app}/{work}; with the run form's window set to three minutes the total narrows and the rate card stays ready with 1,140,000 and 114,000 (raw 114000/1), says it has its own time range, and its contract-valid receipt records no window; the destination filter still applies to it (90,000); the JSON route still refuses a window sent to that view (uniform 404) and answers 114000/1 without one",
     );
 
     // --- Reload restores (ADR-010 §1 act 4): GET again, fresh run and release ---

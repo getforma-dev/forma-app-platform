@@ -85,6 +85,8 @@ pub use labels::{
 };
 pub use org_admin::{MemberRow, RemoveOutcome, RoleOutcome};
 pub use pool::{Control, Data, Settings, Stores, Worker, Workspace};
+#[cfg(test)]
+pub(crate) use queries::effective_query;
 pub use queries::QueryActor;
 pub use queries::{
     command_slug, events_fields, field_type, library_sample_sources, library_sidecar,

@@ -1128,6 +1128,23 @@ pub fn form_parameters(fields: &[(String, String)]) -> Result<(Value, FormValues
     }
 }
 
+/// The page's run parameters as `view` takes them (APP-020 review). A view
+/// that declares its own window ([`WorkView::own_window`]) runs over that
+/// window: `Data::run_query` refuses a window parameter for it, so the page
+/// window is not sent and the view's receipt records none. The destination
+/// filter and the filter epoch still apply. Every other view takes the
+/// parameters unchanged. The JSON route is not changed: a direct request
+/// that sends a window to such a view is still refused.
+pub(crate) fn view_parameters(view: &WorkView, parameters: &Value) -> Value {
+    let mut parameters = parameters.clone();
+    if view.own_window {
+        if let Some(object) = parameters.as_object_mut() {
+            object.remove("window");
+        }
+    }
+    parameters
+}
+
 /// One view computed but not yet released.
 enum Pending {
     Done(Box<page::CardProps>),
@@ -1149,6 +1166,7 @@ async fn compute(
             Pending::Done(Box::new(page::card(&view, Outcome::Denied))),
         );
     };
+    let parameters = view_parameters(&view, &parameters);
     let run = match stores
         .data
         .run_query(&member, &app, &saved, &view.id, &parameters)

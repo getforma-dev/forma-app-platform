@@ -50,9 +50,10 @@ evidence/APP-012/README.md, are:
    `apply_ratios` writes each ratio cell as the unreduced exact text
    `<numerator>/<denominator>` (a positive denominator, at most 38 digits
    each), which the Rust parent reduces to the contract's `exact_rational`
-   lowest terms. An operand is a `count` or `sum` measure of that stage, a
-   positive integer constant, or the minutes of the query's half-open window
-   (a whole number of minutes). `zero_denominator` is `error`: a zero
+   lowest terms. An operand is a `count` measure of that stage, a `sum` over
+   an `integer` field (never `money` or `decimal`: a ratio column carries no
+   currency exponent or scale, APP-021), a positive integer constant, or the
+   minutes of the query's half-open window (a whole number of minutes). `zero_denominator` is `error`: a zero
    denominator refuses the whole result (`ratio_zero_denominator`). A measure
    a ratio reads also counts its field's unknown (NULL) values in a hidden
    column (`_unknown_<n>`, not a local identifier, so it cannot collide and
@@ -298,7 +299,10 @@ def compile_plan(query, source_path, input_id="events", fields=FIELDS, records=F
                 # literals are parameter-bound.
                 require(isinstance(item["id"], str) and LOCAL_ID.fullmatch(item["id"]) is not None, "query_shape_refused")
                 measures.append(f'{operator}({value}) AS "{item["id"]}"')
-                if operator == "count" or (operator == "sum" and types[item["field"]["field_id"]]["type"] in NUMERIC):
+                # A ratio operand (APP-020 review): a `count`, or a `sum` over an `integer` field. A `sum`
+                # over `money` or `decimal` is minor units or a scaled coefficient, and a ratio column
+                # carries no exponent or scale, so it stays `ratio_refused` until APP-021 defines units.
+                if operator == "count" or (operator == "sum" and types[item["field"]["field_id"]]["type"] == "integer"):
                     exact.add(item["id"])
                 if item["id"] in operands:
                     # Never a local identifier (it starts with `_`), so no field or measure collides.
@@ -342,7 +346,8 @@ def compile_plan(query, source_path, input_id="events", fields=FIELDS, records=F
                     and all(output != ratio["output"] for ratio in ratios)
                     and isinstance(op["output_unit"], str) and LOCAL_ID.fullmatch(op["output_unit"]) is not None, "ratio_refused")
             # An operand is an exact integer measure of the aggregation stage: never a group
-            # field, a `min`/`max` (which keeps a text or date type) or another ratio.
+            # field, a `min`/`max` (which keeps a text or date type), a `sum` of money or
+            # decimal (no unit or scale semantics yet, APP-021) or another ratio.
             require(isinstance(op["numerator"], str) and op["numerator"] in exact and isinstance(denominator, dict), "ratio_refused")
             if denominator.get("type") == "measure":
                 require(set(denominator) == {"type", "id"} and isinstance(denominator["id"], str) and denominator["id"] in exact, "ratio_refused")

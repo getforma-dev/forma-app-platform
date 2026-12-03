@@ -25,21 +25,21 @@ class RecordQueryTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def request(self, rows, operations):
+    def request(self, rows, operations, fields=None):
         root = self.root / str(len(list(self.root.iterdir())))
         root.mkdir(mode=0o700)
         path = root / "records.ndjson"
         path.write_text("".join(json.dumps(row) + "\n" for row in rows))
         os.chmod(path, 0o600)
         request = {"organization_id": "00000000-0000-4000-8000-000000000001",
-                   "source": {"kind": "records", "input_id": "app_data", "fields": FIELDS,
+                   "source": {"kind": "records", "input_id": "app_data", "fields": fields or FIELDS,
                               "digest": "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()},
                    "query": {"operator_version": 1, "null_policy": "unknown", "inputs": ["app_data"], "operations": operations},
                    "cache_root": str(self.root), "scratch": str(root), "deadline_ms": 1800}
         return engine.parse_request(json.dumps(request).encode())
 
-    def run_query(self, rows, operations):
-        return engine.execute(self.request(rows, operations), time.monotonic())
+    def run_query(self, rows, operations, fields=None):
+        return engine.execute(self.request(rows, operations, fields), time.monotonic())
 
     def test_full_snapshot_over_2000_rows_exact_decimal_filters_and_new_records(self):
         rows = [{"amount": "125", "name": "selected", "active": True} for _ in range(3001)]
@@ -67,6 +67,9 @@ class RecordQueryTests(unittest.TestCase):
 
     def test_ratio_over_a_records_input_is_exact_and_refuses_unknown_and_zero(self):
         # APP-020 (ADR-009 D9.7): the same ratio over committed records, whose sums are HUGEINT.
+        # The operand is a sum over an integer field (review: a decimal or money sum is no operand).
+        counted = [{"id": "amount", "value_type": {"type": "integer", "unit": "count"}, "nullable": False}] + FIELDS[1:]
+        run = lambda rows, operations: self.run_query(rows, operations, counted)  # noqa: E731
         def ratio(numerator, denominator):
             return {"type": "ratio", "numerator": numerator, "denominator": denominator, "output_field": "share",
                     "output_unit": "count_per_row", "zero_denominator": "error", "rounding": "exact_rational"}
@@ -77,20 +80,25 @@ class RecordQueryTests(unittest.TestCase):
         by_rows, by_constant = ratio("total", {"type": "measure", "id": "rows"}), ratio("total", {"type": "constant", "value": "100", "unit": "count"})
         rows = [{"amount": "9007199254740993", "name": "a", "active": True}, {"amount": "9007199254740993", "name": None, "active": True},
                 {"amount": "-25", "name": "c", "active": False}]
-        result = self.run_query(rows, [measures, by_rows])
+        result = run(rows, [measures, by_rows])
         self.assertEqual((result["columns"], result["rows"]),
                          (["total", "rows", "named", "share"], [["18014398509481961", "3", "2", "18014398509481961/3"]]))
-        self.assertEqual(self.run_query(rows, [measures, by_constant])["rows"][0][3], "18014398509481961/100")
+        self.assertEqual(run(rows, [measures, by_constant])["rows"][0][3], "18014398509481961/100")
+        # Over this file's decimal `amount` (scale 2) the sum is a scaled coefficient: no operand.
+        for operation in (by_rows, by_constant, ratio("rows", {"type": "measure", "id": "total"})):
+            with self.assertRaises(engine.Refused) as refusal:
+                self.run_query(rows, [measures, operation])
+            self.assertEqual(str(refusal.exception), "ratio_refused")
         # `name` holds an unknown value: a ratio that reads its count is refused, never computed over the rest.
         for operation in (ratio("named", {"type": "measure", "id": "rows"}), ratio("total", {"type": "measure", "id": "named"})):
             with self.assertRaises(engine.Refused) as refusal:
-                self.run_query(rows, [measures, operation])
+                run(rows, [measures, operation])
             self.assertEqual(str(refusal.exception), "unknown_value_in_aggregate")
         # No record: the count is zero (refused); over a constant the missing sum stays unknown.
         with self.assertRaises(engine.Refused) as refusal:
-            self.run_query([], [measures, by_rows])
+            run([], [measures, by_rows])
         self.assertEqual(str(refusal.exception), "ratio_zero_denominator")
-        self.assertEqual(self.run_query([], [measures, by_constant])["rows"], [[None, "0", "0", None]])
+        self.assertEqual(run([], [measures, by_constant])["rows"], [[None, "0", "0", None]])
         # A page is judged by its own rows: the group whose sum is zero refuses the page that
         # holds it, and not the page before it (the extra row only detects truncation).
         groups = [{"amount": "0", "name": "a", "active": True}, {"amount": "5", "name": "b", "active": True}]
@@ -100,10 +108,10 @@ class RecordQueryTests(unittest.TestCase):
         def page(direction):
             return [per_group, ratio("rows", {"type": "measure", "id": "total"}),
                     {"type": "sort", "fields": [{"field": name, "direction": direction}], "stable_tiebreak": name}, {"type": "limit", "rows": 1}]
-        first = self.run_query(groups, page("desc"))
+        first = run(groups, page("desc"))
         self.assertEqual((first["rows"], first["truncated_page"]), ([["b", "5", "1", "1/5"]], True))
         with self.assertRaises(engine.Refused) as refusal:
-            self.run_query(groups, page("asc"))
+            run(groups, page("asc"))
         self.assertEqual(str(refusal.exception), "ratio_zero_denominator")
 
     def test_page_limit_does_not_change_whole_input_aggregation(self):

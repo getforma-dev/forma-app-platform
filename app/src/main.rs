@@ -2341,6 +2341,7 @@ mod tests {
             kind: kind.into(),
             integer_columns: Vec::new(),
             column_types: Default::default(),
+            own_window: false,
         };
         let result = |columns: &[&str], rows: Vec<Vec<serde_json::Value>>| WorkerResult {
             columns: columns.iter().map(|c| (*c).to_owned()).collect(),
@@ -3057,6 +3058,7 @@ mod tests {
             kind: kind.into(),
             integer_columns: integers.iter().map(|c| (*c).to_owned()).collect(),
             column_types: Default::default(),
+            own_window: false,
         };
         let result = |columns: &[&str], rows: Vec<Vec<serde_json::Value>>| WorkerResult {
             columns: columns.iter().map(|c| (*c).to_owned()).collect(),

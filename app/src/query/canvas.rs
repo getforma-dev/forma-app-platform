@@ -630,6 +630,9 @@ pub struct CanvasCardProps {
     /// The view's result column value types as compact JSON, the same
     /// object the query route returns as `column_types` (APP-093 review M4).
     pub column_types: String,
+    /// The view declares its own window (`WorkView::own_window`): the
+    /// island sends this card no window parameter (APP-020 review).
+    pub own_window: bool,
     /// A one-row summary: its first value, compact with its unit, and the
     /// exact value; the other values as small stats.
     pub has_insight: bool,
@@ -789,6 +792,7 @@ pub fn canvas_card(
         query: format!("/v1/work/{app}/{work}/queries/{}", view.id),
         integer_columns: view.integer_columns.join(","),
         column_types: super::worker::column_types_json(&view.column_types).to_string(),
+        own_window: view.own_window,
         has_receipt: card.has_receipt,
         receipt_short: digest_prefix(&card.receipt_digest),
         receipt_digest: card.receipt_digest,

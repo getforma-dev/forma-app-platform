@@ -1128,6 +1128,7 @@ mod tests {
                 title: "By status".into(),
                 kind: "table".into(),
                 integer_columns: Vec::new(),
+                own_window: false,
                 column_types: [
                     ("status".to_owned(), ColumnType::Text),
                     (
