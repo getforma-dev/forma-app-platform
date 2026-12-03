@@ -41,6 +41,8 @@ Tables that name a member, with the migration that defines them:
 | Entitlements | `genui.entitlements` (`0003:89-98`) | Revoked (`revoke_entitlement`) |
 | Consents | `genui.member_consents` (`0023:64-72`) | Keep: version and time only, the legal record |
 | Code redemptions, provider invitations | `0003:118-137` | Keep: identifiers only |
+| The operator's note on the code they redeemed (added 2026-12-02, recheck of PR #163: this table missed it) | `genui.access_codes.note` (`0023:86-88`) | Cleared for a single-use code (the note is "who it is for", the member's name, and `/admin` shows it beside the member); a multi-use code's note names a group and stays |
+| The agent access log (added 2026-12-02, recheck of PR #163: this table missed it) | `genui.agent_access_log` (`0013:51-72`) | Keep the rows, scrubbed: the token label the member typed and the titles of the apps and drafts their calls touched are removed; ids, codes, times and hashes stay (ADR-008 amendment 2026-12-02). The agent tokens themselves stay as revoked rows relabelled `erased`, because the log keys them |
 | Sessions, pre-access sessions | `0006:41-63` | Delete |
 | Agent tokens and attributions | `0010:42-65` | Delete (attributions name works; delete with the token) |
 | Slack links | `0009:33-44` | Delete |
@@ -50,7 +52,7 @@ Tables that name a member, with the migration that defines them:
 | Shares they made, shares made to them, live shares they sponsor | `work_shares` (`0008:54`), `live_work_shares` (`0017:48`) | Revoke/delete; a guest's `share_events` stay (identifiers) as at the purge |
 | Records they created or updated in **other people's** apps | `internal_record_revisions.creator_id/updater_id` FK → `principals` (`0002:168-178`) | **Policy choice** (§6 Q3): keep with the author tombstoned (the principal row stays, the name is gone) or delete the revisions |
 | Audit events naming them | `audit_events.actor_principal_id`, no FK (`0003:107-117`) | Keep: hash-chained, identifiers and kinds only, the notice's "minimal security log" |
-| The fAuth account (email, password, sessions, codes) | fAuth tenant | `POST /manage/users/{id}/revoke-sessions` then `DELETE /manage/users/{id}` (hard delete; runbook §10 step 6); optionally `tenant_user_invites.email` and `login_attempts.email` by SQL on the fAuth database (swept after 90 days) |
+| The fAuth account (email, password, sessions, codes) | fAuth tenant | `POST /manage/users/{id}/revoke-sessions` then `DELETE /manage/users/{id}` (hard delete; runbook §10 step 6); then, required since the second recheck of PR #163 (2026-12-02; it was optional here), `tenant_user_invites.email` and `login_attempts.email` for that one address by SQL on the fAuth database (runbook §10a step 3: the invitation row never expires and login attempts are swept only after 90 days, past the 30-day promise) |
 
 The FK from record revisions to principals is why the principal row stays: deleting it would delete other owners' records. That is also what the notice should say.
 

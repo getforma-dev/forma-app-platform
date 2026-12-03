@@ -248,4 +248,5 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 246 | [APP-244: Move the AWS account and database pins out of the images and the promotion guard](0-backlog/APP-244.md) | [PH09](phases/PH09.md) | S15 | OPS | P3 | M | Backlog | APP-237 |
 | 247 | [APP-245: Prove source references and a missing reference target on a general definition](0-backlog/APP-245.md) | [PH02](phases/PH02.md) | S05 | REC | P1 | S | Backlog | APP-030 |
 | 248 | [APP-236: Already graded: a distinct, plain refusal when a locked entry is changed](0-backlog/APP-236.md) | [PH09](phases/PH09.md) | S15 | FND | P1 | M | Backlog | APP-213 |
+| 249 | [APP-240: Remove an erased member's guest identity (`genui_identity.accounts`)](0-backlog/APP-240.md) | [PH09](phases/PH09.md) | S15 | IAM | P2 | M | Backlog | APP-230 |
 | 250 | [APP-241: Live third-party client runs: the OpenAI Responses client and a live Slack act](0-backlog/APP-241.md) | [PH08](phases/PH08.md) | S14 | AI | P2 | S | Backlog | None |

@@ -29,3 +29,4 @@ Authenticated principals, tenant boundaries and service authority.
 | 232 | [APP-230: Per-member deletion on request (`erase-member`)](../0-backlog/APP-230.md) | [PH09](../phases/PH09.md) | S15 | IAM | P1 | L | Backlog | APP-212, APP-229 |
 | 240 | [APP-238: "Sign out everywhere" also revokes the member's live guest shares](../0-backlog/APP-238.md) | [PH09](../phases/PH09.md) | S15 | IAM | P1 | S | Backlog | APP-215 |
 | 242 | [APP-239: Membership length as plan data, a plan-length renewal, and a warning before a lapse](../0-backlog/APP-239.md) | [PH09](../phases/PH09.md) | S15 | IAM | P1 | M | Backlog | APP-222, APP-229 |
+| 249 | [APP-240: Remove an erased member's guest identity (`genui_identity.accounts`)](../0-backlog/APP-240.md) | [PH09](../phases/PH09.md) | S15 | IAM | P2 | M | Backlog | APP-230 |
