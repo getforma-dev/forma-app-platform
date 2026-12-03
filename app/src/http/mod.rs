@@ -270,13 +270,14 @@ pub async fn deadline(request: Request, next: Next) -> Response {
 /// as `/w/{app}/{work}`), never the raw path, which can carry an identifier
 /// or a capability; a request no route matched logs `unmatched`. Logging
 /// only: the answer, its headers included, is passed on untouched (the
-/// uniform 404 compares headers, `errors.rs`).
+/// uniform 404 compares headers, `errors.rs`). A 503 that carries
+/// [`NotReady`] is a readiness state, not a fault, and is not logged here.
 pub async fn server_errors(request: Request, next: Next) -> Response {
     let route = request.extensions().get::<MatchedPath>().cloned();
     let method = request.method().clone();
     let response = next.run(request).await;
     let status = response.status();
-    if status.is_server_error() {
+    if status.is_server_error() && response.extensions().get::<NotReady>().is_none() {
         tracing::error!(
             event = "http.server_error",
             status = status.as_u16(),
@@ -286,6 +287,22 @@ pub async fn server_errors(request: Request, next: Next) -> Response {
         );
     }
     response
+}
+/// APP-233: marks `/health/ready`'s 503, which says the service is not ready
+/// (a credential refresh being re-checked, or credentials that fail), so
+/// [`server_errors`] leaves it out of `http.server_error`. Readiness logs its
+/// own changes as `readiness.changed`.
+#[derive(Clone, Copy, Debug)]
+pub struct NotReady;
+/// `/health/ready`'s answer: 200, or 503 marked [`NotReady`].
+pub fn readiness(ready: bool) -> Response {
+    if ready {
+        StatusCode::OK.into_response()
+    } else {
+        let mut response = StatusCode::SERVICE_UNAVAILABLE.into_response();
+        response.extensions_mut().insert(NotReady);
+        response
+    }
 }
 /// The `route` of a server error no route matched.
 pub const UNMATCHED: &str = "unmatched";
@@ -398,6 +415,36 @@ mod tests {
             .unwrap();
         assert_eq!(bare.status(), logged.status());
         assert_eq!(bare.headers(), logged.headers());
+    }
+
+    /// APP-233: `/health/ready`'s 503 is a readiness state, not a server
+    /// fault: it logs no `http.server_error`, while any other 503 on the same
+    /// router still does, and the answer is the plain 503 it was.
+    #[tokio::test]
+    async fn the_readiness_503_is_not_a_server_error() {
+        use axum::routing::get;
+        use tower::ServiceExt;
+        let lines = crate::config::logs::testing::Lines::default();
+        let _logs = tracing::subscriber::set_default(lines.subscriber());
+        let app = uniform(
+            Router::new()
+                .route("/health/ready", get(|| async { readiness(false) }))
+                .route("/v1/down", get(|| async { unavailable() })),
+        );
+        let request = |path: &str| Request::builder().uri(path).body(Body::empty()).unwrap();
+        let ready = app.clone().oneshot(request("/health/ready")).await.unwrap();
+        assert_eq!(ready.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(to_bytes(ready.into_body(), 64).await.unwrap().is_empty());
+        let down = app.clone().oneshot(request("/v1/down")).await.unwrap();
+        assert_eq!(down.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let routes: Vec<_> = lines
+            .events("http.server_error")
+            .iter()
+            .map(|e| e["route"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(routes, ["/v1/down"], "{}", lines.text());
+        assert_eq!(readiness(true).status(), StatusCode::OK);
+        assert!(readiness(true).extensions().get::<NotReady>().is_none());
     }
 
     #[tokio::test]

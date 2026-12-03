@@ -237,7 +237,7 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 232 | [APP-230: Per-member deletion on request (`erase-member`)](0-backlog/APP-230.md) | [PH09](phases/PH09.md) | S15 | IAM | P1 | L | Backlog | APP-212, APP-229 |
 | 233 | [APP-231: The free-plan AI switch at class end (allowances as data)](0-backlog/APP-231.md) | [PH09](phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-222, APP-227 |
 | 234 | [APP-232: The production-move decision by Jan 1 (park, renew or production)](0-backlog/APP-232.md) | [PH09](phases/PH09.md) | S15 | OPS | P1 | S | Backlog | APP-216, APP-228 |
-| 235 | [APP-233: Readiness answers 503 for up to 15 s after every credential refresh](0-backlog/APP-233.md) | [PH09](phases/PH09.md) | S15 | OPS | P2 | S | Backlog | None |
+| 235 | [APP-233: Readiness answers 503 for up to 15 s after every credential refresh](3-in-review/APP-233.md) | [PH09](phases/PH09.md) | S15 | OPS | P2 | S | In review | None |
 | 236 | [APP-234: Hosted recipient journey: verify, accept, live updates and a recording](0-backlog/APP-234.md) | [PH08](phases/PH08.md) | S14 | UX | P1 | M | Backlog | None |
 | 237 | [APP-235: Victor's beta browser QA checklist](0-backlog/APP-235.md) | [PH09](phases/PH09.md) | S15 | UX | P2 | S | Backlog | None |
 | 243 | [APP-241: Live third-party client runs: the OpenAI Responses client and a live Slack act](0-backlog/APP-241.md) | [PH08](phases/PH08.md) | S14 | AI | P2 | S | Backlog | None |
