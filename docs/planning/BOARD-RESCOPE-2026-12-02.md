@@ -141,7 +141,7 @@ The coordinator made these calls under Victor's 2026-11-28 delegation; this part
 
 This pass closes tickets whose work lands with [PR #188](https://github.com/getforma-dev/forma-app-platform/pull/188), "Integration 2026-12-03" (branch `integration/2026-12-03`, head `c0e2262c`). That PR carries 21 pull requests, each reviewed independently and each ending GO or GO_WITH_NITS. The coordinator made these calls under Victor's 2026-11-28 delegation. The conventions of passes 1 and 2 still apply. This pull request is stacked on #188: "landed on main via #188" in a closing line becomes true when #188 merges, and this pull request merges after it. No application code, migration, contract or deployment changed. No AWS call was made, and no live model call. The only reads were `gh pr view` and `gh variable list` on the repository.
 
-**What decides a closing.** A ticket closes only if three things hold: every acceptance box is ticked with evidence, or is `- [~]` or moved with a dated note; every predecessor is Done; and the ticket's own Verification asks for nothing that is missing. Review verdicts come from #188's constituent table. Their texts are in the coordinator's review record, not in this repository. Where a box asks for a review, its tick says that.
+**What decides a closing.** A ticket closes only if three things hold: every acceptance box is ticked with evidence, or is `- [~]` or moved with a dated note; every predecessor is Done; and the ticket's own Verification asks for nothing that is missing. Review verdicts come from #188's constituent table. Their texts are in the coordinator's review record. Where a ticket's box or Verification asks for a review file, that text is committed verbatim from the record in the ticket's `evidence/` folder (APP-201 and APP-203, added by the review fixes below); elsewhere the tick says where the verdict is recorded.
 
 ### Closed: 7
 
@@ -150,8 +150,8 @@ This pass closes tickets whose work lands with [PR #188](https://github.com/getf
 | [APP-150](../../Tickets/4-done/APP-150.md) | #165 (GO_WITH_NITS) | All four boxes ticked with named tests; APP-142 Done. |
 | [APP-026](../../Tickets/4-done/APP-026.md) | #178 (GO_WITH_NITS) | All three boxes ticked; the browser look is on APP-235. |
 | [APP-027](../../Tickets/4-done/APP-027.md) | #181 (GO_WITH_NITS) | Boxes 1 and 3 ticked, box 2 carried to APP-235. #188's branch ran the `canvas` campaign that the review asked for. |
-| [APP-201](../../Tickets/4-done/APP-201.md) | #168 (GO_WITH_NITS, Tier A recheck after NO_GO) | Box 5 is ticked today from that recheck and from the runbook's fix-forward step 3, which names `maintenance read-schema-version`. |
-| [APP-203](../../Tickets/4-done/APP-203.md) | #175 (GO_WITH_NITS) | Box 5 is ticked today. The NO_GO review file is in `evidence/APP-203/`, and the recheck is #175's review: no blocker or major. The `participation` campaign passed on #188's branch. |
+| [APP-201](../../Tickets/4-done/APP-201.md) | #168 (GO_WITH_NITS, Tier A recheck after NO_GO) | Box 5 is ticked today from that recheck and from the runbook's fix-forward step 3, which names `maintenance read-schema-version`. The review and recheck are verbatim in [`evidence/APP-201/tier-a-review-2026-12-02.md`](../../evidence/APP-201/tier-a-review-2026-12-02.md). |
+| [APP-203](../../Tickets/4-done/APP-203.md) | #175 (GO_WITH_NITS) | Box 5 is ticked today. The NO_GO review file is in `evidence/APP-203/`, and the recheck is #175's review: no blocker or major, verbatim in [`evidence/APP-203/recheck-pr-175-2026-12-02.md`](../../evidence/APP-203/recheck-pr-175-2026-12-02.md). The `participation` campaign passed on #188's branch. |
 | [APP-208](../../Tickets/4-done/APP-208.md) | #131 (implementation) | Every box was already ticked; APP-203 was its last predecessor. |
 | [APP-213](../../Tickets/4-done/APP-213.md) | #131, widened by #175 | Every item was already ticked or moved; APP-203 was its last predecessor. |
 
@@ -184,7 +184,7 @@ Each ticket below has a dated 2026-12-03 Log line that names exactly what remain
 ### The integrator's open points
 
 1. **APP-097's open APP-113 item.** The brief named a new APP-245 for it, but **APP-245 already exists**. PR #183 created it ("Prove source references and a missing reference target on a general definition", order 247), and #188 carries it. No ticket was created and no box moved. The item stays open in [APP-097](../../Tickets/4-done/APP-097.md), with a Log line, until a free number is assigned. No other number was used.
-2. **The moved-clause date.** `Tickets/_tools/test_board.py` now accepts any ISO date (`ISO_DATE`, a valid `YYYY-MM-DD`) in a "Moved" line and in a "Carried" note, including the APP-243 check, where it had read only 2026-12-02. The rule is otherwise unchanged. A new test, `test_a_moved_line_may_carry_any_iso_date_but_not_a_changed_word_or_a_tick`, accepts three dates. It refuses a changed word, a missing final full stop, a `- [x]` or `- [ ]` carried line, a malformed date, a month 13 and the wrong target. Two broken versions were tried once each: with `ISO_DATE` set to `.+` and to the literal `2026-12-02`, the new test fails. Restored, all 11 tests pass. APP-030's "Moved 2026-12-02" line is left as it is.
+2. **The moved-clause date.** `Tickets/_tools/test_board.py` now accepts any ISO date (`ISO_DATE`, a well-formed `YYYY-MM-DD`; a separate test parses every Moved and Carried date on the board as a real day) in a "Moved" line and in a "Carried" note, including the APP-243 check, where it had read only 2026-12-02. The rule is otherwise unchanged. A new test, `test_a_moved_line_may_carry_any_iso_date_but_not_a_changed_word_or_a_tick`, accepts three dates. It refuses a changed word, a missing final full stop, a `- [x]` or `- [ ]` carried line, a malformed date, a month 13 and the wrong target. Two broken versions were tried once each: with `ISO_DATE` set to `.+` and to the literal `2026-12-02`, the new test fails. Restored, all 11 tests pass (14 after the review fixes below). APP-030's "Moved 2026-12-02" line is left as it is.
 3. **APP-242** is untouched, because another branch owns it.
 4. **APP-203's campaign record.** A Log line says that `evidence/APP-203/participation-campaign-2026-12-02.json` predates the `Refused(Locked)` answer.
 
@@ -194,3 +194,17 @@ Each ticket below has a dated 2026-12-03 Log line that names exactly what remain
 - APP-208's record-components load sensitivity (APP-204 review nit 15).
 - APP-027's `restoreAppViews` NIT.
 - APP-026's three review follow-ups.
+- APP-201's PR #168 recheck MINOR (the second migration-stopped proof catches only `Refused`) and its receipt-prefix NIT.
+- The board tool: `board.py check` does not refuse an open `- [ ]` box in `4-done/` (PR #190 review, MINOR; in APP-097's Log, because today the check would refuse APP-097).
+
+### Review fixes (2026-12-03)
+
+The independent review of this pull request found one MAJOR, three MINORs and three NITs.
+
+- **MAJOR, APP-201:** it was closed while its Verification asked for "the review file", and no review text was in the repository. The NO_GO Tier A review of #168 and its GO_WITH_NITS recheck are now committed verbatim from the coordinator's review record as [`evidence/APP-201/tier-a-review-2026-12-02.md`](../../evidence/APP-201/tier-a-review-2026-12-02.md), and box 5 cites it. APP-201 stays Done. A new test class in `Tickets/_tools/test_board.py`, `ReviewEvidence`, fails without this fix: no ticked box may say its review text is not committed, and each of APP-201's and APP-203's review boxes must link a committed review file that holds the verdicts.
+- **MINOR, APP-203:** #175's review, the recheck, is committed verbatim as [`evidence/APP-203/recheck-pr-175-2026-12-02.md`](../../evidence/APP-203/recheck-pr-175-2026-12-02.md) and linked from box 5.
+- **MINOR, APP-213:** a dated Log line says that since #188 box 1's refusal is APP-236's `Refused(Locked)`, asserted by the composer campaign's APP-213 check, and that beta answers `Denied` until the next release. Box 1 is not reworded.
+- **MINOR, `board.py check` lets a Done ticket keep an open box:** not fixed here, because today it would refuse APP-097 (open point 1). Recorded in APP-097's Log for the next board change.
+- **NIT, `ISO_DATE`:** the comment and this record now say "well-formed", and `test_every_moved_or_carried_date_on_the_board_is_a_real_day` parses each date with `datetime.date.fromisoformat`.
+- **NIT, the head of #188:** this pull request merges only after #188. #188's head was still `c0e2262c` when these fixes were pushed; if it moves, the head in this pass's introduction is updated before the merge.
+- **NIT, generated files shared with #185 and #186:** no change. Whichever of #185, #186 and this pull request lands later reruns `board.py render` after rebasing.
