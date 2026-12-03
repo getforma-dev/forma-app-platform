@@ -36,3 +36,18 @@ Decided by Claude (Opus 5.5) under Victor's delegation of 2026-11-12 ("Make your
 - **The closest request is a bookmark, not a container.** It is APP-150 (2026-11-01): sections of the board a member can mark and return to. That stays in `docs/planning/LATER.md`.
 
 **Reopening.** If trial members ask to group apps, a new ticket should start from APP-150's marked sections and decide whether a section also holds what is inside it. A container would be a labeled region of the view layout holding App Cards and widgets, presentation only. APP-177's "if kept" scope is the starting point.
+
+## Amendment, 2026-12-03: the canvas leftovers of APP-104
+
+Decided by Claude (Fable 5.2) for [APP-243](../../Tickets/0-backlog/APP-243.md), under Victor's 2026-11-28 instruction to make product and design calls and record them. Victor can reverse any of it.
+
+**The question.** Three canvas items were planned on 2026-10-30 in APP-104, before this ADR, and never built: a "Shared with me" group, hover-scrub on stacks, and viewport-nearest loading. APP-243 asks that each be checked against whole-app views, then built or dropped. The fourth item it carries is the canvas performance harness (APP-098 DS-68).
+
+**The decisions.**
+- **Hover-scrub is built on the Browse view.** A stack of an app's parts is the Browse view now, so the scrub is a strip under its ‹ › row, one segment per component. Moving across it is a look and saves nothing; leaving puts back the component that was showing; a click keeps it. ‹ ›, ← and → remain the keyboard path, so the strip is not a focus stop. The older stacks of loose cards (`stacks.ts`) get no scrub: under this ADR an app's components are never loose, so those stacks are reached only by old saved layouts.
+- **"Shared with me" is a Library category of references, and it lists link-shared apps.** It is drawn from the inventory the connected cards are already mounted from (`GET /v1/shared`), verified the same way. A row opens the app at its `/s/{share}` address; nothing is placed, copied or removed from the row. This keeps this ADR's rule that sharing retains its authorized `/s` URL and its access rules.
+- **Teammate shares are not in the group yet.** An app shared inside the organization (APP-192) arrives in the member's ordinary listing, and that listing does not say who owns a work. Telling "mine" from "shared with me" needs that fact from the server (a member-scoped read beside the listing, checked by the canvas campaign); the browser must not guess it. Until then such an app stays under "My apps" and its arrival notice keeps saying so. APP-243 keeps this as its open part.
+- **Viewport-nearest loading is built in the run queue.** Two views still run at a time. A freed slot now goes to the waiting card nearest the viewport, read at that moment, so it follows a pan. No request is added or dropped, and authorization is unchanged.
+- **The harness is a fixture in a real browser, not a job in CI.** It mounts 90 cards on the shipped canvas source with the shipped stylesheets and judges the earlier canvas's six pan, drag and zoom budgets. It needs no server. Running it needs an installed Playwright and Chrome, which the admin CI job does not have; CI runs the harness's own checks (budgets, verdict, fixture build). Putting the browser run in CI is a workflow change for a later ticket.
+
+**Why.** Each item is built where the canvas now has its counterpart, with no new route, permission, storage or migration. The one part that would need new server behavior is named and left open, not approximated in the browser.

@@ -15,6 +15,7 @@ import { addressOfWork } from './shape';
 import { registerCommands, registerCompleter, type Completion } from './slash';
 import { releaseCards } from './stacks';
 import { declaredLayout } from './page-layout';
+import { bindScrub, type ScrubHost } from './scrub';
 export type { AppViewMode } from './layout';
 
 type Spot = {x: number; y: number};
@@ -301,6 +302,13 @@ function renderMode(frame: Frame, mode: AppViewMode): void {
     const position = frame.root.querySelector('[data-app-stack-position]');
     if (position) position.textContent = card ? `View ${visible.indexOf(card) + 1} of ${visible.length}` : 'No visible components';
     for (const button of frame.root.querySelectorAll<HTMLButtonElement>('[data-app-stack-step]')) button.disabled = visible.length < 2;
+    // APP-243: one scrub segment per visible component; the showing one is marked.
+    const scrub = frame.root.querySelector<HTMLElement>('[data-app-stack-scrub]');
+    if (scrub) {
+      scrub.hidden = visible.length < 2;
+      if (scrub.children.length !== visible.length) scrub.replaceChildren(...visible.map(() => el(frame.root.ownerDocument, 'i', {})));
+      Array.from(scrub.children).forEach((segment, index) => { segment.className = visible[index] === card ? 'is-top' : ''; });
+    }
     applySize(frame, 460, Math.min(620, viewportWorld().height * 0.8));
   } else {
     fill(frame.root, cards, board.group(frame.work)?.partLayout ?? '');
@@ -313,6 +321,26 @@ function renderMode(frame: Frame, mode: AppViewMode): void {
   if (count) count.textContent = `${componentCount} ${componentCount === 1 ? 'component' : 'components'}`;
   for (const restore of scrolls) restore();
   runGroup(frame.work);
+}
+/**
+ * APP-243: the Browse view's hover-scrub (`scrub.ts`). `show` is a look while
+ * the pointer is on the strip and saves nothing; `keep` saves it, as ‹ › do.
+ */
+function scrubHost(frame: Frame): ScrubHost {
+  const showAt = (index: number, keep: boolean) => {
+    if (frame.mode !== 'stack') return;
+    const card = visibleCards(frame)[index];
+    const top = card ? frame.cards.indexOf(card.dataset.card ?? '') : -1;
+    if (top < 0) return;
+    if (top !== frame.top) { frame.top = top; renderMode(frame, 'stack'); }
+    if (keep) save();
+  };
+  return {
+    count: () => (frame.mode === 'stack' ? visibleCards(frame).length : 0),
+    current: () => Math.max(0, visibleCards(frame).findIndex(card => card.dataset.card === frame.cards[frame.top])),
+    show: index => showAt(index, false),
+    keep: index => showAt(index, true),
+  };
 }
 export function shuffleAppView(item: HTMLElement, step: number): boolean {
   const frame = frames.get(item.dataset.unite ?? '');
@@ -382,6 +410,8 @@ async function setAppViewNow(app: string, work: string, mode: AppViewMode, optio
       previous: new Map(Object.entries(options.restore?.previous ?? {})), baseSize: {width: PHONE, height: 300},
       openSize: {width: options.restore?.width ?? Math.min(WIDE, viewport.width * 0.8), height: options.restore?.height ?? Math.min(680, viewport.height * 0.75)}};
     frames.set(work, frame);
+    const scrub = root.querySelector<HTMLElement>('[data-app-stack-scrub]');
+    if (scrub) bindScrub(scrub, scrubHost(frame));
     canvas.mountItem(item, at, {focus: false});
     renderMode(frame, mode);
     if (findSpot) placeClear(frame);

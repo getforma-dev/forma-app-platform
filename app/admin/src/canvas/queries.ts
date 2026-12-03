@@ -7,6 +7,7 @@
 // `Retry-After` and retries, showing busy meanwhile.
 import { released, renderNoValue, renderReleased } from './render';
 import type { Fetch } from './live';
+import { gap, nearestFirst } from './nearest';
 
 export type Parameters = { window?: { start: string; end: string }; destination?: string };
 
@@ -15,18 +16,22 @@ const MAX_BUSY_RETRIES = 3;
 // APP-198: a `409 stale` answer (the list changed while the view computed,
 // twice over) is "Updating…" and a re-read, not a denial.
 const MAX_STALE_RETRIES = 3;
-let inFlight = 0;
-const waiting: (() => void)[] = [];
+// APP-243: a free slot goes to the waiting card nearest the viewport (`nearest.ts`).
+const slot = nearestFirst(MAX_IN_FLIGHT);
 
-async function slot<T>(run: () => Promise<T>): Promise<T> {
-  if (inFlight >= MAX_IN_FLIGHT) await new Promise<void>((resolve) => waiting.push(resolve));
-  inFlight += 1;
-  try {
-    return await run();
-  } finally {
-    inFlight -= 1;
-    waiting.shift()?.();
-  }
+/**
+ * APP-243: how far a card is from what the member sees now (0: on screen).
+ * The canvas viewport when the page has one, otherwise the window. Read when
+ * a slot frees, so it follows the camera.
+ */
+export function cardGap(card: HTMLElement): number {
+  const document_ = card.ownerDocument;
+  const view = document_.querySelector<HTMLElement>('[data-forma-canvas-viewport]')?.getBoundingClientRect();
+  const window_ = document_.defaultView;
+  const screen = view && view.width > 0 && view.height > 0
+    ? view
+    : { left: 0, top: 0, right: window_?.innerWidth ?? 0, bottom: window_?.innerHeight ?? 0 };
+  return gap(screen, card.getBoundingClientRect());
 }
 
 /** `datetime-local` text as the contract's UTC timestamp (`routes::form_timestamp`). */
@@ -103,7 +108,7 @@ export async function runView(card: HTMLElement, parameters: Parameters, request
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ parameters }),
         })
-        : Promise.resolve(null)));
+        : Promise.resolve(null)), () => cardGap(card));
     } catch {
       if (current()) renderNoValue(card, 'failed', 'failed', 'This card couldn’t load. Check your connection.');
       return;

@@ -23,6 +23,8 @@ export type ConnectedHost = {
   mount(key: string, title: string, card: HTMLElement): HTMLElement;
   remove(item: HTMLElement): void;
   status?(message: string): void;
+  /** APP-243: each verified inventory as it is read; `null` when it could not be verified. */
+  inventory?(entries: readonly ConnectedEntry[] | null): void;
 };
 function node(document: Document, tag: string, attributes: Record<string, string> = {}, ...children: (Node | string)[]): HTMLElement {
   const result = document.createElement(tag);
@@ -121,6 +123,7 @@ export function startConnectedApps(host: ConnectedHost, initial: HTMLElement[] =
       const entries = connectedEntries(await sharingRequest('/v1/shared'));
       if (observed !== generation) return;
       inventoryHealthy = true;
+      host.inventory?.(entries);
       const allowed = new Set(entries.map(entry => entry.id));
       for (const key of items.keys()) if (!allowed.has(key)) remove(key);
       for (const entry of entries) {
@@ -131,6 +134,7 @@ export function startConnectedApps(host: ConnectedHost, initial: HTMLElement[] =
       host.status?.(items.size ? `${items.size} connected ${items.size === 1 ? 'app' : 'apps'} · Live access checks active` : 'No connected apps yet.');
     } catch { if (observed === generation) {
       inventoryHealthy = false;
+      host.inventory?.(null);
       for (const target of items.values()) mask(target, 'Connected apps could not be verified. Retrying…');
       host.status?.('Sign in or refresh to verify your connected apps.');
     } }

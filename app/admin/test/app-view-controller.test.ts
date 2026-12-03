@@ -213,6 +213,28 @@ test('hidden components leave Stack and Focus sequences but retain the same draf
 });
 
 
+test('Browse view hover-scrub: the strip has one segment per component, a move is a look, leaving puts it back, a click keeps and saves (APP-243)',async()=>{
+ const f=await fixture();await f.api.restoreAppViews();await f.api.setAppView(APP,WORK,'stack');const item=f.api.appViewForWork(WORK).item;
+ const strip=item.querySelector('[data-app-stack-scrub]');assert.ok(strip);assert.equal(strip.hidden,false);assert.equal(strip.getAttribute('aria-hidden'),'true');
+ const marks=()=>strip.children.map((segment:any)=>segment.className);
+ assert.deepEqual(marks(),['is-top','','']);assert.equal(f.api.selectedAppCard(item),f.face);
+ const saved=()=>f.store.get('forma.canvas.united.v1:0123456789abcdef')??'';const before=saved();assert.match(before,/"top":0/);
+ // The strip is 400 wide in this fixture: thirds at 0, 134 and 267.
+ strip.emit('pointermove',strip,{clientX:390,pointerType:'mouse'});
+ assert.equal(f.api.selectedAppCard(item),f.form);assert.deepEqual(marks(),['','','is-top']);assert.equal(f.input.value,'Unsent draft');
+ assert.equal(saved(),before,'a look saves nothing');
+ strip.emit('pointerleave');
+ assert.equal(f.api.selectedAppCard(item),f.face,'leaving puts back the component that was showing');assert.deepEqual(marks(),['is-top','','']);
+ strip.emit('pointermove',strip,{clientX:200,pointerType:'mouse'});strip.emit('click',strip,{clientX:200});strip.emit('pointerleave');
+ assert.equal(f.api.appViewForWork(WORK).top,1);assert.deepEqual(marks(),['','is-top','']);
+ assert.notEqual(saved(),before,'the kept component is saved');assert.match(saved(),/"top":1/);
+ assert.equal(f.api.appViewForWork(WORK).item,item);assert.equal(f.mounts(),1);assert.equal(f.key.value,'same-command-key');
+ // A hidden component leaves the strip; one left has nothing to scrub; Open has no strip showing.
+ f.store.set(`forma.app.hidden.v1:${APP}/${WORK}`,JSON.stringify(['form']));f.d.emit('forma:app-view-preferences',{app:APP,work:WORK});assert.equal(strip.children.length,2);
+ f.store.set(`forma.app.hidden.v1:${APP}/${WORK}`,JSON.stringify(['summary','form']));f.d.emit('forma:app-view-preferences',{app:APP,work:WORK});assert.equal(strip.hidden,true);
+ strip.emit('pointermove',strip,{clientX:390,pointerType:'mouse'});strip.emit('click',strip,{clientX:390});assert.equal(f.api.selectedAppCard(item),f.face);
+ await f.api.setAppView(APP,WORK,'open');strip.emit('pointermove',strip,{clientX:10,pointerType:'mouse'});strip.emit('click',strip,{clientX:10});assert.equal(f.api.appViewForWork(WORK).mode,'open');
+});
 test('Arrange moves whole frames into rows and persists positions without changing modes, Open sizes or drafts',async()=>{
  const f=await fixture();await f.api.restoreAppViews();
  const otherWork='22222222-2222-4333-8444-555555555555';

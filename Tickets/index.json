@@ -7380,7 +7380,7 @@
       "Depends on": "None",
       "External dependencies": "None",
       "Assignee": "Unassigned \u2014 GenUI",
-      "Branch / PR": "None",
+      "Branch / PR": "`feat/app-243-canvas-leftovers`, PR pending (the Log names it)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",

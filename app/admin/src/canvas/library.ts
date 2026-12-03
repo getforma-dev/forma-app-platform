@@ -17,6 +17,7 @@ import { removeWidgets, runWidget, widgetCount } from './widgets/index';
 import { newNote, noteEntries, toggleNote } from './notes';
 import { closeFolders, fileCardEntries, folderEntries, newFolder, toggleFileCard, toggleFolder } from './boxes';
 import { focusFromItem } from './focus';
+import { syncSharedCategory } from './shared-group';
 
 type Report = (message: string) => void;
 export type CardRow = {
@@ -566,6 +567,9 @@ export function syncLibrary(view: (work: string) => { mode: AppViewMode } | null
   if (widgets) renderWidgets(widgets, snapshot());
   const files = pane?.querySelector<HTMLElement>('[data-category="file-cards"]');
   if (files) renderFileCards(files, fileCardEntries());
+  // APP-243: "Shared with me", last in Apps (`shared-group.ts`); `filter` then applies the search to its rows too.
+  const appsGroup = pane?.querySelector<HTMLElement>('[data-lib-group="apps"]');
+  if (appsGroup) syncSharedCategory(appsGroup);
   filter(search?.value ?? '');
 }
 

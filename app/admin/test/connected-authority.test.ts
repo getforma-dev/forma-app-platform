@@ -27,6 +27,8 @@ test('inventory outage masks the original connected item and recovery keeps its 
   const parts = new Element('div'); parts.attributes['data-shared-parts'] = ''; card.append(parts);
   const item = new Element('section'); item.dataset.x = '173'; item.dataset.y = '289'; item.append(card);
   let mounts = 0; let removes = 0; let healthy = false; const statuses: string[] = [];
+  // APP-243: what the Library's "Shared with me" group is drawn from.
+  const inventories: (readonly { id: string; title: string }[] | null)[] = [];
   const settle = async () => { for (let n = 0; n < 30; n += 1) await Promise.resolve(); };
   replace('window', window_); replace('navigator', { onLine: true });
   replace('fetch', (url: string) => {
@@ -35,8 +37,9 @@ test('inventory outage masks the original connected item and recovery keeps its 
     return Promise.resolve(new Response(JSON.stringify(healthy ? { apps: [{ id: key, href: `/s/${key}`, title: 'Original app', owner_label: 'Owner', can_add_to_canvas: true }] } : {}), { status: healthy ? 200 : 503, headers: { 'content-type': 'application/json' } }));
   });
   try {
-    startConnectedApps({ document: document_ as unknown as Document, mount() { mounts += 1; return item as unknown as HTMLElement; }, remove() { removes += 1; }, status(message) { statuses.push(message); } }, [card as unknown as HTMLElement]);
+    startConnectedApps({ document: document_ as unknown as Document, mount() { mounts += 1; return item as unknown as HTMLElement; }, remove() { removes += 1; }, status(message) { statuses.push(message); }, inventory(entries) { inventories.push(entries); } }, [card as unknown as HTMLElement]);
     await settle();
+    assert.deepEqual(inventories, [null], 'an inventory that cannot be verified names nothing');
     assert.equal(mounts, 1); assert.equal(removes, 0); assert.equal(card.querySelector('[data-shared-parts]'), null);
     assert.equal(title.textContent, 'Private app');
     assert.match(card.querySelector('[data-connected-loading]')?.textContent ?? '', /could not be verified/);
@@ -44,5 +47,6 @@ test('inventory outage masks the original connected item and recovery keeps its 
     assert.equal(mounts, 1); assert.equal(removes, 0);
     assert.deepEqual([item.dataset.x, item.dataset.y], ['173', '289']);
     assert.ok(statuses.some(message => message.startsWith('1 connected app')));
+    assert.deepEqual(inventories.at(-1)?.map(entry => [entry.id, entry.title]), [[key, 'Original app']], 'the verified inventory reaches the Library');
   } finally { for (const [name, descriptor] of saved) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); } }
 });

@@ -97,6 +97,8 @@ Every Library row shows:
 
 The pane always reflects the canvas.
 
+**Shared with me (APP-243, 2026-12-03).** An app someone shared with you by link, once you add it to your canvas, also lists in the Library under **Apps → Shared with me**, after "My apps". Its row says "On canvas · View only" and has **Open**, which opens the app at its own address in a new tab. The row is a reference: nothing is copied, and removing the app from your canvas stays on its card. The group shows only what was verified a moment ago; when that check fails it lists nothing until it passes again. An app a teammate shared with you inside the organization still lists under "My apps" (the listing does not yet say whose an app is).
+
 ## Names and addresses
 
 - Every app and card has a **name** (what you read) and an **address** (what you type). An app's address is its name in lowercase with hyphens: Expenses → `/expenses`. A card's address is `app.card`: `/expenses.ledger`. Every card also has a number in the Library: `3.2`.
@@ -268,6 +270,10 @@ Move (`V`, arrow cursor) drags an item's header or noninteractive background. An
 **Where a new app goes (APP-027, 2026-12-02).** An app added without a named spot (the Library's Add, `/app`, a newly made app) takes the first free place in reading order: the top row first, left to right, then the next row down. It never lands on something already on the canvas and keeps the same gap Arrange uses; a row ends at the window's right edge. A drop goes where you drop it, and a reload puts every app back where you left it. This holds when the app is added, not afterwards: opening an app grows it where it is, so it may cover what is beside it. Arrange puts everything clear again.
 
 **Resizing an open app.** Drag its bottom-right corner, or move keyboard focus to that corner and press the arrow keys: 16 canvas units a press, 64 with Shift, down to 320 by 280 and up to the window. The new size is read out and saved. If the keys would take the corner past the window's edge, the canvas slides just enough to keep the corner in view; the app does not move. Card and Browse views have one size.
+
+**Flipping through Browse view (APP-243, 2026-12-03).** Under the ‹ › row, Browse view has a strip with one segment per component. Move the pointer across it to look through the components; move away and the one that was showing comes back; click a segment to stay on it (a tap does the same). ‹ ›, ← and → still step one at a time, and they are the keyboard's way to do this. A fast sweep skips the components it only crosses.
+
+**What loads first (APP-243, 2026-12-03).** Two cards load at a time. When more are waiting, the next one to load is the one nearest to what you are looking at: a card on screen first, then the closest one off screen. If you pan while the canvas is still loading, the cards you panned to go next.
 
 Hand (`H`, open hand cursor) drags the canvas, including when the gesture starts over an item. It does not move the item or activate its controls. Hold Space for temporary Hand; release it to return to the selected tool. Space works immediately after clicking Move/Hand. Text fields and other focused controls keep their native Space behavior. The hand closes during a pan, and opening an app by double-click remains available in Move.
 

@@ -2976,6 +2976,8 @@ button.cv-addr-chip:hover, button.cv-addr-chip:focus-visible { border-color: var
 .cv-library .cv-lib-view-actions { display: flex; align-items: center; gap: 0.35rem; margin-left: auto; }
 .cv-library .cv-lib-view-actions > button { opacity: 1; padding: 0.35rem 0.55rem; }
 .cv-library .cv-lib-view-actions > button[hidden] { display: none; }
+/* APP-243: a "Shared with me" row opens its app at its own address (a link, styled as the row's other actions). */
+.cv-library .cv-lib-view-actions > a.cv-lib-all { display: inline-flex; align-items: center; opacity: 1; padding: 0.35rem 0.55rem; text-decoration: none; }
 .cv-library .cv-lib-menu { position: relative; }
 .cv-library .cv-lib-menu summary { list-style: none; cursor: pointer; border: 1px solid var(--cv-line); border-radius: 5px; padding: 0.2rem 0.55rem; }
 .cv-library .cv-lib-menu summary::-webkit-details-marker { display: none; }

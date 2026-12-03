@@ -24,6 +24,7 @@ import { refreshCommands } from './slash';
 import { refreshLedger, wireLedgerCard } from './ledger';
 import { wireReceiptAttach } from './receipt';
 import { startConnectedApps } from '../shared/canvas-controller';
+import { setSharedInventory } from './shared-group';
 import { relayMiddleClick } from './middle-click';
 
 const recordControllers = new Map<string, ReturnType<typeof recordComponentsFor>>();
@@ -1683,6 +1684,8 @@ export function startBoard(document_: Document): void {
     },
     remove(item) { canvas!.removeItem(item, { selectFallback: false }); utilityItems.delete(item); updateSummary(); },
     status(message) { const status = document_.querySelector('[data-connected-status]'); if (status) status.textContent = message; },
+    // APP-243: the Library's "Shared with me" group lists the same verified inventory.
+    inventory(entries) { if (setSharedInventory(entries)) emitCanvasChanged(document_); },
   });
   // "Try again" on a failed card re-runs that card's app (views, records, ledger).
   document_.addEventListener('click', (event) => {
@@ -1789,8 +1792,9 @@ async function settle(document_: Document): Promise<void> {
   scheduleReflow();
   updateZoomLabel();
   updateSummary();
-  // Prefetch: every view on the board runs now, two in flight, top rows
-  // first, except the ones the server already ran from the run cookie.
+  // Prefetch: every view on the board runs now, two in flight, the ones
+  // nearest the viewport first (APP-243, `nearest.ts`), except the ones the
+  // server already ran from the run cookie.
   for (const [work, group] of groups) {
     const cards = shownCards(group).filter((card) => card.classList.contains('cv-view'));
     const ran = cards.some((card) => card.dataset.state === 'ready' || card.dataset.state === 'empty');
