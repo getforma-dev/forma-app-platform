@@ -1,6 +1,6 @@
 # APP-021 evidence: exact arithmetic, units, instants and unknown values at the engine
 
-**Author evidence, not acceptance.** Recorded 2026-12-03 on branch `feat/app-021-exact-arithmetic`, cut from `feat/app-020-query-grammar` at `c956b881` (PR #203, open). The PR is stacked on #203. One Apple-silicon Mac (Darwin arm64), local Docker, the checkout's locked `app/runtime/.venv` (DuckDB 2.0.0). Nothing touched AWS or beta, no model was called, no migration, no contract file and nothing under `infra/` changed. No independent review has run.
+**Author evidence, not acceptance.** Recorded 2026-12-03 on branch `feat/app-021-exact-arithmetic`, cut from `feat/app-020-query-grammar` at `c956b881` (PR #203, open). [PR #212](https://github.com/getforma-dev/forma-app-platform/pull/212) is stacked on #203. One Apple-silicon Mac (Darwin arm64), local Docker, the checkout's locked `app/runtime/.venv` (DuckDB 2.0.0). Nothing touched AWS or beta, no model was called, no migration, no contract file and nothing under `infra/` changed. No independent review has run.
 
 ## What this slice delivers
 
@@ -70,8 +70,8 @@ The new engine tests were written first and failed for the reason expected: five
 | `just campaign canvas` | 1 passed in 31 s |
 | `just campaign live-sharing` | 1 passed in 22 s |
 | `just campaign mcp` | 1 passed in 71 s |
-| `python3 Tickets/_tools/board.py render && python3 Tickets/_tools/board.py check` | BOARD_RESULT |
-| `python3 -m unittest discover -s Tickets/_tools -p 'test_*.py'` | TOOLS_RESULT |
+| `python3 Tickets/_tools/board.py render && python3 Tickets/_tools/board.py check` | OK: 245 tickets |
+| `python3 -m unittest discover -s Tickets/_tools -p 'test_*.py'` | 14 tests, OK |
 
 APP-020's evidence recorded a sequential wall p50 of 138.9 ms for the same campaign on this Mac. This run's 154.6 ms includes one more statement per query (the file's footer is read to check the stored types) and the other work on the machine; the two runs are not a controlled comparison.
 
