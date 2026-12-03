@@ -68,7 +68,7 @@
       "passed": true
     },
     {
-      "name": "D7.9 lock wait during session resolution (review M4, probe P14; APP-086, APP-014 finding F1): while an operator transaction holds the member's row FOR UPDATE, her live cookie on GET /workspace, the JSON route, the page and the run form answers 409 busy with Retry-After: 2 after lock_timeout (never 503, no longer the Phase 1 uniform 404), with no Set-Cookie and no dispatch; once released the same cookie is live again (200) and the run form shows 1,140,000",
+      "name": "D7.9 lock wait during session resolution (review M4, probe P14; APP-086, APP-014 finding F1): while an operator transaction holds the member's row FOR UPDATE, her live cookie on GET /workspace, sign-out-all, the member list (sharing::session), /v1/act, /v1/compose, /v1/ask, the weather widget, the Slack link page, the JSON route, the page and the run form answers 409 busy with Retry-After: 2 after lock_timeout (never 503, no longer the Phase 1 uniform 404), with no Set-Cookie and no dispatch; once released the same cookie is live again (200, so sign-out-all ended nothing), the Slack link page and the member list answer 200 and the run form shows 1,140,000",
       "passed": true
     },
     {
@@ -100,7 +100,7 @@
       "passed": true
     },
     {
-      "name": "store outage maps alike on GET /workspace and the APP-012 routes: with the workspace store unreachable, the member's live cookie and a forged cookie both get 503 unavailable (no-store) on GET /workspace, GET /v1/library, POST /v1/library/{app}/{work}/kind (APP-169), the JSON route, the page and its run form (12 requests in 1 ms, inside the 5 s handler deadline, so the answer is the storage mapping), without a cookie the uniform 404; the engine is never reached",
+      "name": "store outage maps alike on GET /workspace and the APP-012 routes: with the workspace store unreachable, the member's live cookie and a forged cookie both get 503 unavailable (no-store) on GET /workspace, GET /v1/library, POST /v1/library/{app}/{work}/kind (APP-169), the JSON route, the page and its run form (12 requests in 2 ms, inside the 5 s handler deadline, so the answer is the storage mapping), without a cookie the uniform 404; the engine is never reached",
       "passed": true
     },
     {
@@ -114,28 +114,28 @@
   ],
   "latency": {
     "authorized_path_wall_ms": {
-      "max": 453.0,
-      "p50": 235.1,
-      "p95": 433.9,
+      "max": 388.9,
+      "p50": 192.1,
+      "p95": 290.3,
       "samples": 20
     },
     "child": {
       "engine_reported_ms": {
-        "max": 116,
-        "p50": 78
+        "max": 79,
+        "p50": 67
       },
-      "peak_rss_bytes": 59736064,
+      "peak_rss_bytes": 62898176,
       "samples": 40,
       "sequential_wall_ms": {
-        "max": 186.9,
-        "p50": 144.8,
-        "p95": 183.6,
-        "p99": 186.9
+        "max": 140.6,
+        "p50": 122.4,
+        "p95": 130.0,
+        "p99": 140.6
       },
       "wave_of_two_wall_ms": {
-        "max": 221.4,
-        "p50": 154.4,
-        "p99": 221.4
+        "max": 145.5,
+        "p50": 132.7,
+        "p99": 145.5
       }
     }
   },
@@ -546,7 +546,7 @@
       "requests": [
         {
           "code": "busy",
-          "elapsed_ms": 1021,
+          "elapsed_ms": 1025,
           "method": "GET",
           "retry_after_seconds": 2,
           "route": "/workspace",
@@ -554,7 +554,63 @@
         },
         {
           "code": "busy",
-          "elapsed_ms": 1018,
+          "elapsed_ms": 1023,
+          "method": "POST",
+          "retry_after_seconds": 2,
+          "route": "/auth/signout-all",
+          "status": 409
+        },
+        {
+          "code": "busy",
+          "elapsed_ms": 1026,
+          "method": "GET",
+          "retry_after_seconds": 2,
+          "route": "/v1/members",
+          "status": 409
+        },
+        {
+          "code": "busy",
+          "elapsed_ms": 1021,
+          "method": "POST",
+          "retry_after_seconds": 2,
+          "route": "/v1/act",
+          "status": 409
+        },
+        {
+          "code": "busy",
+          "elapsed_ms": 1027,
+          "method": "POST",
+          "retry_after_seconds": 2,
+          "route": "/v1/compose",
+          "status": 409
+        },
+        {
+          "code": "busy",
+          "elapsed_ms": 1024,
+          "method": "POST",
+          "retry_after_seconds": 2,
+          "route": "/v1/ask",
+          "status": 409
+        },
+        {
+          "code": "busy",
+          "elapsed_ms": 1021,
+          "method": "GET",
+          "retry_after_seconds": 2,
+          "route": "/v1/widgets/weather",
+          "status": 409
+        },
+        {
+          "code": "busy",
+          "elapsed_ms": 1017,
+          "method": "GET",
+          "retry_after_seconds": 2,
+          "route": "/slack/link",
+          "status": 409
+        },
+        {
+          "code": "busy",
+          "elapsed_ms": 1028,
           "method": "POST",
           "retry_after_seconds": 2,
           "route": "/v1/work/{app}/{work}/queries/total",
@@ -562,7 +618,7 @@
         },
         {
           "code": "busy",
-          "elapsed_ms": 1023,
+          "elapsed_ms": 1030,
           "method": "GET",
           "retry_after_seconds": 2,
           "route": "/w/{app}/{work}",
@@ -570,7 +626,7 @@
         },
         {
           "code": "busy",
-          "elapsed_ms": 1026,
+          "elapsed_ms": 1019,
           "method": "POST",
           "retry_after_seconds": 2,
           "route": "/w/{app}/{work}",
@@ -589,7 +645,7 @@
       "destination": {
         "app_id": "00000000-0000-4000-8000-000000000065",
         "definition_digest": "sha256:89424c7129b6d43c70c2a72f8eaa680504fe6081cdf563cb7b01a33fbf2d59b2",
-        "digest": "sha256:d23846386c6657ed52bceaeacb076fdcc8af7a21a6e86209345069498431102e",
+        "digest": "sha256:c950351a33688edb15de7f37202135d21694b2ada019dcbabe73fd2414e57a13",
         "filter_epoch": 1,
         "kind": "query_receipt",
         "membership_epoch": 1,
@@ -621,7 +677,7 @@
         ],
         "partial": false,
         "policy_epoch": 1,
-        "principal_id": "b7b1113d-94d7-4bdd-9bcd-285b9b49d180",
+        "principal_id": "1b4ceeb4-5aa4-49d7-9bcf-77c7dd099abb",
         "provenance": {
           "predicate_digest": "sha256:4ff14af639531c302342be991cc5127338ab7edc0e67b484481347ea62d8bb47",
           "query_digest": "sha256:29769c9cba1a1075289b98cbb0396b94b2a4704bc21e182ecb6cb4ee2eee3d66"
@@ -652,7 +708,7 @@
       "timeline": {
         "app_id": "00000000-0000-4000-8000-000000000065",
         "definition_digest": "sha256:89424c7129b6d43c70c2a72f8eaa680504fe6081cdf563cb7b01a33fbf2d59b2",
-        "digest": "sha256:c0274c5b8c247d48ddc8622e79d8955485f1ded9becbeb595551b30c30091455",
+        "digest": "sha256:2a262c3b53e98822b14d3cd44227c937423cbb4632a197d28c13f204705563b7",
         "filter_epoch": 0,
         "kind": "query_receipt",
         "membership_epoch": 1,
@@ -677,7 +733,7 @@
         ],
         "partial": false,
         "policy_epoch": 1,
-        "principal_id": "b7b1113d-94d7-4bdd-9bcd-285b9b49d180",
+        "principal_id": "1b4ceeb4-5aa4-49d7-9bcf-77c7dd099abb",
         "provenance": {
           "predicate_digest": "sha256:93e239a0bf50df6c543799243ff7e426250893e01914f7f330ef0d5c08adfe9a",
           "query_digest": "sha256:b3d11fb7d535628a5eaf5b2bf2e3c5d6e34e285d53bc964be349837381e942e7"
@@ -708,7 +764,7 @@
       "total": {
         "app_id": "00000000-0000-4000-8000-000000000065",
         "definition_digest": "sha256:89424c7129b6d43c70c2a72f8eaa680504fe6081cdf563cb7b01a33fbf2d59b2",
-        "digest": "sha256:10b27c98754d607dbdf46938c7c9d332131320691323587e228c40cddae999be",
+        "digest": "sha256:cca433e0f6afaa550190ac655135e2c050116ab31a84988f8f1335702754c6be",
         "filter_epoch": 0,
         "kind": "query_receipt",
         "membership_epoch": 1,
@@ -733,7 +789,7 @@
         ],
         "partial": false,
         "policy_epoch": 1,
-        "principal_id": "b7b1113d-94d7-4bdd-9bcd-285b9b49d180",
+        "principal_id": "1b4ceeb4-5aa4-49d7-9bcf-77c7dd099abb",
         "provenance": {
           "predicate_digest": "sha256:cb3af210e42e9eef5c055488404710cb6d1a3bc3fdb33f240a67399c49b07e9d",
           "query_digest": "sha256:29769c9cba1a1075289b98cbb0396b94b2a4704bc21e182ecb6cb4ee2eee3d66"
@@ -764,7 +820,7 @@
       "whole_revision": {
         "app_id": "00000000-0000-4000-8000-000000000065",
         "definition_digest": "sha256:89424c7129b6d43c70c2a72f8eaa680504fe6081cdf563cb7b01a33fbf2d59b2",
-        "digest": "sha256:4f80fd3cc0ac2fca5636b9ac11145a73aae7e1cf56af9eed9242e47443e3a35f",
+        "digest": "sha256:3df9415f5dcf6b49c700c9830258f7649f20fe6dfc4c3015ea43f8fc4b405646",
         "filter_epoch": 0,
         "kind": "query_receipt",
         "membership_epoch": 1,
@@ -774,7 +830,7 @@
         "parameters": [],
         "partial": false,
         "policy_epoch": 1,
-        "principal_id": "b7b1113d-94d7-4bdd-9bcd-285b9b49d180",
+        "principal_id": "1b4ceeb4-5aa4-49d7-9bcf-77c7dd099abb",
         "provenance": {
           "predicate_digest": "sha256:29769c9cba1a1075289b98cbb0396b94b2a4704bc21e182ecb6cb4ee2eee3d66",
           "query_digest": "sha256:29769c9cba1a1075289b98cbb0396b94b2a4704bc21e182ecb6cb4ee2eee3d66"
@@ -807,13 +863,13 @@
       "mechanism": "POST 303 + __Host-genui_run (SameSite=Strict, HttpOnly, Secure, Max-Age 600, tag over work path, session cookie and canonical parameters) + GET",
       "reloads": [
         {
-          "receipt_digest": "sha256:10b27c98754d607dbdf46938c7c9d332131320691323587e228c40cddae999be",
+          "receipt_digest": "sha256:cca433e0f6afaa550190ac655135e2c050116ab31a84988f8f1335702754c6be",
           "reload": 1,
           "timeline_rows": 5,
           "total": "1,140,000"
         },
         {
-          "receipt_digest": "sha256:10b27c98754d607dbdf46938c7c9d332131320691323587e228c40cddae999be",
+          "receipt_digest": "sha256:cca433e0f6afaa550190ac655135e2c050116ab31a84988f8f1335702754c6be",
           "reload": 2,
           "timeline_rows": 5,
           "total": "1,140,000"
@@ -822,7 +878,7 @@
     },
     "store_outage": {
       "dispatch_calls": 0,
-      "elapsed_ms": 1,
+      "elapsed_ms": 2,
       "requests": [
         {
           "cookie": "member",

@@ -6,35 +6,36 @@
     "The executable is the unoptimized test profile; a release build is faster."
   ],
   "managed_acceptance": false,
+  "pause_between_attempts_ms": 2000,
   "run": {
-    "finished_at_utc": "2026-12-03T05:12:23Z",
-    "nonce": "ca6f1d56-c978-49e3-a6d9-fa130a07dab4",
+    "finished_at_utc": "2026-12-03T06:08:30Z",
+    "nonce": "4a9e3331-109b-4a14-ae8a-031d005ec05d",
     "sources": {
-      "bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514",
+      "bundle_sha256": "6f3d4b4ff4a04a3665ec2d7a29d5625894d592c3aef2639b7541dd790ed231b4",
       "files": {
         "app/src/storage/pool.rs": "b31ef8d80839d916bbe8713eebcb2b007c86524309e559ad31828f3fefd5d204",
-        "app/src/storage/qualification.rs": "4eceb201582b24da46030d956cb90fb093ed99b2a55f250a23e416600ac6d93b",
-        "app/src/storage/qualification_cases.rs": "974cd2674be2f3c009c034ec4d476d801349204a1258df8f70592fd79be151b5"
+        "app/src/storage/qualification.rs": "57d99db61220e4de881e22295e9e191a14b8ca4f4264cc510dd3c8312c1c5af2",
+        "app/src/storage/qualification_cases.rs": "7a0e1c7c15e2d1be583161aad0cc34f16d99df9b9c5627febcbf06b5d183075b"
       }
     },
-    "started_at_utc": "2026-12-03T05:11:35Z"
+    "started_at_utc": "2026-12-03T06:07:27Z"
   },
   "schema_version": 1,
   "scope": "APP-086 campaign cold-start readiness probe (local Docker)",
   "shares": [
     {
       "allowance": {
-        "elapsed_ms": 655,
+        "elapsed_ms": 561,
         "result": "Ok(1)"
       },
       "cold": {
-        "elapsed_ms": 595,
+        "elapsed_ms": 622,
         "result": "Ok(())"
       },
       "database_cpus": "1",
       "pools_at_deadline": [
         {
-          "elapsed_ms": 566,
+          "elapsed_ms": 567,
           "error": null,
           "finished": true,
           "pool": "workspace",
@@ -42,7 +43,7 @@
           "step": null
         },
         {
-          "elapsed_ms": 666,
+          "elapsed_ms": 569,
           "error": null,
           "finished": true,
           "pool": "control",
@@ -50,7 +51,7 @@
           "step": null
         },
         {
-          "elapsed_ms": 552,
+          "elapsed_ms": 584,
           "error": null,
           "finished": true,
           "pool": "data",
@@ -58,7 +59,7 @@
           "step": null
         },
         {
-          "elapsed_ms": 562,
+          "elapsed_ms": 580,
           "error": null,
           "finished": true,
           "pool": "worker",
@@ -67,23 +68,23 @@
         }
       ],
       "warm": {
-        "elapsed_ms": 292,
+        "elapsed_ms": 183,
         "result": "Ok(())"
       }
     },
     {
       "allowance": {
-        "elapsed_ms": 1180,
+        "elapsed_ms": 1147,
         "result": "Ok(1)"
       },
       "cold": {
-        "elapsed_ms": 1209,
+        "elapsed_ms": 1122,
         "result": "Ok(())"
       },
       "database_cpus": "0.5",
       "pools_at_deadline": [
         {
-          "elapsed_ms": 1262,
+          "elapsed_ms": 1059,
           "error": null,
           "finished": true,
           "pool": "workspace",
@@ -91,7 +92,7 @@
           "step": null
         },
         {
-          "elapsed_ms": 1259,
+          "elapsed_ms": 1058,
           "error": null,
           "finished": true,
           "pool": "control",
@@ -99,7 +100,7 @@
           "step": null
         },
         {
-          "elapsed_ms": 1152,
+          "elapsed_ms": 1048,
           "error": null,
           "finished": true,
           "pool": "data",
@@ -107,7 +108,7 @@
           "step": null
         },
         {
-          "elapsed_ms": 1246,
+          "elapsed_ms": 1081,
           "error": null,
           "finished": true,
           "pool": "worker",
@@ -116,23 +117,23 @@
         }
       ],
       "warm": {
-        "elapsed_ms": 506,
+        "elapsed_ms": 380,
         "result": "Ok(())"
       }
     },
     {
       "allowance": {
-        "elapsed_ms": 2754,
+        "elapsed_ms": 2267,
         "result": "Ok(1)"
       },
       "cold": {
-        "elapsed_ms": 2841,
+        "elapsed_ms": 2587,
         "result": "Ok(())"
       },
       "database_cpus": "0.25",
       "pools_at_deadline": [
         {
-          "elapsed_ms": 2669,
+          "elapsed_ms": 2658,
           "error": null,
           "finished": true,
           "pool": "workspace",
@@ -140,7 +141,7 @@
           "step": null
         },
         {
-          "elapsed_ms": 2671,
+          "elapsed_ms": 2564,
           "error": null,
           "finished": true,
           "pool": "control",
@@ -148,7 +149,7 @@
           "step": null
         },
         {
-          "elapsed_ms": 2659,
+          "elapsed_ms": 2656,
           "error": null,
           "finished": true,
           "pool": "data",
@@ -156,7 +157,7 @@
           "step": null
         },
         {
-          "elapsed_ms": 2462,
+          "elapsed_ms": 2665,
           "error": null,
           "finished": true,
           "pool": "worker",
@@ -165,17 +166,17 @@
         }
       ],
       "warm": {
-        "elapsed_ms": 1003,
+        "elapsed_ms": 1112,
         "result": "Ok(())"
       }
     },
     {
       "allowance": {
-        "elapsed_ms": 9907,
-        "result": "Ok(2)"
+        "elapsed_ms": 19009,
+        "result": "Err(Deadline)"
       },
       "cold": {
-        "elapsed_ms": 5015,
+        "elapsed_ms": 5002,
         "result": "Err(Deadline)"
       },
       "database_cpus": "0.12",
@@ -183,40 +184,49 @@
         {
           "elapsed_ms": 5001,
           "error": "Deadline",
-          "finished": false,
+          "finished": true,
           "pool": "workspace",
-          "stage": "catalog_verify",
-          "step": null
+          "stage": "acquire",
+          "step": "catalog_verify"
         },
         {
           "elapsed_ms": 5001,
           "error": "Deadline",
-          "finished": false,
+          "finished": true,
           "pool": "control",
-          "stage": "catalog_verify",
-          "step": null
+          "stage": "acquire",
+          "step": "catalog_verify"
         },
         {
-          "elapsed_ms": 4236,
-          "error": null,
+          "elapsed_ms": 5001,
+          "error": "Deadline",
           "finished": true,
           "pool": "data",
-          "stage": "done",
-          "step": null
+          "stage": "acquire",
+          "step": "catalog_verify"
         },
         {
           "elapsed_ms": 5001,
           "error": "Deadline",
-          "finished": false,
+          "finished": true,
           "pool": "worker",
-          "stage": "catalog_verify",
-          "step": null
+          "stage": "acquire",
+          "step": "catalog_verify"
         }
       ],
       "warm": {
-        "elapsed_ms": 5007,
-        "result": "Err(Deadline)"
+        "elapsed_ms": 2916,
+        "result": "Err(Unavailable)"
       }
     }
-  ]
+  ],
+  "transient": {
+    "allowance": {
+      "elapsed_ms": 7603,
+      "result": "Ok(2)"
+    },
+    "busy_ms": 6000,
+    "database_cpus": "0.05",
+    "then_database_cpus": "1"
+  }
 }

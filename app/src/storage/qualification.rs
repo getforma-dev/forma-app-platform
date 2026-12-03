@@ -503,6 +503,10 @@ fn native_postgres_campaign() {
 /// APP-086 (APP-074 B1 review n3): how many times a campaign's setup asks
 /// for readiness before it gives up.
 pub(crate) const COLD_START_ATTEMPTS: u32 = 3;
+/// APP-086 (review of PR #184): how long a campaign's setup waits after a
+/// pass that met the deadline before it asks again, so a host that is busy
+/// for a moment gets time to recover instead of three passes back to back.
+pub(crate) const COLD_START_PAUSE: Duration = Duration::from_secs(2);
 /// APP-086 (APP-074 B1 review n3): the cold-start allowance of a campaign's
 /// **setup**, never of a check. The first `Stores::readiness` of a campaign
 /// opens four role pools at once against a database that was created seconds
@@ -510,13 +514,28 @@ pub(crate) const COLD_START_ATTEMPTS: u32 = 3;
 /// catalog comparisons, in an unoptimized executable, under the one
 /// aggregate `ACQUIRE` deadline. On a Docker host still busy with the
 /// campaign before it, that first pass can take longer than the deadline
-/// and answer `Deadline` although nothing is wrong (the
-/// `readiness-cold-start` probe measures it). A pool that finished keeps its
-/// connection, so the next pass only has the unfinished pools left to open.
+/// and answer `Deadline` although nothing is wrong.
 ///
-/// Only `Deadline` is asked again, and at most `COLD_START_ATTEMPTS` times
-/// in all; every other error is returned at once, and each extra pass is
-/// printed. The attempts used are returned.
+/// What the `readiness-cold-start` probe shows, and what it does not: the
+/// cause is inferred from a database throttled to a fraction of a CPU, not
+/// from the back-to-back sequence itself. A later pass is not cheap: a warm
+/// readiness runs the catalog comparison again on every pool, so with the
+/// database at a steady 0.12 CPU the second pass on the same stores met the
+/// deadline again, and the allowance was at the edge (ready on its second
+/// pass in one run, refused after all three in others). What the allowance
+/// carries is a busy moment: a database starved for 6 s and then restored
+/// was ready on the second pass. It therefore bounds the flake; it does not
+/// remove it. A host that stays that busy for longer than the passes and
+/// the pauses between them (about 19 s in all) still fails, and that is
+/// then a real environment failure.
+///
+/// Only `Deadline` is asked again, after `COLD_START_PAUSE`, and at most
+/// `COLD_START_ATTEMPTS` times in all; every other error is returned at
+/// once, and each extra pass is printed. The attempts used are returned.
+///
+/// The signal that a cold first readiness fits the deadline is kept where
+/// it is a named check: the `postgres` campaign and the managed entry call
+/// `cases::readiness` on fresh stores with no allowance in front.
 pub(crate) async fn try_cold_start(stores: &Stores) -> Result<u32> {
     let mut attempt = 1;
     loop {
@@ -530,9 +549,11 @@ pub(crate) async fn try_cold_start(stores: &Stores) -> Result<u32> {
             }
             Err(Error::Deadline) if attempt < COLD_START_ATTEMPTS => {
                 println!(
-                    "APP086 cold start: attempt {attempt} met the readiness deadline after {} ms; asking again",
-                    started.elapsed().as_millis()
+                    "APP086 cold start: attempt {attempt} met the readiness deadline after {} ms; asking again in {} ms",
+                    started.elapsed().as_millis(),
+                    COLD_START_PAUSE.as_millis()
                 );
+                tokio::time::sleep(COLD_START_PAUSE).await;
                 attempt += 1;
             }
             Err(error) => return Err(error),
@@ -680,8 +701,8 @@ async fn campaign() {
     let stores = Arc::new(Stores::new(settings).unwrap());
     let request = fixture.request(&stores, ORG, PRINCIPAL, 1);
     let mut checks = Vec::new();
-    // Setup: the cold-start allowance; the readiness check itself follows.
-    cold_start(&stores).await;
+    // No cold-start allowance here (review of PR #184): this named check is
+    // the one place CI sees that a cold first readiness fits the deadline.
     cases::readiness(&stores, &mut checks).await;
     let positive = fixture.directory.0.join("synthetic-positive-helper.py");
     let negative = fixture.directory.0.join("synthetic-negative-helper.py");
@@ -3424,11 +3445,18 @@ pub(super) mod readiness_cold_start {
     //! stores and records the cold aggregate readiness, the warm one, each
     //! pool's stage from `readiness_diagnosis` on other fresh stores, and
     //! what the setup allowance (`try_cold_start`) then needed. A share
-    //! below one CPU stands in for a Docker host busy with other work. Only
-    //! the full share is asserted; the rest is a record.
+    //! below one CPU stands in for a Docker host busy with other work. A
+    //! last case starves the database for a moment and then restores it
+    //! while the allowance is asking. Only the full share is asserted; the
+    //! rest is a record.
     use super::*;
 
     const SHARES: [&str; 4] = ["1", "0.5", "0.25", "0.12"];
+    /// The share of the busy moment: low enough that no first pass finishes.
+    const TRANSIENT_SHARE: &str = "0.05";
+    /// How long the busy moment lasts: past the first pass's deadline, inside
+    /// the pause before the second.
+    const TRANSIENT_BUSY: Duration = Duration::from_secs(6);
 
     fn probe_json(probe: &pool::trace::Probe) -> Value {
         json!({
@@ -3513,6 +3541,30 @@ pub(super) mod readiness_cold_start {
                 "allowance": {"result": format!("{allowance:?}"), "elapsed_ms": allowance_ms},
             }));
         }
+        // What the allowance is for (review of PR #184): a host that is busy
+        // for a moment. The database starts starved, so the first pass
+        // cannot finish, and gets its full share back while the allowance
+        // is still asking. A record, not an assertion.
+        docker(
+            &["update", "--cpus", TRANSIENT_SHARE, &fixture.name],
+            b"",
+            "database CPU share",
+        );
+        let stores = Stores::new(fixture.settings()).unwrap();
+        let name = fixture.name.clone();
+        let restore = std::thread::spawn(move || {
+            std::thread::sleep(TRANSIENT_BUSY);
+            docker(&["update", "--cpus", "1", &name], b"", "database CPU share");
+        });
+        let started = WallInstant::now();
+        let transient = try_cold_start(&stores).await;
+        let transient_ms = started.elapsed().as_millis() as u64;
+        restore.join().unwrap();
+        stores.close().await.unwrap();
+        println!(
+            "APP086 probe: cpus {TRANSIENT_SHARE} for {} ms, then 1: allowance {transient:?} in {transient_ms} ms",
+            TRANSIENT_BUSY.as_millis()
+        );
         docker(
             &["update", "--cpus", "1", &fixture.name],
             b"",
@@ -3529,7 +3581,14 @@ pub(super) mod readiness_cold_start {
                     "run": run,
                     "acquire_deadline_ms": pool::ACQUIRE.as_millis() as u64,
                     "attempts_allowed": COLD_START_ATTEMPTS,
+                    "pause_between_attempts_ms": COLD_START_PAUSE.as_millis() as u64,
                     "shares": shares,
+                    "transient": {
+                        "database_cpus": TRANSIENT_SHARE,
+                        "busy_ms": TRANSIENT_BUSY.as_millis() as u64,
+                        "then_database_cpus": "1",
+                        "allowance": {"result": format!("{transient:?}"), "elapsed_ms": transient_ms},
+                    },
                     "limits": [
                         "A reduced CPU share of the database container stands in for a busy Docker host; it is not the Fargate task.",
                         "The executable is the unoptimized test profile; a release build is faster.",

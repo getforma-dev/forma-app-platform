@@ -138,6 +138,10 @@ impl ErrorProps {
                 "View-only access",
                 "You have view-only access in this workspace. Ask an admin for member access to build or edit.".to_owned(),
             ),
+            (Refusal::Busy, _) => (
+                "Busy right now",
+                "We're busy with another change right now, so nothing was done. Wait a few seconds, then refresh this page.".to_owned(),
+            ),
             (Refusal::PayloadTooLarge, _) => (
                 "Sample too large",
                 "That upload is over the size limit, so nothing was saved. Try a smaller file.".to_owned(),

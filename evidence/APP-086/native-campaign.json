@@ -158,17 +158,17 @@
   "passed": true,
   "postgres_image": "postgres@sha256:5db6dac2ef5dcff512f4f00a009c3c332b9f2f28f24277175bf3e4a3d02ef83a",
   "run": {
-    "finished_at_utc": "2026-12-03T05:13:42Z",
-    "nonce": "7e66cc7f-6a72-4ec2-8302-30a6f16cacc1",
+    "finished_at_utc": "2026-12-03T06:09:30Z",
+    "nonce": "60fbbc7e-0faa-4a28-87da-c454e6399e6c",
     "sources": {
-      "bundle_sha256": "f44edd57afe4c5501d2867deae1ff304627f65bc2e070de4e803569b37417514",
+      "bundle_sha256": "6f3d4b4ff4a04a3665ec2d7a29d5625894d592c3aef2639b7541dd790ed231b4",
       "files": {
         "app/src/storage/pool.rs": "b31ef8d80839d916bbe8713eebcb2b007c86524309e559ad31828f3fefd5d204",
-        "app/src/storage/qualification.rs": "4eceb201582b24da46030d956cb90fb093ed99b2a55f250a23e416600ac6d93b",
-        "app/src/storage/qualification_cases.rs": "974cd2674be2f3c009c034ec4d476d801349204a1258df8f70592fd79be151b5"
+        "app/src/storage/qualification.rs": "57d99db61220e4de881e22295e9e191a14b8ca4f4264cc510dd3c8312c1c5af2",
+        "app/src/storage/qualification_cases.rs": "7a0e1c7c15e2d1be583161aad0cc34f16d99df9b9c5627febcbf06b5d183075b"
       }
     },
-    "started_at_utc": "2026-12-03T05:12:41Z"
+    "started_at_utc": "2026-12-03T06:08:30Z"
   },
   "schema_version": 2,
   "scope": "APP-008 isolated native PostgreSQL TLS qualification",

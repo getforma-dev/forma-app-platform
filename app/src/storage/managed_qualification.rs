@@ -30,7 +30,8 @@
 //! # Output (stdout-drain contract)
 //!
 //! stdout carries libtest's own lines, `APP008 check: <name>` progress lines
-//! (the first shares libtest's `test <name> ... ` line) and at most one final
+//! (the first shares libtest's `test <name> ... ` line), `APP008 note: <text>`
+//! lines that are a record and never a check (APP-086), and at most one final
 //! line beginning `APP008_MANAGED_RESULT <json>`, preceded by a newline, whose
 //! JSON is at most 8,192 bytes. Readers select lines by that prefix. The reader (the qualification supervisor or the local
 //! harness) must drain stdout and stderr continuously until EOF: `println!`

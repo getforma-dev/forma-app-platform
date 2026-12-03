@@ -1945,9 +1945,99 @@ async fn route_campaign(
         crate::auth::csrf::Form::Query,
         &maya.cookie(crate::auth::cookies::SESSION).unwrap(),
     );
+    // APP-086 (review of PR #184): one request for every other helper that
+    // resolves a workspace session, so each busy branch fails without it:
+    // `sharing::session` (the share, event, box, label and agent-token
+    // routes), the `/v1/act`, `/v1/compose`, `/v1/ask` and widget helpers,
+    // sign-out-all, and the Slack link page's own 409 guard. No model is
+    // configured and none is reached: the session is resolved first.
+    let slack = crate::slack::Slack::new(
+        auth.clone(),
+        crate::slack::Config {
+            signing_secret: crate::slack::Secret::new("synthetic-signing-secret".into()).unwrap(),
+            bot_token: crate::slack::Secret::new("xoxb-synthetic-not-a-token".into()).unwrap(),
+            api_base: "http://127.0.0.1:9/api".into(),
+        },
+        crate::actions::Parser::new(None, "stub"),
+    )
+    .unwrap();
+    let slack_link = format!(
+        "{}?t={}",
+        crate::slack::link::PATH,
+        slack
+            .links
+            .mint("T0APP086", "U0APP086", crate::slack::now())
+            .unwrap()
+    );
+    let others = crate::http::uniform(
+        axum::Router::new()
+            .merge(crate::sharing::router(auth.clone()))
+            .merge(crate::actions::routes::router(Arc::new(
+                crate::actions::routes::Act::new(
+                    auth.clone(),
+                    crate::actions::Parser::new(None, "stub"),
+                ),
+            )))
+            .merge(crate::composer::routes::router(Arc::new(
+                crate::composer::routes::Compose::new(
+                    auth.clone(),
+                    crate::composer::Composer::new(None, "stub", "stub"),
+                ),
+            )))
+            .merge(crate::composer::talk::router(Arc::new(
+                crate::composer::talk::Talk::new(
+                    auth.clone(),
+                    crate::composer::Composer::new(None, "stub", "stub"),
+                ),
+            )))
+            .merge(crate::widgets::routes::router(Arc::new(
+                crate::widgets::routes::Widgets::new(
+                    auth.clone(),
+                    crate::widgets::customize::Customizer::new(None, "stub"),
+                    crate::widgets::weather::OpenMeteo::new(),
+                ),
+            )))
+            .merge(crate::slack::router(Some(slack))),
+    );
+    let sign_out_all = auth.csrf.token(
+        crate::auth::csrf::Form::SignOutAll,
+        &maya.cookie(crate::auth::cookies::SESSION).unwrap(),
+    );
     let mut lock_wait = Vec::new();
     for (router, method, uri, body) in [
         (c.app.clone(), "GET", "/workspace".to_owned(), Vec::new()),
+        (
+            c.app.clone(),
+            "POST",
+            "/auth/signout-all".to_owned(),
+            format!("csrf={sign_out_all}").into_bytes(),
+        ),
+        (others.clone(), "GET", "/v1/members".to_owned(), Vec::new()),
+        (
+            others.clone(),
+            "POST",
+            crate::actions::PATH.to_owned(),
+            b"{}".to_vec(),
+        ),
+        (
+            others.clone(),
+            "POST",
+            crate::composer::routes::PATH.to_owned(),
+            b"{}".to_vec(),
+        ),
+        (
+            others.clone(),
+            "POST",
+            crate::composer::talk::ASK_PATH.to_owned(),
+            b"{}".to_vec(),
+        ),
+        (
+            others.clone(),
+            "GET",
+            crate::widgets::WEATHER_PATH.to_owned(),
+            Vec::new(),
+        ),
+        (others.clone(), "GET", slack_link.clone(), Vec::new()),
         (
             routes.clone(),
             "POST",
@@ -1977,11 +2067,35 @@ async fn route_campaign(
             elapsed >= Duration::from_millis(900) && elapsed < Duration::from_secs(5),
             "{method} {uri}: {elapsed:?}"
         );
-        lock_wait.push(json!({"method": method, "route": uri.replace(APP, "{app}").replace(ROUTE_WORK, "{work}"), "status": 409, "code": "busy", "retry_after_seconds": 2, "elapsed_ms": elapsed.as_millis()}));
+        // The Slack link's one-time token never reaches the report.
+        let route = uri.split('?').next().unwrap();
+        lock_wait.push(json!({"method": method, "route": route.replace(APP, "{app}").replace(ROUTE_WORK, "{work}"), "status": 409, "code": "busy", "retry_after_seconds": 2, "elapsed_ms": elapsed.as_millis()}));
     }
     holder.client.batch_execute("ROLLBACK").await.unwrap();
     drop(holder);
     assert_eq!(counting.calls(), calls, "no dispatch while the row is held");
+    // Released, the Slack link page is the confirm page again (the token was
+    // not spent by the busy answer), and the member list answers.
+    let shown = send_raw(
+        others.clone(),
+        raw_request("GET", &slack_link, &jar(&maya), Vec::new()),
+    )
+    .await;
+    assert_eq!(
+        shown.0,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&shown.2)
+    );
+    assert_eq!(
+        send_raw(
+            others.clone(),
+            raw_request("GET", "/v1/members", &jar(&maya), Vec::new())
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
     // Released, the same cookie is live again on every route.
     assert_eq!(
         send_raw(
@@ -2004,7 +2118,7 @@ async fn route_campaign(
     assert_eq!(counting.calls(), calls + 2);
     check(
         checks,
-        "D7.9 lock wait during session resolution (review M4, probe P14; APP-086, APP-014 finding F1): while an operator transaction holds the member's row FOR UPDATE, her live cookie on GET /workspace, the JSON route, the page and the run form answers 409 busy with Retry-After: 2 after lock_timeout (never 503, no longer the Phase 1 uniform 404), with no Set-Cookie and no dispatch; once released the same cookie is live again (200) and the run form shows 1,140,000",
+        "D7.9 lock wait during session resolution (review M4, probe P14; APP-086, APP-014 finding F1): while an operator transaction holds the member's row FOR UPDATE, her live cookie on GET /workspace, sign-out-all, the member list (sharing::session), /v1/act, /v1/compose, /v1/ask, the weather widget, the Slack link page, the JSON route, the page and the run form answers 409 busy with Retry-After: 2 after lock_timeout (never 503, no longer the Phase 1 uniform 404), with no Set-Cookie and no dispatch; once released the same cookie is live again (200, so sign-out-all ended nothing), the Slack link page and the member list answer 200 and the run form shows 1,140,000",
     );
 
     // --- Filters travel in bodies only ---

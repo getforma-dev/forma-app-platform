@@ -58,7 +58,13 @@ test('uncertain creation retries keep the same idempotency body and never claim 
     globalThis.fetch = async () => new Response('{}', { status: 200 });
     await assert.rejects(createShare(sharesPath(ORG, OTHER), draft), error => error instanceof ShareError && error.uncertain);
     globalThis.fetch = async () => new Response('{}', { status: 409 });
-    await assert.rejects(createShare(sharesPath(ORG, OTHER), draft), error => error instanceof ShareError && !error.uncertain);
+    await assert.rejects(createShare(sharesPath(ORG, OTHER), draft), error => error instanceof ShareError && !error.uncertain
+      && error.message === 'Sharing changed in another window. Refresh the list and try again.');
+    // APP-086: a session-level 409 `busy` is read by its code, not as a
+    // change from another window; nothing was changed, so it is not uncertain.
+    globalThis.fetch = async () => new Response('{"code":"busy","retry_after_seconds":2,"status":409}', { status: 409, headers: { 'retry-after': '2' } });
+    await assert.rejects(createShare(sharesPath(ORG, OTHER), draft), error => error instanceof ShareError && !error.uncertain
+      && error.message === 'Sharing is busy right now. Nothing was changed. Try again in a moment.');
   } finally { globalThis.fetch = original; }
 });
 

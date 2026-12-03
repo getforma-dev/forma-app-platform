@@ -103,6 +103,7 @@ async fn guessed_and_foreign_ids(
     // The reviewer reads the real publication through the control store, so
     // a refusal there is the id's, not a missing review grant.
     let reviewer = make_request(ORG, REVIEWER, 1);
+    let mut denied = 0;
     for (app, publication) in publications {
         let refusals = [
             stores
@@ -119,6 +120,7 @@ async fn guessed_and_foreign_ids(
         for error in refusals {
             assert_eq!(error, Error::Denied, "{app} {publication}");
             assert_eq!(error.to_string(), text, "{app} {publication}");
+            denied += 1;
         }
     }
     let records = [
@@ -150,7 +152,11 @@ async fn guessed_and_foreign_ids(
             text,
             "{app} {work} {collection} {record}"
         );
+        denied += 1;
     }
+    // A transcript line, not a check: the receipt shows the case ran while
+    // the managed entry keeps its six named checks.
+    println!("APP008 note: guessed and foreign ids denied ({denied} reads)");
 }
 
 pub(super) async fn read_only_and_reuse(
