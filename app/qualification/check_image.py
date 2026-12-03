@@ -280,6 +280,10 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--base-revision", help="revision whose service-context bytes must be unchanged")
     args = parser.parse_args()
+    try:
+        harness.account(), harness.host(), harness.resource_id()  # APP-237: refuse an unset or malformed pin before any Docker resource exists
+    except harness._COMMON.PinError as error:
+        parser.exit(2, "refused: %s\n" % error)
     checks = Checks(args.image, "genui-app075-check-" + uuid.uuid4().hex[:10])
     checks.report["recorded_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     with tempfile.TemporaryDirectory(prefix="genui-app075-check-") as scratch:

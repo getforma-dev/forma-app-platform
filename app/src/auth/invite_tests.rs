@@ -1813,7 +1813,9 @@ async fn campaign() {
                 assert!(
                     reply.uniform_404()
                         && reply.body == fallback.body
-                        && reply.headers == fallback.headers,
+                        // APP-219: the request id is fresh per answer (both
+                        // are checked well-formed by `uniform_404`).
+                        && same_but_request_id(&reply.headers, &fallback.headers),
                     "{who} {family} {method} {path} answered {} {}: it is mounted at this tip, so set its ROUTE_FAMILIES entry to mounted and re-run the seven-principal probe before item 2 is claimed for {family}",
                     reply.status,
                     reply.body
@@ -3260,4 +3262,14 @@ fn raw_uuid(id: &str) -> [u8; 16] {
         out[i] = u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap();
     }
     out
+}
+
+/// Two header maps equal apart from APP-219's per-answer request id.
+fn same_but_request_id(a: &axum::http::HeaderMap, b: &axum::http::HeaderMap) -> bool {
+    let strip = |headers: &axum::http::HeaderMap| {
+        let mut headers = headers.clone();
+        headers.remove(http::REQUEST_ID);
+        headers
+    };
+    strip(a) == strip(b)
 }

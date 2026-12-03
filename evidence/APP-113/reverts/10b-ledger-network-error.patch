@@ -1,0 +1,17 @@
+diff --git a/app/admin/src/canvas/ledger.ts b/app/admin/src/canvas/ledger.ts
+index 60777f7a..e5e8e6ce 100644
+--- a/app/admin/src/canvas/ledger.ts
++++ b/app/admin/src/canvas/ledger.ts
+@@ -250,11 +250,7 @@ export async function refreshLedger(card: HTMLElement, live = false, request: Fe
+   const epoch = String(Number(card.dataset.epoch ?? '0') + 1);
+   card.dataset.epoch = epoch;
+   let response: Response | null = null;
+-  try {
+-    response = await request(url, { credentials: 'same-origin', cache: 'no-store' });
+-  } catch {
+-    // APP-113: a network error shows the failed state below, never "Loading…" forever.
+-  }
++  response = await request(url, { credentials: 'same-origin', cache: 'no-store' });
+   const body: unknown = response ? await response.json().catch(() => null) : null;
+   if (card.dataset.epoch !== epoch) return;
+   const listing = response?.ok ? recordsJson(body) : null;

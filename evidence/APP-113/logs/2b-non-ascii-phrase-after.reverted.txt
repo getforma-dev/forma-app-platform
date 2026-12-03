@@ -1,0 +1,27 @@
+$ git apply evidence/APP-113/reverts/2b-non-ascii-phrase-after.patch
+$ cargo_lib_test 'actions::workflows::tests::phrases_after_a_marker_survive_non_ascii_text'
+   Compiling forma-app-platform v0.1.0 (<checkout>/app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.28s
+     Running unittests src/lib.rs (target/debug/deps/genui-9901243f1a562954)
+
+running 1 test
+test actions::workflows::tests::phrases_after_a_marker_survive_non_ascii_text ... FAILED
+
+failures:
+
+---- actions::workflows::tests::phrases_after_a_marker_survive_non_ascii_text stdout ----
+
+thread 'actions::workflows::tests::phrases_after_a_marker_survive_non_ascii_text' (51185262) panicked at app/src/actions/workflows.rs:658:9:
+assertion `left == right` failed
+  left: Some("he offsite")
+ right: Some("the offsite")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actions::workflows::tests::phrases_after_a_marker_survive_non_ascii_text
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 575 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p forma-app-platform --lib`
+exit 101

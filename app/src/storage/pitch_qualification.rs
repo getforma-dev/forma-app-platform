@@ -425,7 +425,7 @@ async fn campaign() {
         {"issuer":GATEWASM,"provider_tenant_id":harness::NORTHSTAR_TENANT,"organization_id":ORG},
         {"issuer":GATEWASM,"provider_tenant_id":harness::CANARY_TENANT,"organization_id":OTHER}]}));
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let issuer = Issuer::start(harness::tenants()).await;
     let provider = FakeProvider::start_at(
         &fixture,

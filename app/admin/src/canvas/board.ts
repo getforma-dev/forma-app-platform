@@ -14,7 +14,7 @@ import {
   type WidgetCanvasDragEnd,
 } from '../canvas-vendor/index';
 import { decorateAppCard } from './address-chip';
-import { submitCommand } from './commands';
+import { freezeControls, submitCommand } from './commands';
 import { clearLayouts, loadCamera, loadLayout, loadPlaced, mergeArtifactKinds, saveCamera, saveLayout, savePlaced, loadStandaloneWorks, saveStandaloneWorks, type ItemLayout, type PlacedWork } from './layout';
 import { hintSchedule, retryOnce, sharedAppNotice, subscribeLive, type Fetch, type LiveEvent } from './live';
 import { parametersOf, runView } from './queries';
@@ -24,6 +24,7 @@ import { refreshCommands } from './slash';
 import { refreshLedger, wireLedgerCard } from './ledger';
 import { wireReceiptAttach } from './receipt';
 import { startConnectedApps } from '../shared/canvas-controller';
+import { relayMiddleClick } from './middle-click';
 
 const recordControllers = new Map<string, ReturnType<typeof recordComponentsFor>>();
 
@@ -826,14 +827,20 @@ function runGroupNow(work: string, live: boolean, request?: Fetch): void {
   }
 }
 
-function wireCommand(form: HTMLFormElement, group: Group, card: HTMLElement): void {
+/**
+ * The canvas card's submit handler. After an answer that ends the command
+ * (refused, conflict, stale, failed) the card keeps its controls frozen and
+ * offers "New record", which fetches a fresh form; the app page instead thaws
+ * the same form (`work/document.ts`). Exported for `form-parity.test.ts`.
+ */
+export function wireCommand(form: HTMLFormElement, group: Group, card: HTMLElement): void {
   let pending = false;
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (pending || form.dataset.commandInvalidated) return;
     pending = true; form.dataset.commandPending = 'true';
-    const controls = Array.from(form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input,select'));
-    for (const control of controls) control.disabled = true;
+    // APP-030: the frozen controls keep their values in the request.
+    freezeControls(form);
     const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
     const outcome = card.querySelector<HTMLElement>('[data-outcome]');
     if (button) button.disabled = true;
@@ -1625,6 +1632,8 @@ export function startBoard(document_: Document): void {
       saveSoon();
     },
     onKeyboardNavigation: announce,
+    // APP-151: a middle click (a press released without a pan) is for focus.
+    onMiddleClick: relayMiddleClick(document_),
     // Moving a card by hand (drag or keyboard) pins its group's layout.
     onActiveDragStateChange: (item, dragging, completion) => {
       if (dragging) return;

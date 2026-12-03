@@ -348,9 +348,10 @@ pub fn engine_refusal(error: &QueryError) -> Response {
 /// A live workspace session and its `TrustedRequest`; otherwise the response
 /// to send: the uniform 404 for no, an unknown, an ended or a refused session
 /// (an ended record is destroyed and its provider token revoked, as `GET
-/// /workspace`; a lock wait on the member's row is refused by
-/// `resolve_session`, D7.9), and 503 when the workspace store itself is
-/// unavailable, which depends on no identity.
+/// /workspace`), 409 `busy` with `Retry-After` when session resolution
+/// waited past `lock_timeout` on the member's row (D7.9, APP-086), and 503
+/// when the workspace store itself is unavailable, which depends on no
+/// identity.
 pub(crate) async fn member(
     auth: &Auth,
     headers: &HeaderMap,
@@ -365,6 +366,7 @@ pub(crate) async fn member(
             Err(http::not_found())
         }
         Ok(Lookup::Absent) => Err(http::not_found()),
+        Ok(Lookup::Busy) => Err(http::busy()),
         Err(error) => Err(storage_refusal(&error)),
     }
 }

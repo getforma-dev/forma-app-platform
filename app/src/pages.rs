@@ -138,6 +138,10 @@ impl ErrorProps {
                 "View-only access",
                 "You have view-only access in this workspace. Ask an admin for member access to build or edit.".to_owned(),
             ),
+            (Refusal::Busy, _) => (
+                "Busy right now",
+                "We're busy with another change right now, so nothing was done. Wait a few seconds, then refresh this page.".to_owned(),
+            ),
             (Refusal::PayloadTooLarge, _) => (
                 "Sample too large",
                 "That upload is over the size limit, so nothing was saved. Try a smaller file.".to_owned(),
@@ -210,6 +214,35 @@ pub struct WorkspaceProps {
     pub csrf_signout_all: String,
     pub has_items: bool,
     pub items: Vec<WorkspaceItemProps>,
+    /// APP-026: the company home's recent works and suggestions
+    /// (`auth::home_sections`), cut from the authorized listing.
+    pub has_recent: bool,
+    pub recent: Vec<WorkspaceItemProps>,
+    pub has_suggested: bool,
+    pub suggested: Vec<WorkspaceItemProps>,
+}
+
+/// One listed work as the workspace page's props.
+fn workspace_item_props(item: &auth::WorkspaceItem) -> WorkspaceItemProps {
+    WorkspaceItemProps {
+        id: item.href.clone(),
+        title: item.title.clone(),
+        href: item.href.clone(),
+        canvas: format!(
+            "/canvas#g-{}",
+            item.href.rsplit('/').next().unwrap_or_default()
+        ),
+        has_records: !item.records.is_empty(),
+        records: item
+            .records
+            .iter()
+            .map(|record| RecordLinkProps {
+                id: record.href.clone(),
+                label: record.label.clone(),
+                href: record.href.clone(),
+            })
+            .collect(),
+    }
 }
 // APP-013 record page (D7.16): typed rows and premise fields; the key and the
 // token are minted per render by the route, never read from the request.
@@ -472,6 +505,7 @@ impl auth::Pages for SsrPages {
         )
     }
     fn workspace(&self, view: &WorkspaceView) -> Response {
+        let (recent, suggested) = auth::home_sections(&view.items);
         respond(
             "/workspace",
             self.workspace.render(
@@ -479,29 +513,11 @@ impl auth::Pages for SsrPages {
                     csrf_signout: view.csrf_signout.clone(),
                     csrf_signout_all: view.csrf_signout_all.clone(),
                     has_items: !view.items.is_empty(),
-                    items: view
-                        .items
-                        .iter()
-                        .map(|item| WorkspaceItemProps {
-                            id: item.href.clone(),
-                            title: item.title.clone(),
-                            href: item.href.clone(),
-                            canvas: format!(
-                                "/canvas#g-{}",
-                                item.href.rsplit('/').next().unwrap_or_default()
-                            ),
-                            has_records: !item.records.is_empty(),
-                            records: item
-                                .records
-                                .iter()
-                                .map(|record| RecordLinkProps {
-                                    id: record.href.clone(),
-                                    label: record.label.clone(),
-                                    href: record.href.clone(),
-                                })
-                                .collect(),
-                        })
-                        .collect(),
+                    items: view.items.iter().map(workspace_item_props).collect(),
+                    has_recent: !recent.is_empty(),
+                    recent: recent.into_iter().map(workspace_item_props).collect(),
+                    has_suggested: !suggested.is_empty(),
+                    suggested: suggested.into_iter().map(workspace_item_props).collect(),
                 },
                 &RenderCtx::new().with_title("Workspace"),
             ),

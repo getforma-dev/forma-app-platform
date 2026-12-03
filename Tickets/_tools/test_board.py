@@ -15,9 +15,31 @@ spec = importlib.util.spec_from_file_location('board', TOOLS / 'board.py')
 board = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(board)
 
-QA = BOARD / '0-backlog' / 'APP-235.md'
+
+def ticket(name):
+    """A ticket's file, wherever its status folder is today."""
+    hits = [p for folder in board.STATES for p in (BOARD / folder).glob(f'{name}.md')]
+    assert len(hits) == 1, f'{name}: found in {len(hits)} status folders'
+    return hits[0]
+
+
 QA_LINE = re.compile(r'^- \[[ x]\] \[(APP-\d{3})\]\(([^)]+)\): (.+)$', re.M)
-MOVED = '- Moved 2026-12-02 to [APP-235](../0-backlog/APP-235.md) (the box is there now): '
+# The lists that hold clauses moved out of other tickets, and the tickets whose moved clause
+# was one half of a split clause (each quotes its full original in its Log).
+MOVED_LISTS = ['APP-235', 'APP-241']
+SPLIT = ('APP-187', 'APP-188', 'APP-205', 'APP-209', 'APP-211', 'APP-213', 'APP-099')
+# The tickets whose superseded, carried or dropped clauses were re-marked '- [~]'.
+REMARKED = ['APP-096', 'APP-140', 'APP-105', 'APP-097', 'APP-124', 'APP-193']
+
+
+def moved(target, clause):
+    """The line a source ticket keeps where a clause left for `target`, in any status folder:
+    "- Moved … to [target](…) (the box is there now): clause", or the clause itself marked
+    "- [~] clause — *Carried … to [target](…".
+    """
+    link = r'\[' + target + r'\]\((?:\.\./\d-[a-z-]+/)?' + target + r'\.md\)'
+    return re.compile(r'^(?:- Moved 2026-12-02 to ' + link + r' \(the box is there now\): ' + re.escape(clause) + '$'
+                      + r'|- \[~\] ' + re.escape(clause) + r' — \*Carried 2026-12-02 to ' + link + ')', re.M)
 
 
 def minimal_ticket(checks):
@@ -29,7 +51,8 @@ def minimal_ticket(checks):
 
 def qa_clause(text):
     """A clause on the QA list, without the bracketed pointer that may follow it."""
-    return re.sub(r' \([^()]*\)\.$', '.', text)
+    text = re.sub(r' \([^()]*\.\)$', '', text)      # "clause (a pointer sentence.)"
+    return re.sub(r' \([^()]*\)\.$', '.', text)     # "clause (pointer)."
 
 
 class SupersededMarker(unittest.TestCase):
@@ -50,36 +73,108 @@ class SupersededMarker(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'at least three acceptance checks'):
             self.read('- [x] a\n- [ ] b')
 
-    def test_the_2026_12_02_superseded_clauses_are_not_ticked(self):
-        for name in ['4-done/APP-096.md', '4-done/APP-140.md', '0-backlog/APP-105.md']:
-            for line in (BOARD / name).read_text().splitlines():
-                if 'Superseded 2026-12-02' in line or 'Carried 2026-12-02' in line:
-                    self.assertFalse(line.startswith('- [x] '), f'{name}: {line[:80]}')
+    def test_a_superseded_clause_without_a_dated_note_is_refused(self):
+        for bare in ['- [~] c', '- [~] c — *no longer needed.*', '- [~] c — *Superseded: why.*',
+                     '- [~] c — *2026-12-02: gone.*']:
+            with self.assertRaisesRegex(ValueError, 'needs a dated Superseded, Carried or Dropped note'):
+                self.read('- [x] a\n- [ ] b\n' + bare)
+        for noted in ['- [~] c — *Carried 2026-12-02 to APP-002.*', '- [~] c — *Dropped 2026-11-12: not built.*',
+                      '- [~] c — *Superseded here 2026-12-02: it stays on APP-002.*']:
+            self.assertEqual(len(self.read('- [x] a\n- [ ] b\n' + noted)), 1)
+
+    def test_a_superseded_carried_or_dropped_clause_is_never_a_tick(self):
+        for name in REMARKED:
+            for line in ticket(name).read_text().splitlines():
+                # A dated Superseded, Carried or Dropped note, or the older "date: dropped" and
+                # "Closed: dropped" forms, on a ticked box.
+                note = line.partition(' — ')[2]
+                marked = board.SUPERSEDED_NOTE.search(note) or re.search(
+                    r'(\d{4}-\d{2}-\d{2}|Closed): (dropped|superseded|carried)\b', note)
+                if line.startswith('- [x] ') and marked:
+                    self.fail(f'{name}: {line[:80]}')
 
 
 class MovedClauses(unittest.TestCase):
-    def test_every_qa_clause_is_moved_verbatim_from_its_source(self):
-        lines = QA_LINE.findall(QA.read_text())
-        self.assertGreaterEqual(len(lines), 8)
-        for ticket, link, text in lines:
-            source = (QA.parent / link).resolve()
-            self.assertTrue(source.is_file(), ticket)
-            self.assertIn(MOVED + qa_clause(text), source.read_text(), ticket)
+    def lines(self, name):
+        holder = ticket(name)
+        return holder, QA_LINE.findall(holder.read_text())
+
+    def test_every_moved_clause_is_verbatim_in_its_source(self):
+        for name, least in (('APP-235', 10), ('APP-241', 2)):
+            holder, lines = self.lines(name)
+            self.assertGreaterEqual(len(lines), least, name)
+            for source_id, link, text in lines:
+                source = (holder.parent / link).resolve()
+                self.assertEqual(source, ticket(source_id).resolve(), f'{name}: stale link to {source_id}')
+                self.assertRegex(source.read_text(), moved(name, qa_clause(text)), source_id)
 
     def test_a_split_clause_quotes_its_full_original_in_the_log(self):
-        for ticket, link, text in QA_LINE.findall(QA.read_text()):
-            source = (QA.parent / link).resolve().read_text()
-            original = re.search(r'The full original clause, for the record: "(.+)"$', source, re.M)
-            if ticket in ('APP-187', 'APP-209', 'APP-211', 'APP-213'):
-                self.assertIsNotNone(original, ticket)
-                self.assertIn(qa_clause(text).rstrip('.'), original[1], ticket)
+        seen = set()
+        for name in MOVED_LISTS:
+            holder, lines = self.lines(name)
+            for source_id, link, text in lines:
+                if source_id not in SPLIT:
+                    continue
+                seen.add(source_id)
+                source = (holder.parent / link).resolve().read_text()
+                original = re.search(r'The full original clause, for the record: "(.+)"$', source, re.M)
+                self.assertIsNotNone(original, source_id)
+                if source_id != 'APP-099':  # its moved half changes "each list" to "lists"; the Log says so
+                    self.assertIn(qa_clause(text).rstrip('.'), original[1], source_id)
+        self.assertEqual(seen, set(SPLIT))
+
+    def test_every_clause_carried_from_app_105_is_verbatim_and_marked_there(self):
+        holder, lines = self.lines('APP-243')
+        self.assertEqual(len(lines), 2)
+        source = ticket('APP-105').read_text()
+        for source_id, _, text in lines:
+            self.assertEqual(source_id, 'APP-105')
+            self.assertRegex(source, re.compile(r'^- \[~\] ' + re.escape(text) + r' — \*Carried 2026-12-02 to \[APP-243\]\(', re.M))
 
     def test_app_187_does_not_tick_a_test_notification_that_was_never_recorded(self):
-        app187 = (BOARD / '4-done' / 'APP-187.md').read_text()
-        ticked = [l for l in app187.splitlines() if l.startswith('- [x] ')]
+        ticked = [l for l in ticket('APP-187').read_text().splitlines() if l.startswith('- [x] ')]
         self.assertTrue(ticked)
         self.assertFalse(any('test notification' in l for l in ticked))
-        self.assertIn('APP-187', [t for t, _, _ in QA_LINE.findall(QA.read_text())])
+        self.assertIn('APP-187', [t for t, _, _ in self.lines('APP-235')[1]])
+
+
+# The commits that changed the code the box campaign tests after its last recorded pass before
+# 2026-12-02 (2026-11-14, at f9e64421): boxes/inspect.rs, ask.rs, brief.rs, intent.rs, routes.rs
+# and one line of the campaign itself.
+BOX_CODE_CHANGES = ('2a48d53b', '3db613ce', '2fcca114', '18961326')
+BOX_RUN_RECORD = 'evidence/APP-124/box-campaign-2026-12-02.md'
+
+
+class RunEvidence(unittest.TestCase):
+    """A tick says the check passed on a tree that holds the code it tests (PR #176 review, MAJOR)."""
+
+    def test_no_ticked_box_says_its_check_was_not_run_today(self):
+        for folder in board.STATES:
+            for path in sorted((BOARD / folder).glob('APP-*.md')):
+                for line in path.read_text().splitlines():
+                    if line.startswith('- [x] ') and re.search(r'\bnot run today\b', line):
+                        self.fail(f'{path.name}: a ticked box rests on a check that was not run: {line[:90]}')
+
+    def test_app_124_campaign_boxes_rest_on_a_run_after_the_code_last_changed(self):
+        path = ticket('APP-124')
+        boxes = [l for l in path.read_text().splitlines()
+                 if re.match(r'- \[[ x]\] (Ask on a folder reads|Make a card creates)', l)]
+        self.assertEqual(len(boxes), 2)
+        ticked = [l for l in boxes if l.startswith('- [x] ')]
+        if not ticked:
+            # Without a run on the current tree both boxes are open and the ticket is not Done.
+            self.assertNotEqual(path.parent.name, '4-done')
+            return
+        self.assertEqual(len(ticked), 2)
+        for line in ticked:
+            self.assertIn(f'(../../{BOX_RUN_RECORD})', line)
+        record = (BOARD.parent / BOX_RUN_RECORD).read_text()
+        for commit in BOX_CODE_CHANGES:
+            self.assertIn(commit, record)
+        # The record quotes the run itself: the campaign's own test result line, and both checks by name.
+        self.assertRegex(record, r'(?m)^test result: ok\. 1 passed; 0 failed')
+        for check in ('Ask on a folder (APP-124)', 'Make a card (APP-124)'):
+            self.assertIn(check, record)
 
 
 if __name__ == '__main__':

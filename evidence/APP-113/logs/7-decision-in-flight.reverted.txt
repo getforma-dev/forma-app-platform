@@ -1,0 +1,35 @@
+$ git apply evidence/APP-113/reverts/7-decision-in-flight.patch
+$ admin_test 'canvas-cards.test.ts' 'APP-113 canvas finding 7'
+TAP version 13
+# Subtest: a live refresh during a decision keeps the record’s buttons off: one decision, not two (APP-113 canvas finding 7)
+not ok 1 - a live refresh during a decision keeps the record’s buttons off: one decision, not two (APP-113 canvas finding 7)
+  ---
+  duration_ms: 93.745542
+  type: 'test'
+  location: '<checkout>/app/admin/test/canvas-cards.test.ts:509:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    the redrawn buttons stay off
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<checkout>/app/admin/test/canvas-cards.test.ts:541:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 225.363542
+exit 1

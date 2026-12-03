@@ -223,7 +223,7 @@ async fn campaign() {
     // Spend Review (S05) is created by its author under the fixture's own
     // registry, before the loopback issuer's registry replaces it.
     let seeding = Stores::new(fixture.settings()).unwrap();
-    seeding.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&seeding).await;
     let spend = spend_review_s05(&fixture, &seeding).await;
     drop(seeding);
     for (org, handle) in [(ORG, NORTHSTAR_HANDLE), (OTHER, CANARY_HANDLE)] {
@@ -237,7 +237,7 @@ async fn campaign() {
         {"issuer":GATEWASM,"provider_tenant_id":harness::NORTHSTAR_TENANT,"organization_id":ORG},
         {"issuer":GATEWASM,"provider_tenant_id":harness::CANARY_TENANT,"organization_id":OTHER}]}));
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let issuer = Issuer::start(harness::tenants()).await;
     let provider = FakeProvider::start_at(
         &fixture,

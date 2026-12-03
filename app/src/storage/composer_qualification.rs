@@ -263,7 +263,7 @@ async fn campaign() {
         ]
     }));
     let stores = Arc::new(Stores::new(fixture.settings()).unwrap());
-    stores.readiness().await.unwrap();
+    crate::storage::qualification::cold_start(&stores).await;
     let member = request(&stores, ORG, PRINCIPAL, 1);
     let stranger = request(&stores, ORG, AUTHOR, 1);
     let foreign = request(&stores, OTHER, PRINCIPAL, 1);
@@ -2369,21 +2369,22 @@ async fn participation_phase(
     );
     // APP-213 (ADR-020 §17.43): once the reviewer has scored the entry, a
     // resubmission would reset the score. The dry run and the commit refuse
-    // it alike (the uniform refusal), the fresh id is never created, the
-    // entry keeps its revision, its answer and its score.
+    // it alike (APP-236: with the typed 422 `locked`, no longer the uniform
+    // refusal), the fresh id is never created, the entry keeps its revision,
+    // its answer and its score.
     let after_score = submit("third try");
     assert_eq!(
         stores
             .data
             .dry_run_command(&contributor, &after_score)
             .await,
-        Err(Error::Denied),
-        "the dry run refuses a resubmission of a scored entry"
+        Ok(DryRun::Refused(Refusal::Locked)),
+        "the dry run refuses a resubmission of a scored entry as locked"
     );
     assert_eq!(
         stores.data.commit_record(&contributor, &after_score).await,
-        Err(Error::Denied),
-        "the commit refuses a resubmission of a scored entry"
+        Ok(CommandResult::Refused(Refusal::Locked)),
+        "the commit refuses a resubmission of a scored entry as locked"
     );
     let kept = stores
         .data
@@ -2444,7 +2445,7 @@ async fn participation_phase(
     );
     check(
         checks,
-        "APP-213 (ADR-020 §17.43): in the composed homework app a resubmission before the reviewer's score replaces the entry (the dry run names it), a resubmission after the score is refused by the dry run and the commit alike with nothing written (the entry keeps its revision, answer and score, the fresh id is never created), and the reviewer can still rescore it",
+        "APP-213 (ADR-020 §17.43): in the composed homework app a resubmission before the reviewer's score replaces the entry (the dry run names it), a resubmission after the score is refused by the dry run and the commit alike as 422 locked (APP-236) with nothing written (the entry keeps its revision, answer and score, the fresh id is never created), and the reviewer can still rescore it",
     );
     json!({
         "sentences": sentences.iter().map(|(sentence, _)| *sentence).collect::<Vec<_>>(),

@@ -1,0 +1,17 @@
+diff --git a/app/src/actions/rehearsed.rs b/app/src/actions/rehearsed.rs
+index a4f584aa..11ebc743 100644
+--- a/app/src/actions/rehearsed.rs
++++ b/app/src/actions/rehearsed.rs
+@@ -82,12 +82,6 @@ pub fn amount(text: &str) -> Option<String> {
+     let bytes = text.as_bytes();
+     let mut i = 0;
+     while i < bytes.len() {
+-        // Every slice below starts at `i` or after an ASCII byte, so only `i`
+-        // must sit on a character boundary (a receipt may say "Café").
+-        if !text.is_char_boundary(i) {
+-            i += 1;
+-            continue;
+-        }
+         let dollar = bytes[i] == b'$';
+         let start = if dollar { i + 1 } else { i };
+         let mut end = start;

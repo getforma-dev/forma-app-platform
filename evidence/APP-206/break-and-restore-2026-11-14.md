@@ -101,7 +101,8 @@ Local macOS, toolchains from `just setup`, Docker 29.8.2. CI was not observed.
 
 ## Limits
 
-- **No independent review yet.** The Tier A review that APP-206's last acceptance item asks for has not been done. It should cover who can be reached and what the standing discloses.
+- **No independent review yet.** The Tier A review that APP-206's last acceptance item asks for has not been done. It should cover who can be reached and what the standing discloses. *(2026-12-02: done. The independent [Tier A review](tier-a-review-2026-12-02.md) gave GO with nits.)*
+- **Added 2026-12-02 (Tier A review, minor 2): on a private (own) list a `shareable` approver learns nothing useful.** The filer reads "Shared with X for approval", but a contributor of an own list sees only their own entries, so X cannot see the filed record; the actions campaign asserts exactly this ("a contributor of an own list sees only her own"). The same holds for an approver whose organization role is viewer: the contributor share lands and the role ceiling leaves them read-only. No authority effect; it is the APP-191 rule plus the automatic contributor share.
 - **The canvas path in the campaign is an emulation.** `canvas_share_step` reproduces `shareWith`'s rule over HTTP. `shareWith` itself is proved by the node test with a stubbed `fetch`. No browser ran it.
 - **Part of the reviewer read is untested by a break.** `discover_clause` is not broken on its own: no fixture has a reviewer who can read the work but lacks `discover`. The entitlement and active-membership join is defense in depth beside `reviewer_clause`'s own membership test.
 - **What the standing discloses.** A filer learns one fact about each member they named from the members list: whether that member reviews this work and can open it (§8's accepted disclosure, narrowed by §17.16).

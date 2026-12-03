@@ -31,6 +31,9 @@ pub fn refusal_copy(refusal: Refusal) -> &'static str {
     match refusal {
         Refusal::RequirementNotMet => "Not saved: the item this refers to is no longer open.",
         Refusal::Unchanged => "Already locked in: your entry already holds these values.",
+        Refusal::Locked => {
+            "This entry was already reviewed, so it can't be changed. Ask the person who reviewed it."
+        }
     }
 }
 

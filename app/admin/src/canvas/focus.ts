@@ -16,12 +16,18 @@
 // - Esc, the close button or a click on the backdrop return the card to its
 //   spot and focus to the card. Focus is trapped in the modal (the rest of the
 //   page is inert), and arrow keys never fire while typing.
+// - APP-151: a middle click (a press, not a pan) on an app or one of its
+//   components opens the same focus on that component; a widget has none.
+//   Tab and Shift+Tab then move through the app: past the last control of
+//   one component to the next component, before the first back to the
+//   previous one, in the order ← / → walk. It is a view change only.
 import { eventOriginatesInTextEntry } from '../canvas-vendor/index';
 import { isOnBoard, onBoardSettled, paneKind, stackBoard as board } from './board';
 import { el } from './render';
 import { stackCardsOf } from './stacks';
 import { appViewOf, frameCardsOf, isUniteItem, keepScroll, selectedAppCard } from './unite';
 import { appComponentVisible } from '../presentation/presentation';
+import { MIDDLE_CLICK_EVENT } from './middle-click';
 
 type Session = {
   ids: string[];
@@ -121,6 +127,9 @@ export function trapTab(event: KeyboardEvent, root: HTMLElement): void {
 
 export function isFocusOpen(): boolean {
   return session !== null;
+}
+function focusedCard(): HTMLElement | null {
+  return session?.card ?? null;
 }
 
 function svgIcon(document_: Document, d: string): SVGElement {
@@ -287,6 +296,10 @@ function putBack(): void {
   if (!session?.card) return;
   const { card, placeholder } = session;
   delete card.dataset.focused;
+  if (card.dataset.focusTabindex) {
+    card.removeAttribute('tabindex');
+    delete card.dataset.focusTabindex;
+  }
   const restoreScroll = keepScroll(card);
   if (placeholder?.isConnected) placeholder.replaceWith(card);
   else board.park(card);
@@ -423,6 +436,95 @@ export function focusFromItem(item: HTMLElement | null, opener: HTMLElement | nu
   return own && standalone.has(own.dataset.card ?? '') ? openFocus(own.dataset.card ?? '') : false;
 }
 
+/**
+ * Everything the browser's Tab stops on inside a card: the dialog's list plus
+ * editable text, media controls and embedded frames (APP-151 review).
+ */
+const TAB_STOPS = `${FOCUSABLE}, [contenteditable]:not([contenteditable="false"]), audio[controls], video[controls], iframe`;
+
+/** A stop's tabindex as the browser reads it; no attribute is the natural 0. */
+function tabOrder(node: HTMLElement): number {
+  const raw = node.getAttribute('tabindex');
+  const value = raw === null ? 0 : Number.parseInt(raw, 10);
+  return Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * The focused card's own controls, in the browser's Tab order: positive
+ * tabindex first (lowest first, then page order), then the rest in page order.
+ */
+function tabStops(card: HTMLElement): HTMLElement[] {
+  return Array.from(card.querySelectorAll<HTMLElement>(TAB_STOPS))
+    .filter((node) => node.getClientRects().length > 0)
+    .map((node, at) => ({ node, at, order: tabOrder(node) }))
+    .filter((stop) => stop.order >= 0)
+    .sort((a, b) => (a.order > 0 ? a.order : Infinity) - (b.order > 0 ? b.order : Infinity) || a.at - b.at)
+    .map((stop) => stop.node);
+}
+
+/** Keyboard focus on the card itself (a component without controls is still a stop). */
+function focusCard(card: HTMLElement): void {
+  if (!card.hasAttribute('tabindex')) {
+    card.setAttribute('tabindex', '-1');
+    card.dataset.focusTabindex = 'added';
+  }
+  card.focus({ preventScroll: true });
+}
+
+/**
+ * APP-151: which way Tab crosses to another component of the app (-1, 1), or
+ * 0 when it stays inside this one or the app has no part that way (the
+ * dialog's own controls take it, as before). Only from inside the card.
+ */
+export function partStep(stops: readonly unknown[], active: unknown, card: unknown, back: boolean, index: number, total: number): -1 | 0 | 1 {
+  const edge = back
+    ? active === card || active === stops[0]
+    : stops.length === 0 ? active === card : active === stops[stops.length - 1];
+  if (!edge) return 0;
+  const next = index + (back ? -1 : 1);
+  return next < 0 || next >= total ? 0 : back ? -1 : 1;
+}
+
+function tabAcrossParts(event: KeyboardEvent): boolean {
+  if (!session?.card || !documentRef || event.altKey || event.ctrlKey || event.metaKey) return false;
+  const card = session.card;
+  const active = documentRef.activeElement;
+  if (!active || !card.contains(active)) return false;
+  const step = partStep(tabStops(card), active, card, event.shiftKey, session.index, session.ids.length);
+  if (!step) return false;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  go(step);
+  if (!session.card) return true;
+  // Land on the part's content: its focus button does nothing while it is in focus.
+  const stops = tabStops(session.card).filter((node) => !node.matches('[data-focus-card]'));
+  const target = step < 0 ? stops[stops.length - 1] : stops[0];
+  if (target) target.focus({ preventScroll: true });
+  else focusCard(session.card);
+  return true;
+}
+
+function isAppItem(item: HTMLElement): boolean {
+  return Boolean(appViewOf(item)) || isUniteItem(item) || Boolean(item.dataset.group) || item.classList.contains('cv-item-stack');
+}
+
+/**
+ * APP-151: a middle click on an app's component opens it in focus, on an app
+ * its selected component. A widget, a folder or empty canvas opens nothing.
+ */
+export function focusFromPointer(target: Element | null): boolean {
+  if (!target || session || !documentRef) return false;
+  const card = target.closest<HTMLElement>('.cv-card[data-card]');
+  const id = card?.dataset.card ?? '';
+  const item = target.closest<HTMLElement>('.widget-instance');
+  const opened = card && board.findCard(id)
+    ? openFocus(id, card)
+    : item && isAppItem(item) ? focusFromItem(item, item) : false;
+  const opening = opened ? focusedCard() : null;
+  if (opening) focusCard(opening);
+  return opened;
+}
+
 function onKey(event: KeyboardEvent): void {
   if (!session || !dialog || event.isComposing || modalAbove()) return;
   if (event.key === 'Escape') {
@@ -433,6 +535,7 @@ function onKey(event: KeyboardEvent): void {
     return;
   }
   if (event.key === 'Tab') {
+    if (tabAcrossParts(event)) return;
     trapTab(event, dialog);
     return;
   }
@@ -448,6 +551,10 @@ export function startFocus(document_: Document): void {
   if (documentRef) return;
   documentRef = document_;
   document_.addEventListener('keydown', onKey, true);
+  // The board turns a middle press released without a pan into this event.
+  document_.addEventListener(MIDDLE_CLICK_EVENT, (event) => {
+    focusFromPointer((event as CustomEvent<{ target?: Element }>).detail?.target ?? null);
+  });
   document_.addEventListener('pointerdown', (event) => {
     const card = (event.target as Element | null)?.closest<HTMLElement>('.cv-card[data-card]');
     if (card) lastPointed = card;

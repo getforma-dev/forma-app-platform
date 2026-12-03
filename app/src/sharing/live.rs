@@ -222,9 +222,7 @@ async fn member_write(
     if !csrf::same_origin(headers, auth.origin()) {
         return Err(http::cross_site());
     }
-    let (_, member) = super::session(auth, headers)
-        .await
-        .ok_or_else(http::not_found)?;
+    let (_, member) = super::session(auth, headers).await?;
     auth.limits
         .admit_member_write(member.organization(), member.principal())
         .map_err(http::too_many_requests)?;
@@ -257,8 +255,9 @@ async fn list(
     let Some(stores) = &auth.stores else {
         return http::not_found();
     };
-    let Some((_, member)) = super::session(auth, request.headers()).await else {
-        return http::not_found();
+    let (_, member) = match super::session(auth, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     match stores
         .workspace
@@ -531,9 +530,7 @@ async fn shared_canvas(State(work): State<Arc<Work>>, request: Request) -> Respo
     };
     let props = SharedCanvasProps {
         account_label: "Your shared apps".into(),
-        has_workspace: super::session(work.auth(), request.headers())
-            .await
-            .is_some(),
+        has_workspace: super::session(work.auth(), request.headers()).await.is_ok(),
         can_sign_out: true,
         csrf_signout: shared::signout_csrf(work.auth(), request.headers()),
         has_apps: !apps.is_empty(),

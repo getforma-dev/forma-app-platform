@@ -124,3 +124,5 @@ Run on the edition commits (`57747132`, `deafefb8`, `ff8198ee`), local macOS, to
 - `admit_problem` judges a nested recovery view by its member set, kind, version and reason, not by every member's type. Storage builds the view from typed values, and `commands::tests` checks the emitted bodies against `$defs.problem`.
 - The Python and Rust suites agree on every authored vector and on the unit cases listed above. They are not a differential fuzz of the two validators.
 - The independent review asked for by APP-202's last acceptance item is not part of this file.
+
+**Added 2026-12-02 (Tier A review, nit 4).** The session files this record cites for its 76 rows (`breaks.py`, `breaks.log`, `breaks-all.json`) were not committed and are not in the repository. The independent [Tier A review](tier-a-review-2026-12-02.md) re-ran seven rows (P1, P11, P16, P24, S3, R16, R30) and each matched this record exactly; the other 69 rows were not re-run.

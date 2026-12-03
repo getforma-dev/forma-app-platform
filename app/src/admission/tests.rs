@@ -27,7 +27,43 @@ const LOCK: &str = include_str!("../../../contracts/implementation-lock.json");
 // One line per embed: the managed source bundle's scan reads each embed macro
 // and its quoted path on one line.
 #[rustfmt::skip]
-const FIXTURES: [(&str, &str); 35] = [
+const FIXTURES: [(&str, &str); 44] = [
+    (
+        "contracts/fixtures/impl-2026-11-14.2/canonical-vectors.json",
+        include_str!("../../../contracts/fixtures/impl-2026-11-14.2/canonical-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/command-recovery.json",
+        include_str!("../../../contracts/fixtures/impl-2026-11-14.2/command-recovery.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/negative-vectors.json",
+        include_str!("../../../contracts/fixtures/impl-2026-11-14.2/negative-vectors.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/northstar.json",
+        include_str!("../../../contracts/fixtures/impl-2026-11-14.2/northstar.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/participation.json",
+        include_str!("../../../contracts/fixtures/impl-2026-11-14.2/participation.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/spend-review.json",
+        include_str!("../../../contracts/fixtures/impl-2026-11-14.2/spend-review.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/shared-v1/query-receipt.json",
+        include_str!("../../../contracts/fixtures/impl-2026-11-14.2/shared-v1/query-receipt.json"),
+    ),
+    (
+        "contracts/fixtures/impl-2026-11-14.2/stored/expense-claims-d70710d3.json",
+        include_str!("../../../contracts/fixtures/impl-2026-11-14.2/stored/expense-claims-d70710d3.json"),
+    ),
+    (
+        "contracts/fixtures/locked-entry.json",
+        include_str!("../../../contracts/fixtures/locked-entry.json"),
+    ),
     (
         "contracts/fixtures/impl-2026-11-14.1/canonical-vectors.json",
         include_str!("../../../contracts/fixtures/impl-2026-11-14.1/canonical-vectors.json"),
@@ -773,7 +809,7 @@ fn sized_definition(target: usize) -> Value {
 fn canonical_vectors_match_contracts_lock() {
     // The embedded vectors and specimens are exactly the locked edition's set.
     let lock: Value = serde_json::from_str(LOCK).unwrap();
-    assert_eq!(lock["edition"], "impl-2026-11-14.2");
+    assert_eq!(lock["edition"], "impl-2026-12-02.1");
     assert_eq!(lock["canonical_encoding"], "forma-json-v1");
     let locked_fixtures: BTreeSet<&str> = lock["artifacts"]
         .as_object()
@@ -814,6 +850,13 @@ fn canonical_vectors_match_contracts_lock() {
     // (definitions, a record-components receipt and two problem bodies).
     assert_eq!(
         negative_vectors("contracts/fixtures/negative-vectors.json", bundle),
+        EDITION_TWO_DEFINITION_VECTORS + RELEASE_C_VECTORS.len() + LOCKED_VECTORS.len()
+    );
+    assert_eq!(
+        negative_vectors(
+            "contracts/fixtures/impl-2026-11-14.2/negative-vectors.json",
+            bundle
+        ),
         EDITION_TWO_DEFINITION_VECTORS + RELEASE_C_VECTORS.len()
     );
     assert_eq!(
@@ -1615,7 +1658,7 @@ fn retained(name: &str) -> Value {
 #[test]
 fn edition_two_vectors_match_contracts_lock() {
     let lock: Value = serde_json::from_str(LOCK).unwrap();
-    assert_eq!(lock["edition"], "impl-2026-11-14.2");
+    assert_eq!(lock["edition"], "impl-2026-12-02.1");
     let retained_lock = &lock["retained_editions"]["impl-2026-10-28.1"]["artifacts"];
     for (path, identity) in EDITION_ONE {
         assert_eq!(retained_lock[path], identity, "{path}");
@@ -1672,6 +1715,18 @@ fn edition_two_vectors_match_contracts_lock() {
     for (path, identity) in retained_seven {
         assert_eq!(lock["artifacts"][path], *identity, "{path}");
         let current = path.replace("impl-2026-11-14.1/", "");
+        retained_unchanged_or_leading(&current, path);
+    }
+    // Edition impl-2026-12-02.1 (APP-236) retains edition impl-2026-11-14.2
+    // the same way: eight artifacts (edition seven's and the participation
+    // specimen), the negative vectors extended only.
+    let retained_eight = lock["retained_editions"]["impl-2026-11-14.2"]["artifacts"]
+        .as_object()
+        .unwrap();
+    assert_eq!(retained_eight.len(), 8);
+    for (path, identity) in retained_eight {
+        assert_eq!(lock["artifacts"][path], *identity, "{path}");
+        let current = path.replace("impl-2026-11-14.2/", "");
         retained_unchanged_or_leading(&current, path);
     }
 
@@ -2336,7 +2391,9 @@ fn participation_grammar_admits_with_validate_py_identities() {
 fn release_c_vectors_match_validate_py() {
     // Every vector the edition adds, by name and in order after the retained
     // list, is refused by Rust admission with validate.py's verdict.
-    let current = locked("contracts/fixtures/negative-vectors.json");
+    // This edition's own list is retained in fixtures/impl-2026-11-14.2/
+    // (edition impl-2026-12-02.1 extends the current list again).
+    let current = locked("contracts/fixtures/impl-2026-11-14.2/negative-vectors.json");
     let retained = locked("contracts/fixtures/impl-2026-11-14.1/negative-vectors.json");
     let (kept, added) = current
         .as_array()
@@ -2345,6 +2402,34 @@ fn release_c_vectors_match_validate_py() {
     assert_eq!(kept, retained.as_array().unwrap().as_slice());
     let names: Vec<&str> = added.iter().map(|v| v["name"].as_str().unwrap()).collect();
     assert_eq!(names, RELEASE_C_VECTORS);
+    for vector in added {
+        assert!(judge_vector(vector, bundle), "{}", vector["name"]);
+    }
+}
+
+/// Edition impl-2026-12-02.1 (APP-236): the vectors it adds, in order, after
+/// edition impl-2026-11-14.2's retained list; `contracts/test_contracts.py`
+/// `LOCKED_VECTORS`.
+const LOCKED_VECTORS: [&str; 4] = [
+    "locked carrying a recovery view refused",
+    "locked carrying the current revision refused",
+    "locked at another status refused",
+    "locked with Retry-After refused",
+];
+
+#[test]
+fn locked_vectors_match_validate_py() {
+    // Every vector edition impl-2026-12-02.1 adds, by name and in order after
+    // the retained list, is refused by Rust admission with validate.py's verdict.
+    let current = locked("contracts/fixtures/negative-vectors.json");
+    let retained = locked("contracts/fixtures/impl-2026-11-14.2/negative-vectors.json");
+    let (kept, added) = current
+        .as_array()
+        .unwrap()
+        .split_at(retained.as_array().unwrap().len());
+    assert_eq!(kept, retained.as_array().unwrap().as_slice());
+    let names: Vec<&str> = added.iter().map(|v| v["name"].as_str().unwrap()).collect();
+    assert_eq!(names, LOCKED_VECTORS);
     for vector in added {
         assert!(judge_vector(vector, bundle), "{}", vector["name"]);
     }
@@ -2430,6 +2515,20 @@ fn problem_bodies_match_validate_py() {
     let specimen = participation();
     for code in ["requirement_not_met", "unchanged"] {
         admit_problem(&specimen[code]).unwrap();
+    }
+    // Edition impl-2026-12-02.1 (APP-236): `locked` is a 422 carrying the
+    // code alone, under the same rules.
+    admit_problem(&bundle("locked-entry")["locked"]).unwrap();
+    for (body, rule) in [
+        (json!({"status": 404, "code": "locked"}), "locked is 422"),
+        (json!({"status": 409, "code": "locked"}), "locked is 422"),
+        (
+            json!({"status": 422, "code": "locked", "limit": "task_queue"}),
+            "only a 429",
+        ),
+    ] {
+        let error = admit_problem(&body).unwrap_err();
+        assert!(error.to_string().contains(rule), "{body}: {error}");
     }
     admit_problem(&json!({"status": 429, "code": "limit_exceeded", "limit": "task_queue", "retry_after_seconds": 7})).unwrap();
     for (body, code, rule) in [

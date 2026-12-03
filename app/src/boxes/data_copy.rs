@@ -303,8 +303,9 @@ pub async fn get(
     UniformPath((app, work)): UniformPath<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(member) = routes::session(&state, &headers).await else {
-        return http::not_found();
+    let member = match routes::session(&state, &headers).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     match status(&state, &member, &app, &work).await {
         Ok(v) => routes::document(StatusCode::OK, &v),
@@ -319,8 +320,9 @@ pub async fn post(
     if !csrf::same_origin(request.headers(), state.auth.origin()) {
         return http::problem(StatusCode::FORBIDDEN, "cross_site");
     }
-    let Some(member) = routes::session(&state, request.headers()).await else {
-        return http::not_found();
+    let member = match routes::session(&state, request.headers()).await {
+        Ok(found) => found,
+        Err(refused) => return refused,
     };
     let bytes = match axum::body::to_bytes(request.into_body(), 2048).await {
         Ok(b) => b,

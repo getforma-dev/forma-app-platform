@@ -265,9 +265,13 @@ An app has no look of its own; its look is its cards, so shaping an app themes t
 
 Move (`V`, arrow cursor) drags an item's header or noninteractive background. An app moves as one object in App Card, Stack and Open views. Dragging empty canvas with a mouse leaves it still. Buttons, links, fields, editable text, resize handles and scrollable content keep their normal behavior.
 
+**Where a new app goes (APP-027, 2026-12-02).** An app added without a named spot (the Library's Add, `/app`, a newly made app) takes the first free place in reading order: the top row first, left to right, then the next row down. It never lands on something already on the canvas and keeps the same gap Arrange uses; a row ends at the window's right edge. A drop goes where you drop it, and a reload puts every app back where you left it. This holds when the app is added, not afterwards: opening an app grows it where it is, so it may cover what is beside it. Arrange puts everything clear again.
+
+**Resizing an open app.** Drag its bottom-right corner, or move keyboard focus to that corner and press the arrow keys: 16 canvas units a press, 64 with Shift, down to 320 by 280 and up to the window. The new size is read out and saved. If the keys would take the corner past the window's edge, the canvas slides just enough to keep the corner in view; the app does not move. Card and Browse views have one size.
+
 Hand (`H`, open hand cursor) drags the canvas, including when the gesture starts over an item. It does not move the item or activate its controls. Hold Space for temporary Hand; release it to return to the selected tool. Space works immediately after clicking Move/Hand. Text fields and other focused controls keep their native Space behavior. The hand closes during a pan, and opening an app by double-click remains available in Move.
 
-Wheel/two-finger scrolling over the canvas pans it. Over scrollable item content it scrolls that content, including at its edges, in either tool. Ctrl/Cmd + wheel still zooms. Middle-button drag and touch drag on the background also pan.
+Wheel/two-finger scrolling over the canvas pans it. Over scrollable item content it scrolls that content, including at its edges, in either tool. Ctrl/Cmd + wheel still zooms. Middle-button drag and touch drag on the background also pan. A middle click (released within 4 px and 300 ms) on an app or one of its parts opens focus on that part instead (APP-151); on a widget or empty canvas it does nothing. A middle press that moves more than 4 px but no more than 5 px before release is neither: the pan starts only past 5 px, so that small wobble does nothing (kept on purpose so the click and pan limits do not change under existing tests).
 
 ## Shortcuts that are not obvious
 
@@ -276,6 +280,7 @@ Wheel/two-finger scrolling over the canvas pans it. Over scrollable item content
 | `?` | Puts `? ` in an empty bar, ready to ask; with something half-typed it only focuses the bar (APP-122). `/shortcuts` opens the Shortcuts tab |
 | `L` | Library |
 | `F` · `U` · `Shift+U` | Focus, unite, split the selected card or app |
+| ← / → · Tab · Shift+Tab in focus | Walk the app's parts; Tab goes through each part's controls, then on to the next part, and never leaves the app (APP-151) |
 | `V` · `H` | Move tool, hand tool |
 | Space + drag · scroll | Pan |
 | ⌘/Ctrl + `=` · ⌘/Ctrl + `−` · pinch | Zoom in, zoom out |
@@ -284,6 +289,9 @@ Wheel/two-finger scrolling over the canvas pans it. Over scrollable item content
 | ← / → on a stack | Flip through it |
 | Enter · Esc on a stack | Fan it out, fold it back |
 | Arrow keys · Shift + arrow | Move the selection 1 px · 10 px |
+| Enter on the empty canvas, then `M` and arrow keys | Pick the nearest app, go to its Move rail, move it 16 units a press (Shift: 64) (APP-027) |
+| Arrow keys on the empty canvas | Pan |
+| Arrow keys on an open app's resize corner | Resize it 16 units a press (Shift: 64) (APP-027) |
 | Double-click a stack's name | Rename the stack |
 | Double-click a card's title | Rename the card (for everyone if you own the app, else for you); Enter saves, Esc cancels |
 
