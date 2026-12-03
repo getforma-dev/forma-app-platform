@@ -6356,7 +6356,7 @@
       "Depends on": "APP-202",
       "External dependencies": "None",
       "Assignee": "Claude \u2014 GenUI (builder B1)",
-      "Branch / PR": "`release/c-b1-rules` (`0f557305`), merged to main in PR #131 (`ffba79bd`), live on beta as `beta/20261114-ffba79b` since 2026-11-14. Tier A review fixes: `fix/app-203-participation-guards` from main `94369e2f`, PR pending (open, not merged, not deployed)",
+      "Branch / PR": "`release/c-b1-rules` (`0f557305`), merged to main in PR #131 (`ffba79bd`), live on beta as `beta/20261114-ffba79b` since 2026-11-14. Tier A review fixes: `fix/app-203-participation-guards` from main `94369e2f` (`e72ec8e3`), PR #175 (open, not merged, not deployed)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection. The storage base is release B's `storage/commands.rs` (W4's `own_rows`, `reviewer_only`).",
