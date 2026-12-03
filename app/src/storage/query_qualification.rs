@@ -815,18 +815,19 @@ async fn campaign() {
         "the recency cap is filled by works the member may open, after the private ones were filtered out"
     );
     assert_eq!(home(&after), (recent, suggested), "the home is unchanged");
-    let (reviewer_recent, reviewer_suggested) = home(
-        &stores
-            .data
-            .openable_works(&reviewer)
-            .await
-            .unwrap_or_default(),
+    // The ungranted reviewer's own listing: an error is a failure, not an
+    // empty home (review fix 2026-12-02). The reviewer holds no grant, so it
+    // lists nothing, not even the 150 works it created, and its home is empty.
+    let reviewer_works = stores.data.openable_works(&reviewer).await.unwrap();
+    assert_eq!(
+        reviewer_works,
+        Vec::new(),
+        "the ungranted reviewer may open none of the works"
     );
-    assert!(
-        reviewer_suggested.is_empty()
-            && reviewer_recent
-                .iter()
-                .all(|href| private.contains(href.rsplit('/').next().unwrap()))
+    assert_eq!(
+        home(&reviewer_works),
+        (Vec::new(), Vec::new()),
+        "the ungranted reviewer's home is empty"
     );
     fixture.sql(&format!("DELETE FROM genui.saved_work WHERE organization_id='{ORG}' AND publication_id='{PRIVATE}'; DELETE FROM genui.publications WHERE organization_id='{ORG}' AND publication_id='{PRIVATE}';"), "genui");
     check(

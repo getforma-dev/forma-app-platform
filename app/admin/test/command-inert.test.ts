@@ -1,7 +1,8 @@
 // APP-026: the command lane is inert unless a command matches. An unknown
 // `/name` creates nothing and sends nothing but the read of the member's own
-// commands; navigating to an app (`/expenses`, `/app expenses`,
-// `/app:expenses`, an alias) places it without any model or write request;
+// commands; navigating to an app (`/expenses`, `/app:expenses`, an alias,
+// typed and run with Enter or picked from the menu) places it without any
+// model or write request, and names the same app id as its Library row;
 // and keys typed in a note or a formula field never reach the canvas keys, so
 // typing there does not open the pane, switch tools or start Ask.
 import assert from 'node:assert/strict';
@@ -92,18 +93,111 @@ test('the bar\'s submit sends an unknown /command to the slash lane, never to th
   void slash;
 });
 
-test('navigating to an app by click path or slash form places it and invokes no model (APP-026)', async () => {
+test('navigating to an app by slash form places it, names the Library row\'s app id and invokes no model (APP-026)', async () => {
   const { registry, slash, placed } = await seeded();
   sent.length = 0;
   const report = () => undefined;
   for (const text of ['/expenses', '/expense', '/claim', '/app:expenses', '/app:expense', '/pto', '/time-off']) await slash.runSlash(text, report);
   assert.deepEqual(placed, ['expenses', 'expenses', 'expenses', 'expenses', 'expenses', 'time-off', 'time-off']);
-  // `/app <name>` places through the Library's own rows (the click path); it too only reads.
-  await slash.runSlash('/app expenses', report);
-  // Every form names the same stable app id (the click path's Library row places the same address).
+  // Every form names the same stable app id.
   for (const name of ['expenses', 'expense', 'claim', 'app:expenses', 'app:expense']) {
     assert.equal((registry.findCommand(name) as { app?: string } | undefined)?.app, EXPENSE_APP, name);
   }
+  // The Library row (the click path) reads the same address, so a click places the same app id:
+  // its row, and a row rendered before a rename, both resolve to app `…1681`.
+  const { rowAddress } = await import('../src/canvas/library.ts');
+  assert.equal(rowAddress({ slug: 'expenses', work: 'seeded' }, registry.addressList())?.app, EXPENSE_APP);
+  assert.equal(rowAddress({ slug: 'expense', work: 'seeded' }, registry.addressList())?.app, EXPENSE_APP);
+  assert.equal(rowAddress({ slug: 'time-off', work: 'seeded' }, registry.addressList())?.app, PTO_APP);
+  assert.ok(sent.every((request) => request === 'GET /v1/commands'), `no compose, act or ask request: ${sent.join(', ')}`);
+});
+
+/** A small fake DOM for the bar's command menu (`startSlash`): ids, attributes, children, listeners. */
+class Node_ {
+  attributes = new Map<string, string>();
+  dataset: Record<string, string> = {};
+  children: Node_[] = [];
+  listeners = new Map<string, ((event: unknown) => void)[]>();
+  hidden = false;
+  value = '';
+  text = '';
+  constructor(public owner: Doc_, public tagName = 'div') {}
+  get textContent(): string { return this.text + this.children.map((child) => child.textContent).join(''); }
+  setAttribute(name: string, value: string) {
+    if (name === 'hidden') this.hidden = true;
+    this.attributes.set(name, value);
+    if (name === 'id') this.owner.ids.set(value, this);
+  }
+  getAttribute(name: string) { return this.attributes.get(name) ?? null; }
+  removeAttribute(name: string) { this.attributes.delete(name); }
+  append(...nodes: (Node_ | string)[]) { for (const node of nodes) this.children.push(typeof node === 'string' ? this.owner.createTextNode(node) : node); }
+  replaceChildren(...nodes: Node_[]) { this.children = []; this.append(...nodes); }
+  addEventListener(type: string, listener: (event: unknown) => void) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
+  dispatch(type: string, extra: Record<string, unknown> = {}) {
+    const event = { type, target: this, defaultPrevented: false, shiftKey: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...extra };
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+    return event;
+  }
+  focus() { this.owner.activeElement = this; }
+  setSelectionRange() {}
+  scrollIntoView() {}
+  all(): Node_[] { return [this, ...this.children.flatMap((child) => child.all())]; }
+  querySelectorAll(selector: string) {
+    const attr = selector.match(/^\[([a-z-]+)="([^"]*)"\]$/);
+    return this.all().slice(1).filter((node) => Boolean(attr && node.attributes.get(attr[1]!) === attr[2]));
+  }
+}
+class Doc_ {
+  ids = new Map<string, Node_>();
+  activeElement: Node_ | null = null;
+  createElement(tag: string) { return new Node_(this, tag); }
+  createTextNode(text: string) { const node = new Node_(this, '#text'); node.text = text; return node; }
+  getElementById(id: string) { return this.ids.get(id) ?? null; }
+}
+
+test('Enter on a typed alias and a pick from the command menu place the same app id, with no model request (APP-026)', async () => {
+  const { slash, placed } = await seeded();
+  const doc = new Doc_();
+  const form = doc.createElement('form');
+  form.setAttribute('id', 'intent-form');
+  const input = doc.createElement('input');
+  input.setAttribute('id', 'intent-input');
+  // The page's submit runs the bar's text through the slash lane, as `actions.submitUtterance` does.
+  const runs: Promise<void>[] = [];
+  const submitted: string[] = [];
+  (form as unknown as { requestSubmit: () => void }).requestSubmit = () => {
+    submitted.push(input.value);
+    form.dispatch('submit');
+    runs.push(slash.runSlash(input.value.trim(), () => undefined));
+  };
+  slash.startSlash(doc as unknown as Document);
+  const type = async (text: string) => {
+    input.value = text;
+    input.dispatch('input');
+    await slash.ensureCommands();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  sent.length = 0;
+  placed.length = 0;
+  // Enter on each fully typed alias runs it as typed.
+  for (const text of ['/claim', '/expense', '/app:expense', '/pto']) {
+    await type(text);
+    const enter = input.dispatch('keydown', { key: 'Enter' });
+    assert.equal(enter.defaultPrevented, true, `${text}: Enter is taken by the menu`);
+  }
+  await Promise.all(runs);
+  assert.deepEqual(submitted, ['/claim', '/expense', '/app:expense', '/pto']);
+  assert.deepEqual(placed, ['expenses', 'expenses', 'expenses', 'time-off']);
+  // A click (mousedown) on the menu's Expenses row fills its canonical name; submitting it places the same app.
+  await type('/exp');
+  const row = input.owner.getElementById('cv-slash') ?? null;
+  const option = row?.querySelectorAll('[role="option"]').find((node) => node.textContent.startsWith('/expenses'));
+  assert.ok(option, 'the menu lists /expenses');
+  option!.dispatch('mousedown');
+  assert.equal(input.value, '/expenses ');
+  (form as unknown as { requestSubmit: () => void }).requestSubmit();
+  await Promise.all(runs);
+  assert.deepEqual(placed, ['expenses', 'expenses', 'expenses', 'time-off', 'expenses']);
   assert.ok(sent.every((request) => request === 'GET /v1/commands'), `no compose, act or ask request: ${sent.join(', ')}`);
 });
 
@@ -159,4 +253,8 @@ test('keys typed in a note or a formula field never reach the canvas keys (APP-0
   // The same `?` on the canvas itself starts Ask, so the keys are wired.
   assert.equal(key(board, '?', true), true);
   assert.equal(intent.value, '? ');
+  // Positive controls: on the canvas each single-letter key is taken (`l` twice leaves the pane as it was).
+  // `/`, Delete, Backspace, Enter and ← are taken on the canvas only with a card selected, so above they
+  // show only that a field keeps them.
+  for (const name of ['l', 'l', 'v', 'h', 'f', 'u']) assert.equal(key(board, name), true, `board ${name}`);
 });
