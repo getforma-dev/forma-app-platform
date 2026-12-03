@@ -9,7 +9,7 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 27 | [APP-025: Link views by exact context and filter epoch](../0-backlog/APP-025.md) | [PH02](../phases/PH02.md) | S04 | UX | P1 | L | Backlog | APP-023, APP-024 |
 | 28 | [APP-026: Company home, spaces, catalogs, click/slash navigation](../4-done/APP-026.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Done | APP-009, APP-010 |
 | 29 | [APP-027: Port measured canvas interaction and structured alternative](../4-done/APP-027.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Done | APP-003, APP-010 |
-| 30 | [APP-028: Complete the trusted native renderer catalog](../0-backlog/APP-028.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Backlog | APP-027 |
+| 30 | [APP-028: Complete the trusted native renderer catalog](../4-done/APP-028.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | L | Done | APP-027 |
 | 31 | [APP-029: Verify accessible component states and equivalent focused workflows](../0-backlog/APP-029.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | M | Backlog | APP-028 |
 | 34 | [APP-081: Integrate linked views and evidence connections on the canvas](../0-backlog/APP-081.md) | [PH02](../phases/PH02.md) | S05 | UX | P1 | M | Backlog | APP-025, APP-027 |
 | 90 | [APP-090: MVP UI fixes and the designer handoff](../0-backlog/APP-090.md) | [PH02](../phases/PH02.md) | S03 | UX | P1 | M | Backlog | APP-076, APP-078 |
@@ -48,7 +48,7 @@ Native presentation, canvas and equivalent keyboard/focused workflows.
 | 166 | [APP-166: Theme roles so the canvas, an app, a card and a widget can share or split an identity](../4-done/APP-166.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Done | APP-138 |
 | 168 | [APP-168: One whole app on the canvas and an Apps, Widgets, Cards Library](../4-done/APP-168.md) | [PH09](../phases/PH09.md) | S15 | UX | P1 | L | Done | None |
 | 169 | [APP-169: Persist artifact classification and retire legacy app placement after compatibility review](../4-done/APP-169.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Done | APP-168 |
-| 170 | [APP-170: Publish component visibility consistently across app views and recipients](../0-backlog/APP-170.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Backlog | APP-168 |
+| 170 | [APP-170: Publish component visibility consistently across app views and recipients](../4-done/APP-170.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Done | APP-168 |
 | 171 | [APP-171: Evaluate a desktop icon presentation for App Cards](../0-backlog/APP-171.md) | [PH09](../phases/PH09.md) | S15 | UX | P3 | S | Backlog | APP-168 |
 | 176 | [APP-176: Classify existing ambiguous works with owner review and retire legacy app placement](../0-backlog/APP-176.md) | [PH09](../phases/PH09.md) | S15 | UX | P2 | M | Backlog | APP-169 |
 | 177 | [APP-177: Decide and, if kept, build canvas fences for whole apps](../4-done/APP-177.md) | [PH09](../phases/PH09.md) | S15 | UX | P3 | S | Done | APP-104 |

@@ -343,3 +343,69 @@ The review of this pull request (#209) found one MAJOR, five MINORs and three NI
 - **NIT, predecessors and generated files against #201:** not done here; #201 was still open when these fixes were pushed. After it merges, this branch is rebased, `board.py render` and `check` are rerun, and the "not Done" predecessor sentences in the 2026-12-03 Log lines of APP-158 (APP-025) and APP-159 (APP-024) are corrected if those tickets closed. Each of those Logs says so.
 - **NIT, the planning job:** `board.py render` and `check` and the `Tickets/_tools` tests passed locally on these fixes. The coordinator confirms the planning job is green on the pushed commit before the merge, with one blocking watch.
 
+
+## Pass 5 (2026-12-03)
+
+This pass goes through 15 tickets after two more integrations reached `main`: [#201](https://github.com/getforma-dev/forma-app-platform/pull/201) (merge `0ef10398`: APP-028, APP-045, APP-024 in part, APP-071, APP-025, APP-087) and [#210](https://github.com/getforma-dev/forma-app-platform/pull/210) (merge `df263e4c`: APP-180, APP-161, APP-243, APP-170). It also checks the composed-app group again (APP-157 to APP-160) and APP-030. Two tickets close and 13 stay open, each with one dated "Board pass 5" Log line that names its exact blocker. The conventions of passes 1 to 4 apply, and so does pass 3's rule for a closing. The coordinator's delegate made these calls under Victor's 2026-11-28 delegation.
+
+**What changed besides ticket text.** Nothing in the application. One link in `docs/architecture/ADR-018-WHOLE-APP-VIEWS.md` and one in `evidence/APP-028/README.md` now point at the Done folder. No code, test, migration, contract, `infra/` or deployment change. No AWS call, no live model call and no browser run. The only reads outside the repository were `gh pr view`, `gh pr checks`, `gh run list`, `gh run view` and two `gh api` reads (a run's artifacts, the deployments).
+
+**How each fact was checked.** Every test, file and section a Log line names was found on `main` at `df263e4c` by name. Each constituent pull request's head is the second parent of its merge commit on `main` (`git log --merges`). CI was read once: on `0ef10398` every workflow passed (Promote to beta is skipped by design); on `df263e4c` nine had passed and three were still running (`foundation`, `tenant-foundation`, `parser-release`), so the Log lines for #210's tickets cite the completed runs on `af1ce002`, the integration head, which holds the same tree as `df263e4c` (`git rev-parse` gives one tree for both). The coordinator reads the three running jobs once before relying on `main` itself.
+
+**Beta has still not been released since 2026-11-16** (the newest `beta` deployment is 7812390188 of `7e6ff359`). No "after the release" clause could be checked.
+
+### Closed: 2
+
+| Ticket | What kept it open | How it closed |
+| --- | --- | --- |
+| [APP-028](../../Tickets/4-done/APP-028.md) (#194, through #201) | Its pull request had not merged. | All three boxes were ticked with tests that are now on `main`; predecessor APP-027 is Done. The second half of its Verification sentence, "keyboard/screen-reader state evidence tied to the ticket’s acceptance cases", moved verbatim to APP-235 (call 2). |
+| [APP-170](../../Tickets/4-done/APP-170.md) (#202, through #210) | Its pull request had not merged and the review was open. | All three boxes were ticked with tests that are now on `main`; "browser evidence" is on APP-235; the review found no blocker and no major, and APP-251 carries what it deferred; predecessor APP-168 is Done (call 3). |
+
+**Done: 128 before, 130 after** (`board.py render`: 251 tickets). No box was ticked in this pass. Two lines were added to APP-235, which now has 34 open. Nothing moved to APP-234. No new ticket.
+
+### Calls made here
+
+Each of these is a call that someone may want to reverse. Each is also in the ticket's Log.
+
+1. **A review box is not ticked while the review's text is outside the repository.** Four boxes on three tickets are in that state: APP-161 boxes 3 and 7, APP-180 box 4 and APP-087 box 4. In each the review has happened, and #201's or #210's constituent table gives the verdict (APP-161: "GO_WITH_NITS after recheck"). Pass 3's review made a closed review box link its committed text (APP-201, APP-203; `ReviewEvidence` in `Tickets/_tools/test_board.py` refuses a ticked box that says its review is not committed), and pass 4 left APP-242 box 7 open for the same reason. APP-180's and APP-087's boxes also ask for Tier A, and no file here says which tier the reviews ran at. **APP-161 is the one ticket this holds on its own:** when the coordinator commits the review of #204 and its recheck verbatim to `evidence/APP-161/`, boxes 3 and 7 are ticked and it moves to Done. To reverse: tick the boxes on the constituent tables alone.
+2. **APP-028's keyboard and screen-reader words went to APP-235.** Its Verification is the generic sentence "Use native build reports, browser interaction/adoption observations and keyboard/screen-reader state evidence tied to the ticket’s acceptance cases." The middle part moved with #194. The last part moves now, verbatim, as APP-019's did; nobody has run a screen reader on the catalog. The qualification of every component state remains APP-029, which APP-028's own text names. To reverse: reopen APP-028 until that line on APP-235 is checked.
+3. **APP-170 closes with its review recorded in its Log.** Its Verification says "Record focused tests, browser evidence and independent review before completion". It has no acceptance box for the review. The Log answers each of the review's seven findings, and #210's table gives GO_WITH_NITS. The review's text is not a file here, and the closing line says so. This differs from call 1 only in that no box asks for the review. To reverse: reopen it until the text is in `evidence/APP-170/`.
+4. **Operator acts on the live beta stay on their own tickets.** APP-071 box 2 (the drills), APP-087 box 2 (a promotion, then arming the check) and APP-180 box 5 (the separation read, which may end in a revocation) are not browser looks and not APP-234's recipient journey. Each stays unticked on its ticket with the Log line.
+5. **APP-045's browser check is on APP-235 now.** Its builder left it unmoved because the board rule then read one date only; pass 3 changed the rule. It is an added browser check, not one of the three acceptance clauses.
+6. **No product decision was made here.** Three tickets wait for one each, and this pass leaves them to the coordinator: APP-157 box 1 (a save with no preview), APP-243 (build or drop the teammate-share part of "Shared with me"), APP-160 box 9's limit.
+
+### Not closed, and what remains
+
+| Ticket | On `main` through | What remains |
+| --- | --- | --- |
+| APP-161 | #210 (`3a7bfb43`) | Only the two review files (call 1). Predecessors are Done. |
+| APP-025 | #201 (`332b7ed3`) | Nothing of its own. Predecessors APP-023 and APP-024. |
+| APP-030 | #188 | Only predecessor APP-029, which is not started; APP-028 is Done now. |
+| APP-180 | #210 (`3f9e6161`) | Box 4 (the review file, with its tier). Box 5 (the separation read on beta). Predecessor APP-085. |
+| APP-087 | #201 (`fe4c3901`) | Box 2 (a promotion whose packet shows `admitted: true`, then `ENFORCED = True`). Box 4 (the review file, with its tier). The arm64 gate passed on `main` (push run 47103432875). |
+| APP-243 | #210 (`ce3559c8`) | One part of boxes 1 and 3: an app a teammate shared inside the organization, built or dropped. |
+| APP-045 | #201 (`70a7ab4b`) | Box 3: an injected CSV or XLSX header, with a campaign case and a captured provider request. A set-parameters tool. Predecessors APP-030 and APP-044. |
+| APP-024 | #201 (`dc48da64`), in part | Box 1 (ADR-009 B3's numbers and E6's `limit_exceeded` body), box 3 (the stored-receipt lookup, which needs a migration), box 4. Predecessors APP-015, APP-020 and APP-021. |
+| APP-071 | #201 (`3f4b726b`) | Box 2 (the live drills), box 3 (the beta capacity figure, APP-235's APP-188 line). Predecessors APP-066, APP-067, APP-068 and APP-070. |
+| APP-157 | #38 | Box 1, the word "previews". Nothing in #201 or #210 adds a preview to Edit app. |
+| APP-158 | #38 | Boxes 1 to 5, unchanged. The records code and tests did not change in either integration. Predecessors APP-020 and APP-025. |
+| APP-159 | #38 | Box 1, unchanged. Predecessors APP-158, APP-021, APP-023 and APP-024. |
+| APP-160 | #38 | Boxes 3, 6, 7 and 8, unchanged: each needs a browser run, and neither integration holds one. Predecessors APP-157, APP-158 and APP-159. |
+
+APP-029 is not on the list and has a line too: its only predecessor closed today, so it can start. APP-020, APP-021, APP-080 and APP-171 were not opened; another integration owns them.
+
+**The composed-app group, checked again.** `git diff 14a5cd03 df263e4c` over the records code, its campaign, the presentation code and their tests shows, apart from the closure's own tests, only APP-170's hiding and APP-243's "Shared with me" tests. Neither fills a logged gap. APP-025's epochs and scope line are for a work's analytics views, not for the records list. The closure's note that the predecessor sentences of APP-158 and APP-159 would be corrected "if those tickets closed" needs no correction: APP-025 and APP-024 are on `main` and not Done.
+
+### What unblocks the most now
+
+- **Three review texts from the coordinator's record** (#204 with its recheck, #207, #186): APP-161 closes at once; APP-180 and APP-087 each lose one of two open boxes.
+- **APP-029** (the accessibility qualification) is the only thing between APP-030 and Done, and one of two predecessors of APP-045.
+- **APP-024's B3 slice and its migration** hold APP-025, APP-159 and APP-249.
+- **The next release** makes the APP-235 lines checkable and gives APP-087 box 2 its packet.
+
+### Follow-ups that sit only in Done tickets' Logs
+
+These add to the lists of passes 2 to 4:
+
+- APP-028: the hostile catalog is not fed through the canvas page or the shared page, which draw the same kinds; only the sink scan covers their sources.
+- APP-170: its limits 1 to 4 (a released hidden part is still in the response; the browser arranges hidden parts; an earlier bundle ignores `hidden`; the editor does not name a filter left with no shown component). APP-251 carries the ones with a remedy.
