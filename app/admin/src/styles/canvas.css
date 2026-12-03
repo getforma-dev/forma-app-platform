@@ -2177,6 +2177,14 @@ body:has(.is-focus-open) .bx-backdrop { background: rgb(10 13 19 / 25%); }
 .cv-more-button { min-width: 34px; }
 .cv-more-button svg { fill: currentColor; stroke: none; }
 .cv-more-menu { left: auto; right: -0.3rem; min-width: 17rem; transform: none; }
+/* APP-150: the Favorites menu (☆): one row per favorite, go on the left and × on the right. */
+.cv-favorites-menu { max-height: min(60vh, 28rem); overflow: auto; }
+.cv-favorites-list { display: grid; }
+.cv-favorites-row { display: flex; align-items: stretch; gap: 0.15rem; }
+.cv-favorites-row > [data-section-go] { flex: 1; min-width: 0; }
+.cv-favorites-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-zoom-menu .cv-favorites-remove { flex: none; justify-content: center; width: 2rem; padding-inline: 0; color: var(--cv-faint); }
+.cv-favorites-empty { max-width: 17rem; margin: 0.2rem 0.6rem 0.4rem; color: var(--cv-muted); font-size: 0.8rem; line-height: 1.4; }
 .cv-menu-label { margin: 0.35rem 0.6rem 0.15rem; color: var(--cv-faint); font-size: 0.68rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; }
 .cv-menu-check {
   width: 28px;

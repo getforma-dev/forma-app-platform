@@ -15,6 +15,7 @@ import { startControls } from './controls';
 import { startStacks } from './stacks';
 import { startUnite } from './unite';
 import { startFocus } from './focus';
+import { startSections } from './section-menu';
 import { NOTE_COMMAND, startNotes } from './notes';
 import { registerCommands, registerCompleter, startSlash } from './slash';
 import { startBoxes } from './boxes';
@@ -924,6 +925,20 @@ function Canvas(props: CanvasProps) {
               <button type="button" role="menuitem" data-tool="selection"><span>Zoom to selection</span><span class="cv-kbd-group">⇧ 2</span></button>
             </div>
           </div>
+          <div class="cv-zoom cv-favorites">
+            <button type="button" class="cv-zoom-button cv-more-button" data-tool="favorites-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="cv-favorites-menu" title="Favorites" aria-label="Favorites">
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2.2l1.7 3.6 3.9.5-2.9 2.7.8 3.9L8 11l-3.5 1.9.8-3.9-2.9-2.7 3.9-.5z" /></svg>
+            </button>
+            <div id="cv-favorites-menu" class="cv-zoom-menu cv-more-menu cv-favorites-menu" role="menu" aria-label="Favorites" hidden>
+              <p class="cv-menu-label" aria-hidden="true">Favorites</p>
+              <div id="cv-favorites-list" class="cv-favorites-list" role="none">
+                <p class="cv-favorites-empty">No favorites yet. Favorite a view of the canvas or a part of an app to come back to it.</p>
+              </div>
+              <span class="cv-zoom-sep" aria-hidden="true"></span>
+              <button type="button" role="menuitem" data-section-mark="view"><span>Favorite this view</span></button>
+              <button type="button" role="menuitem" data-section-mark="part"><span>Favorite the selected app or part</span></button>
+            </div>
+          </div>
           <div class="cv-zoom cv-more">
             <button type="button" class="cv-zoom-button cv-more-button" data-tool="more-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="cv-more-menu" title="More actions" aria-label="More actions">
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="12.5" cy="8" r="1.3" /></svg>
@@ -1012,6 +1027,8 @@ startControls(document);
 startStacks(document);
 startUnite(document);
 startFocus(document);
+// APP-150: favorite sections (☆ in the toolbar), view layout in this browser.
+startSections(document);
 // APP-109: `/note`, saved as the member's own records.
 registerCommands([NOTE_COMMAND]);
 startNotes(document);
