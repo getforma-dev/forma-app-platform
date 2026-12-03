@@ -1956,7 +1956,7 @@ async fn campaign() {
     let capped_parser = || {
         Parser::new(
             Some(Arc::new(
-                crate::composer::model::Anthropic::new(
+                crate::composer::model::Anthropic::test(
                     "sk-ant-synthetic-not-a-real-key",
                     &messages_endpoint,
                 )

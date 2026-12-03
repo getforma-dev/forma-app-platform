@@ -435,7 +435,7 @@ pub(crate) async fn compose_instant(
                 && context.authoring.is_some()
                 && context.owner_publish_policy.is_some()
                 && !(demo && transform::rehearsed(intent).is_some());
-            if tailors && composer.enabled() && composer.daily_cap_reached_for(&caller) {
+            if tailors && composer.enabled() && composer.daily_cap_reached_for(&caller).await {
                 return Err(refused(
                     "model_daily_cap",
                     Some(Origin::Adapted),

@@ -1132,7 +1132,7 @@ async fn campaign() {
     static DAILY: crate::composer::model::DailyCap = crate::composer::model::DailyCap::new(0);
     let capped = Composer::new(
         Some(Arc::new(
-            crate::composer::model::Anthropic::new(
+            crate::composer::model::Anthropic::test(
                 "sk-ant-synthetic-not-a-real-key",
                 "http://127.0.0.1:9/v1/messages",
             )

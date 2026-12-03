@@ -634,3 +634,5 @@ app/admin/src/record-components/**
 !app/migrations/catalog-v25.json
 !app/migrations/0026_member_lifecycle.sql
 !app/migrations/catalog-v26.json
+!app/migrations/0027_plans_and_allowances.sql
+!app/migrations/catalog-v27.json

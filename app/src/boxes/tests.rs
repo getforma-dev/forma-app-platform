@@ -203,7 +203,7 @@ async fn real_haiku_folder_smoke() {
                 .map(|k| k.trim().trim_matches('"').to_owned())
         })
         .expect("an ANTHROPIC_API_KEY line");
-    let client = Anthropic::new(&key, DEFAULT_ENDPOINT).expect("a usable key");
+    let client = Anthropic::test(&key, DEFAULT_ENDPOINT).expect("a usable key");
     drop((text, key));
     let model: Arc<dyn Model> = Arc::new(client);
     let composer =

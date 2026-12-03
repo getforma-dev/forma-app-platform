@@ -47,12 +47,12 @@ ROLES = ("workspace", "control", "data", "worker")
 # probe comparisons then use the pinned manifest itself.
 # scripts/check-schema-pins.py keeps this value, the manifest, the native
 # version check and both embedded catalogs on the same version.
-DATABASE_SCHEMA_VERSION = 26
+DATABASE_SCHEMA_VERSION = 27
 # Byte bound of the canonical catalog projection and of each catalog file
 # (ADR-007 D7.12, moved once in 0003's slice). It must equal catalog-query.json
 # max_output_bytes and its SQL octet_length literal and the native BOUND;
 # scripts/check-schema-pins.py checks that agreement group.
-CATALOG_BOUND = 786432
+CATALOG_BOUND = 1048576
 # The version whose upgrade created genui_meta.schema_migrations. A new ledger
 # always starts at its historical BETWEEN 1 AND 2 bound; every later migration
 # ALTERs both version CHECKs to its own number (ADR-007 D7.12).

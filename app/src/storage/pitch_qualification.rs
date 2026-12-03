@@ -2590,7 +2590,7 @@ async fn campaign() {
     auth.limits.clear();
     static DAILY: crate::composer::model::DailyCap = crate::composer::model::DailyCap::new(0);
     let capped_client =
-        crate::composer::model::Anthropic::new("sk-ant-synthetic-pitch-campaign-key", &endpoint)
+        crate::composer::model::Anthropic::test("sk-ant-synthetic-pitch-campaign-key", &endpoint)
             .unwrap()
             .with_daily_cap(&DAILY);
     let capped_composer = composer::Composer::new(

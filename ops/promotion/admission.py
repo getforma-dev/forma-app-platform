@@ -35,6 +35,15 @@ purge           step two, behind --confirm <organization>: stats, the operator's
 extend-entitlement  one member's (--principal) or every active member's (--all-active)
                 entitlements moved later to --until (RFC 3339 UTC), never earlier; a lapsed
                 member comes back; needs migration 0026 (APP-229). One receipt pair per task.
+                With --plan-length instead of --until (migration 0027, APP-239) the date is
+                the database's now() plus the organization's membership_days allowance.
+set-allowance   the organization's value for one allowance key (--key, with --value <n> or
+                --default to remove the organization's row); one allowance.set event per
+                change; needs migration 0027 (APP-222 part B). For ai_calls_per_day the
+                result warns when the value is above the deployment ceiling: that needs a
+                release. One receipt pair.
+list-allowances every allowance key with its value or where its default lives, and the
+                deployment ceiling; read-only; needs migration 0027. One receipt pair.
 erase-member    deletion on request (APP-230, migration 0026), behind --confirm <principal>,
                 for a member already removed: the erase-member task first (the member's apps,
                 folders, files, sources, sessions, tokens, links, cards, labels, grants and
@@ -84,6 +93,10 @@ PROVIDER_ROLE = 'user'
 ROLES = ('owner', 'admin', 'manager', 'member', 'viewer')
 # APP-229 (migration 0026): extend-entitlement's --until, RFC 3339 UTC to the second (the task bounds it).
 UNTIL_RE = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z')
+# APP-222 part B (migration 0027): an allowance key's format and a value's digits; the task holds the
+# closed key list and each key's range and refuses before any connection (admission_operator.ALLOWANCE_KEYS).
+ALLOWANCE_KEY_RE = re.compile(r'[a-z][a-z0-9_]{2,62}')
+ALLOWANCE_VALUE_RE = re.compile(r'0|[1-9][0-9]{0,15}')
 TASK_WAIT_SECONDS = 900
 RESTART_WAIT_SECONDS = 900
 LOG_EVENT_BYTES_MAX = 1024 * 1024
@@ -374,21 +387,60 @@ class Trial:
         """The runbook's alias: `set-role member` (the reviewed undo of an admin grant to the wrong member)."""
         return dict(self.set_role(principal, 'member'), status='revoked-admin')
 
-    def extend_entitlement(self, until, principal=None, all_active=False):
-        """APP-229 (migration 0026): one member's or every active member's entitlements moved later, never earlier."""
-        require(isinstance(until, str) and UNTIL_RE.fullmatch(until), '--until must be RFC 3339 UTC to the second, for example 2027-02-15T00:00:00Z')
+    def extend_entitlement(self, until=None, principal=None, all_active=False, plan_length=False):
+        """APP-229 (migration 0026): one member's or every active member's entitlements moved later, never earlier.
+        APP-239 (migration 0027): with plan_length instead of until, the task takes the date from the database's
+        now() and the organization's membership_days allowance, and its answer names the days it used."""
+        require((until is not None) != bool(plan_length), 'extend-entitlement takes exactly one of --until and --plan-length')
+        require(plan_length or (isinstance(until, str) and UNTIL_RE.fullmatch(until)), '--until must be RFC 3339 UTC to the second, for example 2027-02-15T00:00:00Z')
         require((principal is not None) != bool(all_active), 'extend-entitlement takes exactly one of --principal and --all-active')
+        sets = [('--organization', self.organization)] + ([] if plan_length else [('--until', until)])
         if all_active:
-            override, sets = 'admission-extend-entitlement-all', [('--organization', self.organization), ('--until', until)]
+            override = 'admission-extend-entitlement-plan-length-all' if plan_length else 'admission-extend-entitlement-all'
         else:
             require(isinstance(principal, str) and UUID_RE.fullmatch(principal), 'principal must be a canonical UUID')
-            override, sets = 'admission-extend-entitlement', [('--organization', self.organization), ('--principal', principal), ('--until', until)]
+            override = 'admission-extend-entitlement-plan-length' if plan_length else 'admission-extend-entitlement'
+            sets.insert(1, ('--principal', principal))
         outcome = self.operator_task(override, sets, 'extend-entitlement')
         result = outcome['result'] if isinstance(outcome['result'], dict) else {}
-        require(outcome['exit_code'] == 0 and result.get('until') == until and result.get('organization_id') == self.organization
+        if plan_length:
+            days = result.get('plan_length_days')
+            dated = isinstance(result.get('until'), str) and UNTIL_RE.fullmatch(result['until']) is not None \
+                and isinstance(days, int) and not isinstance(days, bool) and 1 <= days <= 400
+        else:
+            dated = result.get('until') == until and 'plan_length_days' not in result
+        require(outcome['exit_code'] == 0 and dated and result.get('organization_id') == self.organization
                 and isinstance(result.get('entries'), list),
                 'extend-entitlement task did not succeed: ' + str(result.get('refused') or 'no result'))
         return dict(result, status='extended', receipts=self.receipts)
+
+    def set_allowance(self, key, value=None, default=False):
+        """APP-222 part B (migration 0027): the organization's value for one allowance key, or with default the
+        removal of its row. The task holds the closed key list and the ranges; its answer must name this
+        organization, the key and the value asked for. A warning in the answer (ai_calls_per_day above the
+        deployment ceiling) is carried to the caller, never hidden."""
+        require(isinstance(key, str) and ALLOWANCE_KEY_RE.fullmatch(key), 'allowance key is malformed')
+        require((value is not None) != bool(default), 'set-allowance takes exactly one of --value and --default')
+        require(default or (isinstance(value, str) and ALLOWANCE_VALUE_RE.fullmatch(value)), '--value must be a whole number without sign or leading zero')
+        if default:
+            override, sets = 'admission-set-allowance-default', [('--organization', self.organization), ('--key', key)]
+        else:
+            override, sets = 'admission-set-allowance', [('--organization', self.organization), ('--key', key), ('--value', value)]
+        outcome = self.operator_task(override, sets, 'set-allowance')
+        result = outcome['result'] if isinstance(outcome['result'], dict) else {}
+        require(outcome['exit_code'] == 0 and result.get('organization_id') == self.organization and result.get('key') == key
+                and 'value' in result and result['value'] == (None if default else int(value)) and isinstance(result.get('changed'), bool),
+                'set-allowance task did not succeed: ' + str(result.get('refused') or 'no result'))
+        return dict(result, status='allowance-set', receipts=self.receipts)
+
+    def list_allowances(self):
+        """APP-222 part B (migration 0027): the organization's allowances and the deployment ceiling, read-only."""
+        outcome = self.operator_task('admission-list-allowances', [('--organization', self.organization)], 'list-allowances')
+        result = outcome['result'] if isinstance(outcome['result'], dict) else {}
+        require(outcome['exit_code'] == 0 and result.get('organization_id') == self.organization and isinstance(result.get('allowances'), list)
+                and 'deployment_ceiling' in result,
+                'list-allowances task did not succeed: ' + str(result.get('refused') or 'no result'))
+        return dict(result, status='listed', receipts=self.receipts)
 
     def erase_member(self, principal, confirm, resume_receipt=None):
         """APP-230 (migration 0026): deletion on request. The erase-member task decides first; only after it has
@@ -685,7 +737,8 @@ def _unique(pairs):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('command', choices=['issue', 'list', 'revoke', 'set-role', 'grant-admin', 'revoke-admin', 'grant-reviewer', 'revoke-reviewer',
-                                            'delete-uploads', 'restart', 'suspend', 'purge', 'extend-entitlement', 'erase-member'])
+                                            'delete-uploads', 'restart', 'suspend', 'purge', 'extend-entitlement', 'erase-member',
+                                            'set-allowance', 'list-allowances'])
     parser.add_argument('--state-bucket', required=True)
     parser.add_argument('--state-prefix', default='beta')
     parser.add_argument('--expected-state-sha256', required=True)
@@ -705,10 +758,20 @@ def main(argv=None):
     parser.add_argument('--confirm', help='purge: the organization id again; erase-member: the principal id again, typed, for the irreversible deletion')
     parser.add_argument('--until', help='extend-entitlement: the new expiry, RFC 3339 UTC, for example 2027-02-15T00:00:00Z')
     parser.add_argument('--all-active', action='store_true', help='extend-entitlement: every active member of the organization instead of --principal')
+    parser.add_argument('--plan-length', action='store_true', help="extend-entitlement: instead of --until, now plus the organization's membership_days allowance")
+    parser.add_argument('--key', help='set-allowance: the allowance key, for example ai_calls_per_member_per_day')
+    parser.add_argument('--value', help='set-allowance: the new value, a whole number')
+    parser.add_argument('--default', action='store_true', help="set-allowance: remove the organization's row instead of --value")
     parser.add_argument('--resume-receipt', help='erase-member: the key of an earlier run\'s erase-objects-manifest receipt; sweeps the objects it names without running the task again')
     args = parser.parse_args(argv)
-    if args.command == 'extend-entitlement' and not (args.until and (bool(args.principal) != args.all_active)):
-        parser.error('extend-entitlement needs --until and exactly one of --principal and --all-active')
+    if args.command == 'extend-entitlement' and not ((bool(args.until) != args.plan_length) and (bool(args.principal) != args.all_active)):
+        parser.error('extend-entitlement needs exactly one of --until and --plan-length, and exactly one of --principal and --all-active')
+    if args.plan_length and args.command != 'extend-entitlement':
+        parser.error('--plan-length belongs to extend-entitlement')
+    if args.command == 'set-allowance' and not (args.key and ((args.value is not None) != args.default)):
+        parser.error('set-allowance needs --key and exactly one of --value and --default')
+    if (args.key or args.value is not None or args.default) and args.command != 'set-allowance':
+        parser.error('--key, --value and --default belong to set-allowance')
     if args.command == 'erase-member' and not (args.principal and args.confirm):
         parser.error('erase-member needs --principal and --confirm <principal>')
     if args.resume_receipt and args.command != 'erase-member':
@@ -761,7 +824,11 @@ def main(argv=None):
         elif args.command == 'purge':
             result = trial.purge(args.confirm)
         elif args.command == 'extend-entitlement':
-            result = trial.extend_entitlement(args.until, args.principal, args.all_active)
+            result = trial.extend_entitlement(args.until, args.principal, args.all_active, args.plan_length)
+        elif args.command == 'set-allowance':
+            result = trial.set_allowance(args.key, args.value, args.default)
+        elif args.command == 'list-allowances':
+            result = trial.list_allowances()
         elif args.command == 'erase-member':
             result = trial.erase_member(args.principal, args.confirm, args.resume_receipt)
         else:

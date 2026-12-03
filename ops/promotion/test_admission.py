@@ -541,6 +541,63 @@ class AdmissionTests(unittest.TestCase):
             with self.assertRaises(Refused): trial.extend_entitlement(**bad)
         self.assertEqual(len(self.aws.run_requests), 4)
 
+    def test_plan_length_and_the_allowance_fronts_run_their_documented_overrides(self):
+        """Release I (migration 0027; APP-222 part B, APP-231, APP-239): extend-entitlement --plan-length composes
+        its own override with no date and requires the task to name the days it used; set-allowance (a value or
+        --default) and list-allowances each run one task with one receipt pair; the task's answer must name this
+        organization, the key and the value asked for; a warning is carried through; refusals start no task."""
+        trial = self.trial()
+        dated = {'organization_id': ORG, 'until': '2027-01-14T10:00:00Z', 'plan_length_days': 30, 'members': 1, 'changed': 1, 'unchanged': 0,
+                 'entries': [{'principal_id': PRINCIPAL, 'changed': True, 'expires_at': '2027-01-14T10:00:00Z', 'expires_before': '2026-12-01T20:15:00Z'}]}
+        self.aws.results = [(0, dated), (0, dict(dated, plan_length_days=45))]
+        one = trial.extend_entitlement(principal=PRINCIPAL, plan_length=True)
+        self.assertEqual((one['status'], one['plan_length_days'], one['until']), ('extended', 30, '2027-01-14T10:00:00Z'))
+        self.assertEqual(self.aws.run_requests[0]['overrides']['containerOverrides'][0]['command'],
+                         ['admission', 'extend-entitlement', '--organization', ORG, '--principal', PRINCIPAL, '--plan-length'])
+        self.assertEqual(trial.extend_entitlement(all_active=True, plan_length=True)['plan_length_days'], 45)
+        self.assertEqual(self.aws.run_requests[1]['overrides']['containerOverrides'][0]['command'],
+                         ['admission', 'extend-entitlement', '--organization', ORG, '--all-active', '--plan-length'])
+        key = 'ai_calls_per_member_per_day'
+        ceiling = {'day': '2026-12-20', 'ceiling': 1000}
+        answer = {'organization_id': ORG, 'key': key, 'value': 10, 'value_before': None, 'changed': True,
+                  'audit_event': '00000000-0000-4000-8000-0000000000ef', 'deployment_ceiling': ceiling}
+        warning = 'ai_calls_per_day 5000 is above the deployment ceiling 1000 and will have no effect; the ceiling changes only with a release.'
+        listed = {'organization_id': ORG, 'allowances': [{'key': key, 'value': 10, 'source': 'organization'}], 'organization_rows': 1, 'unknown_keys': [],
+                  'set_events_known': True, 'deployment_ceiling': ceiling}
+        self.aws.results = [(0, answer), (0, dict(answer, value=None, value_before=10)), (0, dict(answer, key='ai_calls_per_day', value=5000, warning=warning)), (0, listed)]
+        switched = trial.set_allowance(key, '10')
+        self.assertEqual((switched['status'], switched['value'], switched['changed'], switched['deployment_ceiling']), ('allowance-set', 10, True, ceiling))
+        self.assertEqual(self.aws.run_requests[2]['overrides']['containerOverrides'][0]['command'],
+                         ['admission', 'set-allowance', '--organization', ORG, '--key', key, '--value', '10'])
+        self.assertEqual(trial.set_allowance(key, default=True)['value'], None)
+        self.assertEqual(self.aws.run_requests[3]['overrides']['containerOverrides'][0]['command'],
+                         ['admission', 'set-allowance', '--organization', ORG, '--key', key, '--default'])
+        self.assertEqual(trial.set_allowance('ai_calls_per_day', '5000')['warning'], warning)
+        self.assertEqual(trial.list_allowances()['deployment_ceiling'], ceiling)
+        self.assertEqual(self.aws.run_requests[5]['overrides']['containerOverrides'][0]['command'], ['admission', 'list-allowances', '--organization', ORG])
+        self.assertEqual(self.aws.puts, [])
+        self.assertEqual(len({r['clientToken'] for r in self.aws.run_requests}), 6)
+        names = sorted(k.rsplit('/', 1)[-1] for k in self.receipts())
+        for step in ('extend-entitlement-1', 'extend-entitlement-2', 'set-allowance-3', 'set-allowance-4', 'set-allowance-5', 'list-allowances-6'):
+            self.assertIn(step + '-run.json', names); self.assertIn(step + '-stopped.json', names)
+        # A failed task, an answer for another key, another value, another organization, a plan answer without its days.
+        self.aws.results = [(1, {'refused': 'allowance_unsupported'}), (0, dict(answer, key='ai_calls_per_day')), (0, dict(answer, value=11)),
+                            (0, dict(answer, organization_id=OTHER_ORG)), (0, {k: v for k, v in dated.items() if k != 'plan_length_days'}), (1, {'refused': 'allowance_unsupported'})]
+        for _ in range(4):
+            with self.assertRaises(Refused): trial.set_allowance(key, '10')
+        with self.assertRaises(Refused): trial.extend_entitlement(principal=PRINCIPAL, plan_length=True)
+        with self.assertRaises(Refused): trial.list_allowances()
+        started = len(self.aws.run_requests)
+        self.assertEqual(started, 12)
+        # Refused before any task: both or neither of a date and the plan length; a malformed key or value; both or neither
+        # of a value and --default; a key outside the task's closed list (the task's own validation, at composition).
+        for bad in (dict(principal=PRINCIPAL), dict(until='2027-02-15T00:00:00Z', principal=PRINCIPAL, plan_length=True), dict(plan_length=True)):
+            with self.assertRaises(Refused): trial.extend_entitlement(**bad)
+        for bad in (('AI_CALLS', '1', False), (key, '-1', False), (key, '01', False), (key, 10, False), (key, None, False), (key, '10', True),
+                    ('seats_total', '5', False), (key, '100001', False)):
+            with self.assertRaises(Exception): trial.set_allowance(*bad)
+        self.assertEqual(len(self.aws.run_requests), started)
+
     def test_erase_member_runs_the_task_first_then_sweeps_what_it_names_with_an_intent(self):
         """APP-230 (migration 0026, review MAJOR-3): the erase-member task decides behind --confirm; only after it
         has committed are the objects its result names swept (every file the member uploaded or kept in their

@@ -14,8 +14,8 @@ use std::fmt::Write as _;
 use tokio_postgres::Client;
 
 const QUERY: &str = include_str!("../../migrations/catalog-query.json");
-const EXPECTED: &str = include_str!("../../migrations/catalog-v26.json");
-const BOUND: usize = 786_432;
+const EXPECTED: &str = include_str!("../../migrations/catalog-v27.json");
+const BOUND: usize = 1_048_576;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
