@@ -1858,6 +1858,8 @@ mod tests {
         assert!(body.contains("action=\"/auth/signout-all\"") && body.contains(&"A".repeat(43)));
         // APP-076 G9: an empty listing is the neutral line and no list.
         assert!(body.contains("Nothing to open yet.") && !body.contains("class=\"openable\""));
+        // APP-026: no recent work and no suggestions, no empty headings.
+        assert!(!body.contains("Recent work") && !body.contains("Suggested for you"));
         assert!(!body.contains("<script src"));
         let work = "/w/00000000-0000-4000-8000-000000000065/00000000-0000-4000-8000-0000000000f2";
         let record = "/work/00000000-0000-4000-8000-0000000000c9/00000000-0000-4000-8000-0000000000cd/records/00000000-0000-4000-8000-0000000000ce/00000000-0000-4000-8000-0000000013b1";
@@ -1869,6 +1871,7 @@ mod tests {
                     title: "Northstar <operations>".into(),
                     href: work.into(),
                     records: Vec::new(),
+                    catalog: false,
                 },
                 auth::WorkspaceItem {
                     title: "Spend Review".into(),
@@ -1877,6 +1880,7 @@ mod tests {
                         label: "New decision record".into(),
                         href: record.into(),
                     }],
+                    catalog: true,
                 },
             ],
         }))
@@ -1892,6 +1896,22 @@ mod tests {
         );
         // Titles are text, never markup.
         assert!(body.contains("Northstar &lt;operations&gt;") && !body.contains("<operations>"));
+        // APP-026: the company home leads with recent work, then the
+        // permitted Library entries as suggestions; each list holds only its
+        // own items (cut from the authorized listing, `auth::home_sections`).
+        let section = |id: &str| {
+            let start = body
+                .find(&format!("id=\"{id}\""))
+                .unwrap_or_else(|| panic!("{id}"));
+            let rest = &body[start..];
+            rest[..rest.find("</section>").unwrap()].to_owned()
+        };
+        let recent = section("home-recent");
+        let suggested = section("home-suggested");
+        assert!(recent.contains("Recent work") && recent.contains(&format!("href=\"{work}\"")));
+        assert!(!recent.contains("Spend Review"));
+        assert!(suggested.contains("Suggested for you") && suggested.contains("Spend Review"));
+        assert!(!suggested.contains("Northstar"));
         // Workspace props carry no provenance: generated or uploaded work
         // must not be presented as an operator-seeded library definition.
         assert_eq!(body.matches("Saved work.").count(), 2);

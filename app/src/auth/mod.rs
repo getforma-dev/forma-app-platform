@@ -275,6 +275,32 @@ pub struct WorkspaceItem {
     pub title: String,
     pub href: String,
     pub records: Vec<RecordLink>,
+    /// APP-026: a permitted Library catalog entry (`OpenableWork::catalog`).
+    pub catalog: bool,
+}
+/// APP-026: at most this many recent works lead the company home.
+pub const HOME_RECENT: usize = 6;
+/// APP-026: at most this many suggestions follow them.
+pub const HOME_SUGGESTED: usize = 6;
+/// APP-026: the company home's two short lists, cut from the member's
+/// listing after it was authorized (`Data::openable_works` filters in SQL
+/// before its recency order and cap, then judges every item under the
+/// member fence), so nothing the member may not open is ranked, counted or
+/// shown. Recent: the works that are not Library entries, newest first.
+/// Suggested: the permitted Library entries, in listing order (ADR-009
+/// D9.14: no model, no thumbnails). Every item is in at most one list.
+pub fn home_sections(items: &[WorkspaceItem]) -> (Vec<&WorkspaceItem>, Vec<&WorkspaceItem>) {
+    let recent = items
+        .iter()
+        .filter(|item| !item.catalog)
+        .take(HOME_RECENT)
+        .collect();
+    let suggested = items
+        .iter()
+        .filter(|item| item.catalog)
+        .take(HOME_SUGGESTED)
+        .collect();
+    (recent, suggested)
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecordLink {
@@ -515,5 +541,52 @@ fn verifier_config(config: &AuthConfig) -> VerifierConfig {
         audience: config.audience.clone(),
         jwks_url: format!("{}/auth/jwks", config.auth_origin),
         max_access_lifetime: config.max_access_lifetime,
+    }
+}
+
+#[cfg(test)]
+mod home_tests {
+    use super::{home_sections, WorkspaceItem, HOME_RECENT, HOME_SUGGESTED};
+
+    fn item(n: usize, catalog: bool) -> WorkspaceItem {
+        WorkspaceItem {
+            title: format!("Work {n}"),
+            href: format!("/w/a/{n}"),
+            records: Vec::new(),
+            catalog,
+        }
+    }
+
+    /// APP-026: the home lists are a partition of the authorized listing, in
+    /// its order, capped; they never add an item the listing did not have.
+    #[test]
+    fn home_sections_split_recent_work_from_library_suggestions() {
+        assert_eq!(home_sections(&[]), (Vec::new(), Vec::new()));
+        let items: Vec<WorkspaceItem> = (0..20).map(|n| item(n, n % 3 == 0)).collect();
+        let (recent, suggested) = home_sections(&items);
+        assert_eq!(recent.len(), HOME_RECENT);
+        assert_eq!(suggested.len(), HOME_SUGGESTED);
+        assert!(recent.iter().all(|item| !item.catalog));
+        assert!(suggested.iter().all(|item| item.catalog));
+        let titles = |list: &[&WorkspaceItem]| -> Vec<String> {
+            list.iter().map(|item| item.title.clone()).collect()
+        };
+        // Newest first, as listed: the first six non-library works.
+        assert_eq!(
+            titles(&recent),
+            ["Work 1", "Work 2", "Work 4", "Work 5", "Work 7", "Work 8"]
+        );
+        assert_eq!(
+            titles(&suggested),
+            ["Work 0", "Work 3", "Work 6", "Work 9", "Work 12", "Work 15"]
+        );
+        for shown in recent.iter().chain(&suggested) {
+            assert!(items.contains(shown));
+        }
+        // Only Library entries: no recent work, every entry suggested (to the cap).
+        let library: Vec<WorkspaceItem> = (0..3).map(|n| item(n, true)).collect();
+        let (recent, suggested) = home_sections(&library);
+        assert!(recent.is_empty());
+        assert_eq!(suggested.len(), 3);
     }
 }

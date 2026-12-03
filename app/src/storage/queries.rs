@@ -1189,6 +1189,12 @@ pub struct OpenableWork {
     /// Whether the member also holds `record_write` on the work now (the
     /// record page then offers its command form).
     pub can_write: bool,
+    /// APP-026: whether this listed work is a permitted Library catalog entry
+    /// (the work the listing chose for a library sidecar definition). The
+    /// company home suggests these and lists the others as recent work
+    /// (ADR-009 D9.14: suggestions are recents and permitted catalog entries,
+    /// with no model). Set by the listing, never by the work's own content.
+    pub catalog: bool,
 }
 /// At most this many of the organization's most recent saved works are
 /// considered, newest first (APP-093 review M3: the cap was 50 in `app_id`
@@ -1274,6 +1280,7 @@ async fn open_listed(
             title,
             collections,
             can_write,
+            catalog: false,
         },
         definition_digest: premise.definition_digest,
         content,
@@ -1393,6 +1400,7 @@ async fn open_many(
                     title,
                     collections,
                     can_write: grants[i].record_write,
+                    catalog: false,
                 },
                 definition_digest: premise.definition_digest,
                 content,
@@ -1424,6 +1432,27 @@ async fn open_library(
     }
     let opened = open_many(permit, org, &keys).await?;
     library_replay(&candidates, |app, work| opened[slots[&(app, work)]].clone())
+}
+
+/// The `(app, work)` of the library entries a listing chose (APP-026).
+fn catalog_keys(library: &[Opened]) -> std::collections::BTreeSet<(String, String)> {
+    library
+        .iter()
+        .map(|opened| (opened.item.app.clone(), opened.item.work.clone()))
+        .collect()
+}
+
+/// APP-026: flags the listed works that are the chosen library entries, so
+/// the company home can suggest them apart from recent work. A library work
+/// that the recency query also reached keeps its place in the listing; only
+/// its flag changes. Nothing is added or removed.
+fn mark_catalog(
+    listed: &mut [OpenableWork],
+    catalog: &std::collections::BTreeSet<(String, String)>,
+) {
+    for item in listed {
+        item.catalog = catalog.contains(&(item.app.clone(), item.work.clone()));
+    }
 }
 
 /// `open_library_serial`'s loop over judgments already made: `judge` answers
@@ -1513,11 +1542,14 @@ impl Data {
                     listed.push(found.item);
                 }
             }
-            for opened in library_replay(&library, |app, work| judged(app, work).clone())? {
+            let library = library_replay(&library, |app, work| judged(app, work).clone())?;
+            let catalog = catalog_keys(&library);
+            for opened in library {
                 if seen.insert((opened.item.app.clone(), opened.item.work.clone())) {
                     listed.push(opened.item);
                 }
             }
+            mark_catalog(&mut listed, &catalog);
             Ok(listed)
         }
         .await;
@@ -1551,11 +1583,14 @@ impl Data {
                     listed.push(opened.item);
                 }
             }
-            for opened in open_library_serial(&permit, org, &sidecar).await? {
+            let library = open_library_serial(&permit, org, &sidecar).await?;
+            let catalog = catalog_keys(&library);
+            for opened in library {
                 if seen.insert((opened.item.app.clone(), opened.item.work.clone())) {
                     listed.push(opened.item);
                 }
             }
+            mark_catalog(&mut listed, &catalog);
             Ok(listed)
         }
         .await;

@@ -758,6 +758,82 @@ async fn campaign() {
         stores.data.library_catalog(&reviewer).await.unwrap(),
         Vec::new()
     );
+    // APP-026: the company home's recent work and suggestions are cut from
+    // this authorized listing. The library entries are flagged as catalog
+    // entries and suggested; the compositions are recent work, newest first.
+    for listed in &workspace {
+        let library = catalog["apps"].as_array().unwrap().iter().any(|entry| {
+            ids(entry["library_id"].as_str().unwrap()) == (listed.app.clone(), listed.work.clone())
+        });
+        assert_eq!(listed.catalog, library, "{}/{}", listed.app, listed.work);
+    }
+    let home = |works: &[OpenableWork]| -> (Vec<String>, Vec<String>) {
+        let items: Vec<_> = works
+            .iter()
+            .map(crate::auth::routes::workspace_item)
+            .collect();
+        let (recent, suggested) = crate::auth::home_sections(&items);
+        let hrefs = |list: Vec<&crate::auth::WorkspaceItem>| {
+            list.into_iter().map(|item| item.href.clone()).collect()
+        };
+        (hrefs(recent), hrefs(suggested))
+    };
+    let (recent, suggested) = home(&workspace);
+    let composed: std::collections::BTreeSet<String> = rows(&fixture, &format!("SELECT work_id::text FROM genui.saved_work WHERE organization_id='{ORG}' AND publication_id='{COMPOSED}'")).await.into_iter().collect();
+    assert_eq!(recent.len(), crate::auth::HOME_RECENT);
+    assert_eq!(
+        recent[0],
+        format!("/w/{}/{}", workspace[0].app, workspace[0].work)
+    );
+    assert!(recent
+        .iter()
+        .all(|href| composed.contains(href.rsplit('/').next().unwrap())));
+    assert_eq!(
+        suggested.len(),
+        library_apps.min(crate::auth::HOME_SUGGESTED)
+    );
+    // Private metadata is filtered before ranking: 150 saved works newer than
+    // every composition, created by the ungranted reviewer (so the member
+    // holds no `record_read` on them), never take a slot of the 100-work
+    // recency cap, never appear, and never change the member's home.
+    const PRIVATE: &str = "00000000-0000-4000-8000-00000000026f";
+    fixture.sql(&format!("INSERT INTO genui.publications(organization_id,app_id,publication_id,definition_revision_id,definition_digest,policy_id,policy_version,policy_kind,author_id,approver_id,approver_epoch,renderer_version,operator_version,admission_digest,published_at,canonical_envelope,publication_sequence) SELECT organization_id,app_id,'{PRIVATE}',definition_revision_id,definition_digest,policy_id,policy_version,policy_kind,author_id,approver_id,approver_epoch,renderer_version,operator_version,admission_digest,now()+interval '2 hours',canonical_envelope,publication_sequence+2000 FROM genui.publications WHERE organization_id='{ORG}' AND app_id='{APP}' AND publication_id<>'{COMPOSED}' ORDER BY publication_sequence DESC LIMIT 1; INSERT INTO genui.saved_work(organization_id,app_id,work_id,publication_id,version,context,created_by) SELECT '{ORG}','{APP}',gen_random_uuid(),'{PRIVATE}',1,'APP-026 private '||g,'{REVIEWER}' FROM generate_series(1,150) g;"), "genui");
+    let private: std::collections::BTreeSet<String> = rows(&fixture, &format!("SELECT work_id::text FROM genui.saved_work WHERE organization_id='{ORG}' AND publication_id='{PRIVATE}'")).await.into_iter().collect();
+    assert_eq!(private.len(), 150);
+    let after = stores.data.openable_works(&member).await.unwrap();
+    assert!(
+        after.iter().all(|w| !private.contains(&w.work)),
+        "no private work is listed"
+    );
+    assert_eq!(
+        after, workspace,
+        "the private works change nothing in the listing"
+    );
+    assert_eq!(
+        after.iter().filter(|w| composed.contains(&w.work)).count(),
+        100,
+        "the recency cap is filled by works the member may open, after the private ones were filtered out"
+    );
+    assert_eq!(home(&after), (recent, suggested), "the home is unchanged");
+    // The ungranted reviewer's own listing: an error is a failure, not an
+    // empty home (review fix 2026-12-02). The reviewer holds no grant, so it
+    // lists nothing, not even the 150 works it created, and its home is empty.
+    let reviewer_works = stores.data.openable_works(&reviewer).await.unwrap();
+    assert_eq!(
+        reviewer_works,
+        Vec::new(),
+        "the ungranted reviewer may open none of the works"
+    );
+    assert_eq!(
+        home(&reviewer_works),
+        (Vec::new(), Vec::new()),
+        "the ungranted reviewer's home is empty"
+    );
+    fixture.sql(&format!("DELETE FROM genui.saved_work WHERE organization_id='{ORG}' AND publication_id='{PRIVATE}'; DELETE FROM genui.publications WHERE organization_id='{ORG}' AND publication_id='{PRIVATE}';"), "genui");
+    check(
+        &mut checks,
+        "APP-026: the company home's recent work (newest first, not Library entries) and suggestions (permitted Library entries) are cut from the authorized listing; 150 newer saved works the member may not open never take a slot of the recency cap, never appear, and leave the listing and the home unchanged",
+    );
     fixture.sql(&format!("DELETE FROM genui.saved_work WHERE organization_id='{ORG}' AND publication_id='{COMPOSED}'; DELETE FROM genui.publications WHERE organization_id='{ORG}' AND publication_id='{COMPOSED}';"), "genui");
     check(
         &mut checks,
