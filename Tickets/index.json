@@ -1221,7 +1221,7 @@
       "Depends on": "APP-023, APP-024",
       "External dependencies": "None beyond listed local predecessors",
       "Assignee": "Claude (Opus 5.5) \u2014 GenUI",
-      "Branch / PR": "`feat/app-025-linked-epochs`, PR pending (stacked on PR #188)",
+      "Branch / PR": "`feat/app-025-linked-epochs`, [PR #200](https://github.com/getforma-dev/forma-app-platform/pull/200) (stacked on PR #188; CI pending)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
