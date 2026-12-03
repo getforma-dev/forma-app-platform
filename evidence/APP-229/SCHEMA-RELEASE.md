@@ -12,17 +12,17 @@ It rewrites no existing row. It starts from release G, live since 2026-11-16 00:
 
 The procedure is [RELEASE-H-CHECKLIST](../../docs/operations/RELEASE-H-CHECKLIST.md) (steps 1–3 are the renewal, step 4 is this release) and [BETA-PROMOTION "Schema releases"](../../docs/pitch/BETA-PROMOTION.md#schema-releases).
 
-**Reviews of migration 0026 (PR #163).** The first three are in the tickets' logs:
+**Reviews of migration 0026 (PR #163).** All four are in the tickets' logs ([APP-229](../../Tickets/0-backlog/APP-229.md), [APP-230](../../Tickets/0-backlog/APP-230.md)):
 
 - 2026-11-15, an independent Tier A review: GO-after-fixes (three MAJORs on the erasure), applied on the branch;
 - 2026-12-02, a recheck: NO_GO on the erasure (three MAJORs, five MINORs, two NITs), applied at `5cbeb12d`; `extend-entitlement` held on every point;
 - 2026-12-03, a second recheck: NO_GO on the erasure (one new MAJOR, five MINORs, three NITs; the ten earlier findings held), applied at `d99d885d`;
-- a third recheck at `d99d885d`: **GO_WITH_NITS**. This verdict is in PR #188's table and the coordinator's review record, not in this repository; the coordinator counts these as three Fable rounds.
+- 2026-12-03, a third recheck at `d99d885d`: **GO_WITH_NITS** (PR #188's table, the row of #163). `0026_member_lifecycle.sql`, `catalog-v26.json` and `manifest.json` are byte-identical between `d99d885d` and `c0e2262c` (`git diff d99d885d c0e2262c` over the three paths is empty), so the reviewed bytes are the shipped bytes.
 
 What the reviews left open is carried forward, not fixed in 0026 (0026 is final):
 
 - the catalog's size guard (MINOR-1 of the first review; 1,246 bytes left) moves in migration 0027's slice ([release I design](../../docs/planning/RELEASE-I-PLANS-AND-ALLOWANCES.md), D10), which also restates `erase_member` (D8);
-- the rest goes to 0027 and APP-244, by the coordinator's brief. See Limits: the APP-244 on this branch is a different ticket.
+- the third recheck's nits are owned by [APP-230](../../Tickets/0-backlog/APP-230.md), the erasure's open ticket (its Log, 2026-12-03); what they change in `erase_member` goes in 0027 (D8). See Limits: their text is not in this repository yet.
 
 ## The record
 
@@ -96,6 +96,15 @@ The contract paths that changed since `7e6ff359` (`git diff --name-status 7e6ff3
 
 ## Before approving
 
+- **The deployment pins exist, in the repository and on the operator checkout** (Victor's, an outside action), before `PROMOTION_ENABLED` is set true and before checklist step 1. PR #188 carries APP-237: `beta-promote.yml:17-21` reads `GENUI_AWS_ACCOUNT`, `GENUI_RDS_HOST` and `GENUI_RDS_RESOURCE_ID` from repository variables, and the operator commands read the same three from `infra/pins.local.json` or the environment ([infra/README "Deployment pins"](../../infra/README.md#deployment-pins)). Read on 2026-12-03: **none of the three exists.** `gh variable list` shows `PROMOTION_ENABLED` alone, and the `beta` and `beta-plan` environments hold only `PROMOTION_*` names. Line numbers below are at `c0e2262c`.
+  - **Unset in the repository**, the run refuses in its qualify job, after the three image builds: `refused: aws_account is not set`, exit 2 (`app/qualification/check_image.py:283-286`). Beta keeps serving and nothing is locked (checklist step 4, row 1a), but the attempt is spent. A re-run cannot recover it, because the workflow admits a first attempt only (`run_attempt == 1`, `beta-promote.yml:24`); it takes another reviewed merge, inside the merge cutoff.
+  - **A well-formed but wrong `GENUI_AWS_ACCOUNT`** is worse. Its first comparison is in `preflight.reserve` (`runner.py:233`, `infra/scripts/preflight.py:367`, `unexpected account or region`), after `prepare` has taken the lock (`runner.py:221`). That is checklist row 1c: the lock held and no command that releases it.
+  - **Unset on the operator checkout**, checklist steps 1–3 refuse: `reconcile.py:92` and `:108`, `month_renewal.py:79` and `expiry_renewal.py:56` load `preflight.py`, which reads the account at `:66`. Loading it at `3cab50ba` with no pins raises `PinError: aws_account is not set`. `maintenance abandon` and `restore-after-failed-migration` load it too (`maintenance.py:430`, `schema_recovery.py:125`), so the failure paths need the pins as much as the renewal does.
+  - **Readback, all of it before the variable is set true** (the commands are in checklist §0.2 item 6):
+    - `gh variable list --repo getforma-dev/forma-app-platform` shows the three names;
+    - `GENUI_AWS_ACCOUNT` equals `aws sts get-caller-identity --query Account --output text`;
+    - `GENUI_RDS_HOST` equals the stack's `DatabaseEndpoint` output, and `GENUI_RDS_RESOURCE_ID` equals that instance's `DbiResourceId`. Both readbacks were run read-only on 2026-12-03 and return the values the qualification image's source carries (`app/src/storage/managed_qualification.rs`);
+    - the operator checkout has the same three values: checklist §0.3 exports them from the repository variables, so the two cannot differ, and a different value in `infra/pins.local.json` refuses (`disagree; set one value; stop`).
 - **The renewal steps come first** (checklist steps 1–3, Victor's): reconcile December, reserve January, renew the canonical expiry to `2027-01-16T08:00:00Z`. They decide the stop this release sets (next section).
 - **The infrastructure is unchanged.** Computed: `infrastructure_sha256` is equal at `7e6ff359` and at `c0e2262c`. Read back on 2026-12-03T07:21Z with an operator identity (`user/victor`), read-only:
   - `cloudformation describe-stacks` on `GenuiSyntheticFoundation`: `UPDATE_COMPLETE`, last updated `2026-11-16T00:26:14Z` by change set `forma-promotion-cc0d78eb-…` (release G's execution; nothing has updated the stack since), `DeploymentExpiresAtUtc` `2026-12-11T02:00:00Z`, `ImageDigest` `genui-synthetic@sha256:0e529d32…` (release G's), 15 parameters, 39 outputs;
@@ -122,7 +131,8 @@ The contract paths that changed since `7e6ff359` (`git diff --name-status 7e6ff3
 - `schema_release: {from_version: 25, to_version: 26, spec_sha256: 7768279b074cff73…}`, `schema_version: 25` (the live policy version at preparation) and `preserved.schema: false`;
 - the sequence: snapshot database, stop both services, execute reviewed change set, verify stopped boundaries, run reviewed migration, activate both services, verify health and images;
 - `deployment_contract_sha256: cb750f7ff2417b4f…`;
-- **the stop, `expires_at_utc`: `2027-01-15T14:00:00Z`.**
+- **the stop, `expires_at_utc`: `2027-01-15T14:00:00Z`;**
+- plus the scan and cost rows of checklist step 4 item 3: `review.scan` with `introduced: 0` for each of the three roles, and the two cost fields under their caps. This list is not complete without them.
 
 The stop is the canonical expiry less the policy's 18 hours (`ops/promotion/runner.py:227`), so it depends on checklist step 3:
 
@@ -155,9 +165,9 @@ The database is never rolled back by the pipeline; the snapshot protects the dat
 
 ## Limits
 
-- **The third recheck's verdict is not in this repository.** The tickets' logs end at the second recheck (NO_GO, fixes at `d99d885d`). GO_WITH_NITS at that head is in PR #188's description and the coordinator's review record.
-- **The pointer to APP-244 is unconfirmed.** The coordinator's brief carries the third recheck's remaining findings to 0027 and APP-244. The APP-244 on this branch is "Move the AWS account and database pins out of the images and the promotion guard" (from PR #177's review) and names no finding of PR #163. The findings need their own open ticket, or the right number.
-- **The expiry is a decision made here** (the coordinator's, under Victor's delegation): `2026-12-10T02:00:00Z` turns the checklist's 24-hour margin into a refusal. A release later than that needs a new reviewed record (two values: the file and the pin). The alternative was the live stop, `2026-12-11T02:00:00Z`.
+- **The third recheck's nits are not listed in this repository.** The verdict (GO_WITH_NITS at `d99d885d`) is in the tickets' logs; the text of its remaining findings is in the coordinator's review record alone. APP-230 owns them as an open item until the coordinator lists them in its Log or names another ticket. They are nits by the verdict; none blocks this release.
+- **The deployment pins are read back, not set.** No agent creates repository variables. Until Victor creates the three, the first item of "Before approving" is not met and this record's candidate cannot pass its own promotion run.
+- **The expiry is a decision made here** (the coordinator's, under Victor's delegation): `2026-12-10T02:00:00Z` turns the checklist's 24-hour margin into a refusal. A release later than that needs a new reviewed record (two values: the file and the pin). The alternative was the live stop, `2026-12-11T02:00:00Z`. One consequence: once PR #188 is on `main`, every promotion needs this record, because `main`'s contract differs from the live baseline. So between `2026-12-10T02:00:00Z` and the live stop of `2026-12-11T02:00:00Z` nothing at all can promote without a new reviewed pin, and those last 24 hours are closed even to an emergency renewal.
 - **The role was read, not simulated.** Release F ran `iam simulate-principal-policy`; this readback reads the policy document and compares its resources with the stack. Deny statements and permission boundaries were not evaluated (the role shows no boundary).
 - **The live template was not compared with the CDK source.** The readback shows that nothing has changed the stack since release G; preparation proves the exact change set and template.
 - **The canonical state was not read** (`maintenance inspect` is an operator command). `policy.schema_version` 25 and the baseline digests are release F's and release G's records plus `/health/ready`. Preparation refuses before the lock if they differ.

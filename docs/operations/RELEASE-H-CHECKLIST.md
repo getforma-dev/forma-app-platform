@@ -1,6 +1,6 @@
 # Release H operator checklist (renewal to Jan 15, schema 25 → 26)
 
-The steps Victor runs to move the beta's automatic stop from **2026-12-11T02:00:00Z** to **2027-01-15T14:00:00Z** and to ship migration 0026. It is the runnable form of [CLASS-CONTINUATION-PLAN §2.5, §4.2 items 5–9 and §5](../planning/CLASS-CONTINUATION-PLAN.md) and of [runbook §2.1](TRIAL-RUNBOOK.md#21-renewal-to-jan-15-before-release-h-dec-29) (the same commands as the Nov renewal in runbook §2). Written 2026-12-02 against `main` `9e5ccd77`, which carries the pins of PR #159; revised the same day after its review (cutoffs, the lock, the fallback vehicle). Every command name and flag below was checked against that code ([Appendix B](#appendix-b-how-the-commands-were-checked)); the state the steps start from was read the same day ([Appendix A](#appendix-a-state-read-on-2026-12-02)).
+The steps Victor runs to move the beta's automatic stop from **2026-12-11T02:00:00Z** to **2027-01-15T14:00:00Z** and to ship migration 0026. It is the runnable form of [CLASS-CONTINUATION-PLAN §2.5, §4.2 items 5–9 and §5](../planning/CLASS-CONTINUATION-PLAN.md) and of [runbook §2.1](TRIAL-RUNBOOK.md#21-renewal-to-jan-15-before-release-h-dec-29) (the same commands as the Nov renewal in runbook §2). Written 2026-12-02 against `main` `9e5ccd77`, which carries the pins of PR #159; revised the same day after its review (cutoffs, the lock, the fallback vehicle). Revised 2026-12-03 for PR #188 and the release record (PR #189): the deployment pins of APP-237 (§0.2 item 6, §0.3) and the record's expiry (§0.1, step 4's failure table); the lines added that day cite `c0e2262c`. Every command name and flag below was checked against that code ([Appendix B](#appendix-b-how-the-commands-were-checked)); the state the steps start from was read the same day ([Appendix A](#appendix-a-state-read-on-2026-12-02)).
 
 Where this checklist and runbook §2.1 differ, this one is right; the four differences are listed in [§7](#7-where-this-differs-from-runbook-21).
 
@@ -38,7 +38,8 @@ Release F took 49 minutes from merge to the approval request and 9 minutes to ex
 
 What the code itself enforces, so nothing here is a surprise:
 
-- After step 3, `prepare`'s 24-hour refusal (`runner.py:227-228`, "reviewed renewal required before expiry") is measured against the **new** stop, so it does not fire on Dec 10. The Dec 10 02:00Z limit is the plan's margin, not a code refusal. The real cliff is the live stop.
+- After step 3, `prepare`'s 24-hour refusal (`runner.py:227-228`, "reviewed renewal required before expiry") is measured against the **new** stop, so it does not fire on Dec 10. For a renewal without 0026 (§0.2, "The vehicle") the Dec 10 02:00Z limit is the plan's margin, not a code refusal, and the real cliff is the live stop.
+- **For release H the Dec 10 02:00Z limit is a code refusal.** The release record expires at `2026-12-10T02:00:00Z` (`ops/promotion/schema-release.json:3`, pinned at `schema_release.py:52`). From that moment preparation, the start of execution and the recheck after the snapshot each refuse `schema or deployment contract changed; separate reviewed release required` (step 4, failure table). And once PR #188 is on `main`, every promotion needs the record, so nothing at all promotes between Dec 10 02:00Z and the live stop without a new reviewed record.
 - Without step 3 (or after a `--revert`), the next release would stop at 2026-12-10T08:00Z and `prepare` refuses from **2026-12-09T08:00:00Z**. That refusal comes **after** `prepare` has taken the lock (`runner.py:221`, then `:228`) and leaves it held with no command that releases it (step 4, failure table, row 1c). A reverted renewal is therefore not a way to buy time, and from 2026-12-09T08:00Z nothing merges with `PROMOTION_ENABLED` true unless step 3 is applied.
 - **The merge cutoff.** The freshness rule fires in `prepare` at `runner.py:233`, also after the lock, with the same result. Between the merge and that line the run may spend the CI wait (up to 60 minutes, `candidate.py:146`), qualification (job bound 120 minutes, `beta-promote.yml:63`) and the prepare job's own setup (job bound 60, `:130`). So **merge the record PR only while at least 4 hours remain before T0 + 24 h**. Past that, do not merge: `--revert` (step 3), then steps 1–3 again (the state is idle, so both work), then merge.
 - **The approval cutoff.** Approve no later than **T0 + 22 h** (step 4 item 5 says why).
@@ -52,6 +53,33 @@ Items 1 and 2 are for release H as planned (with migration 0026). The renewal it
 3. **A `main` checkout at or after `9e5ccd77`** with its own venv (`just setup`, or the runtime venv alone). The commands read the checkout: an older one plans the spent December pin. Run them **from the repository root, without `-I`** (`python -I` drops the current directory and fails with `No module named 'ops'`).
 4. **An operator identity, not a workflow role**: `aws sts get-caller-identity` shows `arn:aws:iam::877573132739:user/...` (or an assumed role that is not the prepare, execute or execution role; `expiry_policy.py:28-38`). Region `us-east-1`.
 5. **Beta healthy and idle**: `curl -sS -o /dev/null -w '%{http_code}\n' https://beta.getforma.dev/health/ready` prints `200`, and `maintenance inspect` (§0.5) prints `"active": null`. Step 3 reads the live boundary and refuses on drift or an unsettled service.
+6. **The deployment pins exist, in the repository and on this checkout** (Victor: an outside action; needed from the moment PR #188 is on `main`, whichever vehicle is used). `beta-promote.yml:17-21` reads the repository variables `GENUI_AWS_ACCOUNT`, `GENUI_RDS_HOST` and `GENUI_RDS_RESOURCE_ID` (APP-237), and steps 1–3 and the failure paths read the same three from the environment or from `infra/pins.local.json` ([infra/README "Deployment pins"](../../infra/README.md#deployment-pins)). On 2026-12-03 none of the three variables exists. Create them **before step 1 and before `PROMOTION_ENABLED` is set true**, each from what AWS reports, not retyped. Set `REPO` and `AWS_REGION` as in §0.3 first:
+
+   ```sh
+   out() { aws cloudformation describe-stacks --stack-name GenuiSyntheticFoundation --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+   gh variable set GENUI_AWS_ACCOUNT --repo $REPO --body "$(aws sts get-caller-identity --query Account --output text)"
+   gh variable set GENUI_RDS_HOST --repo $REPO --body "$(out DatabaseEndpoint)"
+   gh variable set GENUI_RDS_RESOURCE_ID --repo $REPO --body "$(aws rds describe-db-instances \
+     --query "DBInstances[?Endpoint.Address=='$(out DatabaseEndpoint)'].DbiResourceId" --output text)"
+   ```
+
+   Then run §0.3's block in full and read back, in the same shell (read-only; every line must hold):
+
+   ```sh
+   gh variable list --repo $REPO | grep -c '^GENUI_'                                                             # 3: the three names above
+   [ "$(gh variable get GENUI_AWS_ACCOUNT --repo $REPO)" = "$(aws sts get-caller-identity --query Account --output text)" ] && echo account ok
+   [ "$(gh variable get GENUI_RDS_HOST --repo $REPO)" = "$(out DatabaseEndpoint)" ] && echo host ok
+   [ "$(gh variable get GENUI_RDS_RESOURCE_ID --repo $REPO)" = "$(aws rds describe-db-instances --query "DBInstances[?Endpoint.Address=='$(out DatabaseEndpoint)'].DbiResourceId" --output text)" ] && echo resource ok
+   $PY -c "import ops.promotion.runner as r; r.preflight(); print('pins ok')"                                    # this checkout; a PinError names what is missing
+   ```
+
+   On this checkout, §0.3 exports the three from the repository variables. A checkout that already has `infra/pins.local.json` may keep it: set both ways, the two must agree, or every command refuses `disagree; set one value; stop` (`infra/scripts/common.py:66-67`).
+
+   Why it is a prerequisite and not a detail (lines at `c0e2262c`):
+
+   - **Unset in the repository**, the run refuses in its qualify job after the three image builds: `refused: aws_account is not set`, exit 2 (`app/qualification/check_image.py:283-286`). That is row 1a of step 4 (nothing locked), but the attempt is spent: a re-run does nothing, because the workflow admits a first attempt only (`beta-promote.yml:24`), so it costs another reviewed merge inside the merge cutoff.
+   - **Well-formed but wrong**, `GENUI_AWS_ACCOUNT` is first compared in `preflight.reserve` (`runner.py:233`, `preflight.py:367`, `unexpected account or region`), after the lock (`runner.py:221`): row 1c, the lock held and no command that releases it. This is why the value is read from `aws sts get-caller-identity` and read back.
+   - **Unset on this checkout**, steps 1–3 refuse (`reconcile.py:92` and `:108`, `month_renewal.py:79`, `expiry_renewal.py:56` load `preflight.py`, which reads the account at `:66`), and so do `maintenance abandon` (`maintenance.py:430`) and `restore-after-failed-migration` (`schema_recovery.py:125`).
 
 **The vehicle: the renewal does not depend on PR #163.** Two facts, read on 2026-12-02 at `main` `9e5ccd77`:
 
@@ -89,6 +117,11 @@ export AWS_REGION=us-east-1
 # The two GitHub environment variables of `beta` and `beta-plan`, read from the configured environment, not retyped:
 export PROMOTION_STATE_BUCKET=$(gh variable get PROMOTION_STATE_BUCKET --env beta --repo $REPO)
 export PROMOTION_STATE_PREFIX=$(gh variable get PROMOTION_STATE_PREFIX --env beta --repo $REPO)
+# The deployment pins (§0.2 item 6), read from the repository variables so this checkout and the workflow cannot differ.
+# An empty value here means the variable does not exist yet: stop and do §0.2 item 6 first.
+export GENUI_AWS_ACCOUNT=$(gh variable get GENUI_AWS_ACCOUNT --repo $REPO)
+export GENUI_RDS_HOST=$(gh variable get GENUI_RDS_HOST --repo $REPO)
+export GENUI_RDS_RESOURCE_ID=$(gh variable get GENUI_RDS_RESOURCE_ID --repo $REPO)
 # Your private operator directory, the one that holds trial/reconcile-*.json from November. Any 0700 directory outside the repository works.
 export PRIVATE_RECONCILIATION=<private directory>
 umask 077; mkdir -p "$PRIVATE_RECONCILIATION/trial"; export TRIAL="$PRIVATE_RECONCILIATION/trial"
@@ -427,12 +460,14 @@ Reason: the run refuses `candidate superseded on trunk; no promotion` (`candidat
 | Where it stopped | State | Do |
 | --- | --- | --- |
 | Preparation refused before the approval | Beta serving. Whether the lock is held depends on where it refused | `PROMOTION_ENABLED` false, then **`maintenance inspect` first**; its output picks row 1a, 1b or 1c |
-| 1a. `"active": null` | Refused before the lock: `main` moved (`runner.py:214`), the release record (`:216`), or CI. Nothing is held | Fix the cause and merge again inside the merge cutoff; past it, `--revert` (step 3), then steps 1–3 again |
+| 1a. `"active": null` | Refused before the lock: `main` moved (`runner.py:214`), the release record (`:216`), CI, or an unset or malformed deployment pin in the qualify job (`check_image.py:283-286`, `refused: aws_account is not set`; §0.2 item 6). Nothing is held | Fix the cause and merge again inside the merge cutoff; past it, `--revert` (step 3), then steps 1–3 again. For a pin: create the variable and read it back first. A re-run of the failed run does nothing (`beta-promote.yml:24`) |
+| 1a, the record expired: preparation refused `schema or deployment contract changed; separate reviewed release required` at or after `2026-12-10T02:00:00Z` | Refused before the lock (`runner.py:216`, the expiry at `schema_release.py:52`). Nothing is held and there is nothing to abandon. Beta serves only until the live stop | **A new merge alone cannot help**: every promotion from `main` needs the record. Only a new reviewed record does: a pull request that changes `expires_at_utc` in `ops/promotion/schema-release.json` and in the pin (the record's table and its `spec_sha256` change with it), reviewed, then merged as the promoting merge inside the merge cutoff; past the cutoff, `--revert` (step 3) and steps 1–3 again before that merge |
 | 1b. `active.phase` is `preparing`, refused after the image uploads: the scan findings (`runner.py:242`), or a stray merge seen at `:244` | Lock held, with a reservation and a journal of uploads | Wait 65 minutes after the run ended, `maintenance inspect`, then `maintenance abandon --expected-state-sha256 <hash>`. It succeeds for this state. Then `--revert` and steps 1–3 again |
-| 1c. `active.phase` is `preparing`, refused at the 24-hour stop check or the reservation (`runner.py:228`, `:233`: `reviewed renewal required before expiry`, `ledger must be reconciled within the last 24 hours`, `missing reconciled ledger month`, `budget exceeded`), or anything else between `:221` and `:234` | **Lock held with no reservation and an empty journal.** Beta serves only until the live stop. `--revert` (`expiry_policy.py:44`), `reconcile apply` (`reconcile.py:113`), `month_renewal` and every later merge (`PROMOTION_LOCK_HELD`) refuse | `maintenance abandon` refuses this state: it needs `active.config`, `active.reservation` and a non-empty journal (`maintenance.py:40-45`, called at `:392`). **No documented command releases it** ([BETA-PROMOTION](../pitch/BETA-PROMOTION.md#deployment-state-and-failures): "there is no force-unlock command"). Stop, keep `PROMOTION_ENABLED` false, and reconcile the state by hand with Victor. The merge cutoff exists to keep out of this row |
+| 1c. `active.phase` is `preparing`, refused at the 24-hour stop check or the reservation (`runner.py:228`, `:233`: `reviewed renewal required before expiry`, `ledger must be reconciled within the last 24 hours`, `missing reconciled ledger month`, `budget exceeded`, or `unexpected account or region` for a wrong `GENUI_AWS_ACCOUNT`, §0.2 item 6), or anything else between `:221` and `:234` | **Lock held with no reservation and an empty journal.** Beta serves only until the live stop. `--revert` (`expiry_policy.py:44`), `reconcile apply` (`reconcile.py:113`), `month_renewal` and every later merge (`PROMOTION_LOCK_HELD`) refuse | `maintenance abandon` refuses this state: it needs `active.config`, `active.reservation` and a non-empty journal (`maintenance.py:40-45`, called at `:392`). **No documented command releases it** ([BETA-PROMOTION](../pitch/BETA-PROMOTION.md#deployment-state-and-failures): "there is no force-unlock command"). Stop, keep `PROMOTION_ENABLED` false, and reconcile the state by hand with Victor. The merge cutoff exists to keep out of this row |
 | Prepared, not approved (wrong stop, a defect found, past T0 + 22 h, a stray merge after preparation) | Beta serving; the run holds the lock | Reject the deployment or cancel the run, `PROMOTION_ENABLED` false, wait 65 minutes, `maintenance inspect` then `maintenance abandon --expected-state-sha256 <hash>` ([BETA-PROMOTION "Superseding a prepared release"](../pitch/BETA-PROMOTION.md#superseding-a-prepared-release)). Then `--revert` and steps 1–3 again, unless a new merge still fits the merge cutoff. "Merge again" means any reviewed pull request: the record PR is already merged, and any merge promotes (§0.2) |
 | Another merge landed on `main` during the run | The run refuses `candidate superseded` at its next check; the stray merge has started its own run | `PROMOTION_ENABLED` false. Cancel the stray run while it is in `candidate` or `qualify` (`gh run cancel <id> --repo $REPO`); if it has reached `prepare`, let it stop and reject it. Then `maintenance inspect`: row 1a, 1b or 1c if the first run refused in preparation, the row above if it was already prepared. A merge that lands between `runner.py:221` and `:234` is row 1c |
 | Snapshot refused or slow | Beta serving; phase `prepared` | The same abandon path; then merge again (any reviewed pull request, as above) |
+| The record expired after preparation: execution refused `schema or deployment contract changed; separate reviewed release required` at its start, or after the snapshot (up to 12 minutes later) | Beta serving; phase `prepared`; the run holds the lock. Nothing was stopped | The abandon path of "Prepared, not approved". Then a new reviewed record, as in the expired row above; a plain new merge refuses before the lock |
 | The third freshness check refused (`runner.py:441`): approved too late | **Beta down, schema 26, phase `executing`, lock held** | Do not run `restore-after-failed-migration`: the previous image's pool requires schema 25. Fix forward by hand: [BETA-PROMOTION "Schema releases"](../pitch/BETA-PROMOTION.md#schema-releases), the item "a failure after a successful migration". The T0 + 22 h cutoff exists to keep out of this row |
 | Migration failed | **Beta down, lock held** | [BETA-PROMOTION "Schema releases"](../pitch/BETA-PROMOTION.md#schema-releases), "Restoring the previous release after a failed migration". Nothing is retried by hand |
 | Succeeded | Schema 26, stop Jan 15 14:00Z | There is no rollback of an executed renewal and none is wanted. Any further release before Jan 15 takes 18 hours off the stop unless steps 1–3 run again before it |
@@ -496,7 +531,9 @@ Unlike the three ledger commands, `admission` prints its reason: `Admission refu
 
 Two smaller points: the fallback when PR #163 is late (§0.2, "The vehicle") is not in the runbook; and the runbook's sections 6 and 11.1 said to redeploy the alarms with `MonthlyBudgetUsd=118` on Dec 1, which the plan's §4.2 item 11 superseded (the budget stays 248; corrected in the runbook together with this checklist).
 
-One reading note: the runbook's "release H must execute at least 24 hours before the live stop (`prepare` refuses a stop within 24 hours)" is right as a rule and wrong as a mechanism once step 3 is applied (§0.1).
+Added 2026-12-03, newer than the runbook: the deployment pins of APP-237 (§0.2 item 6, §0.3). The runbook names neither the three repository variables nor the checkout's pins; its "`main` checkout that carries the pins" means the source pins of PR #159.
+
+One reading note: the runbook's "release H must execute at least 24 hours before the live stop (`prepare` refuses a stop within 24 hours)" is right as a rule and wrong as a mechanism once step 3 is applied (§0.1). For release H the rule has a mechanism of its own since 2026-12-03: the release record's expiry (§0.1).
 
 ## Appendix A: state read on 2026-12-02
 

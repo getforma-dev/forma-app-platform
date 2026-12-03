@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -33,6 +34,23 @@ from ops.promotion.test_runner import NOW, FakeAWS, fixture
 from ops.promotion.test_state import MemoryS3
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def markdown_section(text, heading):
+    """The body under one Markdown heading, up to the next heading of its level or higher.
+    A `#` line inside a code fence is a comment, not a heading."""
+    level = len(heading) - len(heading.lstrip('#'))
+    lines = text.split('\n')
+    body, fenced = [], False
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith('```'):
+            fenced = not fenced
+        elif not fenced and re.match(r'#{1,%d} ' % level, line):
+            break
+        body.append(line)
+    return '\n'.join(body) + '\n'
+
+
 REVIEWED = schema_release.REVIEWED_SCHEMA_RELEASE
 # The synthetic releases below carry the reviewed evidence path and expiry.
 EXPIRY = datetime.fromisoformat(REVIEWED['expires_at_utc'].replace('Z', '+00:00'))
@@ -218,6 +236,31 @@ class CommittedReleaseTests(unittest.TestCase):
     def test_committed_release_equals_the_source_pin(self):
         value, _ = schema_release.load()
         self.assertEqual({k: v for k, v in value.items() if k != 'schema_version'}, schema_release.REVIEWED_SCHEMA_RELEASE)
+
+    def test_the_record_and_its_checklist_name_every_pin_the_promotion_run_reads(self):
+        """beta-promote.yml reads the deployment pins from repository variables (APP-237). Unset, the
+        qualify job refuses after the three image builds and the attempt is lost: the workflow admits
+        a first attempt only, so a re-run cannot recover it. The operator commands load the same pins.
+        So the record's approval gate names each one first, with its readbacks, and the checklist
+        names each one as a prerequisite and in its environment block."""
+        workflow = (ROOT / '.github/workflows/beta-promote.yml').read_text()
+        pins = sorted(set(re.findall(r'\$\{\{\s*vars\.(GENUI_[A-Z0-9_]+)\s*\}\}', workflow)))
+        self.assertTrue(pins, 'the promotion workflow reads no deployment pin')
+        record = (ROOT / schema_release.REVIEWED_SCHEMA_RELEASE['evidence']).read_text()
+        first = re.split(r'^- ', markdown_section(record, '## Before approving'), flags=re.M)[1]
+        checklist = (ROOT / 'docs/operations/RELEASE-H-CHECKLIST.md').read_text()
+        required = [item for item in re.split(r'^\d+\. ', markdown_section(checklist, '### 0.2 What must be true before step 1'), flags=re.M)
+                    if all(name in item for name in pins)]
+        self.assertEqual(len(required), 1, 'one numbered prerequisite names every pin')
+        environment = ''.join(re.findall(r'^```sh\n(.*?)^```', markdown_section(checklist, '### 0.3 Environment'), flags=re.M | re.S))
+        for name in pins:
+            with self.subTest(pin=name):
+                self.assertIn(name, first)
+                self.assertRegex(environment, r'(?m)^export %s=' % name)
+        for readback in ('gh variable list', 'aws sts get-caller-identity', 'PROMOTION_ENABLED', 'infra/pins.local.json'):
+            with self.subTest(readback=readback):
+                self.assertIn(readback, first)
+                self.assertIn(readback, required[0] if required else '')
 
 
 class ApplicabilityTests(unittest.TestCase):
