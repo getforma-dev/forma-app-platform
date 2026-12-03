@@ -35,6 +35,7 @@ import argparse
 import base64
 import datetime
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -49,8 +50,36 @@ import uuid
 REPOSITORY = Path(__file__).resolve().parents[2]
 APP = REPOSITORY / "app"
 PG_IMAGE = "postgres@sha256:5db6dac2ef5dcff512f4f00a009c3c332b9f2f28f24277175bf3e4a3d02ef83a"
-HOST = "genuisyntheticfoundation-databaseb269d8bb-pta9s49jelmg.cg58i06y2r4e.us-east-1.rds.amazonaws.com"
-RESOURCE_ID = "db-KW4LRMTPI5YXHZXF4LELQZKTAU"
+# APP-237: the RDS hostname, RDS resource id and (for the synthetic storage
+# ARNs) the AWS account are read at run time from the deployment pins:
+# GENUI_RDS_HOST, GENUI_RDS_RESOURCE_ID, GENUI_AWS_ACCOUNT or the private
+# infra/pins.local.json (see infra/scripts/common.py). `harness.HOST` and
+# `harness.RESOURCE_ID` still work for callers; an unset pin is refused.
+_COMMON_SPEC = importlib.util.spec_from_file_location("genui_infra_common", REPOSITORY / "infra" / "scripts" / "common.py")
+_COMMON = importlib.util.module_from_spec(_COMMON_SPEC)
+_COMMON_SPEC.loader.exec_module(_COMMON)
+
+
+def account():
+    return _COMMON.pin("aws_account")
+
+
+def host():
+    return _COMMON.pin("rds_host")
+
+
+def resource_id():
+    return _COMMON.pin("rds_resource_id")
+
+
+def __getattr__(name):
+    if name == "HOST":
+        return host()
+    if name == "RESOURCE_ID":
+        return resource_id()
+    raise AttributeError(name)
+
+
 SCOPE = "APP-008 isolated application-data-read-only qualification"
 ORGANIZATIONS = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"]
 EXECUTABLE = "/app/qualification/genui-storage-tests"
@@ -182,8 +211,8 @@ def expected_pins():
 def manifest_bytes(run_id, ca_sha, pins, lifetime=600):
     now = int(time.time())
     return json.dumps({"schema_version": 1, "scope": SCOPE, "armed": True, "run_id": run_id, "issued_at": now,
-                       "expires_at": now + lifetime, "database_host": HOST, "database_port": 5432, "database_name": "genui",
-                       "declared_rds_resource_id": RESOURCE_ID, "organizations": ORGANIZATIONS,
+                       "expires_at": now + lifetime, "database_host": host(), "database_port": 5432, "database_name": "genui",
+                       "declared_rds_resource_id": resource_id(), "organizations": ORGANIZATIONS,
                        "registry_sha256": sha256(registry_bytes(run_id)), "ca_sha256": ca_sha, "pins": pins},
                       separators=(",", ":")).encode()
 
@@ -192,14 +221,14 @@ def credential_envelope(passwords, storage):
     now = int(time.time())
     roles = {name: {"username": "genui_" + name, "token": passwords[name], "expires_at": now + 600} for name in ROLES}
     return {"schema_version": 1, "generation": str(uuid.uuid4()), "issued_at": now, "expires_at": now + 600,
-            "database": {"host": HOST, "port": 5432, "name": "genui", "roles": roles}, "storage": storage}
+            "database": {"host": host(), "port": 5432, "name": "genui", "roles": roles}, "storage": storage}
 
 
 def synthetic_storage():
     now = int(time.time())
     return {"region": "us-east-1", "bucket": "genui-app075-local-synthetic", "tenants": [
-        {"organization_id": org, "role_arn": "arn:aws:iam::877573132739:role/app075-local-synthetic-%d" % i,
-         "kms_key_arn": "arn:aws:kms:us-east-1:877573132739:key/%036d" % i, "prefix": "o/" + org + "/",
+        {"organization_id": org, "role_arn": "arn:aws:iam::%s:role/app075-local-synthetic-%d" % (account(), i),
+         "kms_key_arn": "arn:aws:kms:us-east-1:%s:key/%036d" % (account(), i), "prefix": "o/" + org + "/",
          "access_key_id": "app075-local-synthetic", "secret_access_key": "app075-local-synthetic",
          "session_token": "app075-local-synthetic", "expires_at": now + 600} for i, org in enumerate(ORGANIZATIONS)]}
 
@@ -269,7 +298,7 @@ class Harness:
 
     def tls(self):
         ext = "basicConstraints=critical,CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n"
-        (self.directory / "rds.ext").write_text("subjectAltName=DNS:" + HOST + "\n" + ext)
+        (self.directory / "rds.ext").write_text("subjectAltName=DNS:" + host() + "\n" + ext)
         (self.directory / "localhost.ext").write_text("subjectAltName=DNS:localhost\n" + ext)
         for name, subject in (("ca", "/CN=APP-075 synthetic local CA"), ("wrong", "/CN=APP-075 untrusted CA")):
             self.openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", name + ".key", "-out", name + ".pem",
@@ -342,9 +371,9 @@ class Harness:
         self.sql("SELECT pg_reload_conf();", "genui")
         self.report["postgres"]["authentication"] = "hostssl scram-sha-256 only; plaintext TCP rejected; distinct random per-role local passwords (not IAM)"
         docker("network", "create", "--internal", self.network)
-        docker("network", "connect", "--alias", HOST, self.network, self.pg)
+        docker("network", "connect", "--alias", host(), self.network, self.pg)
         network = json.loads(docker("network", "inspect", self.network).stdout)[0]
-        self.report["network"] = {"internal": network["Internal"], "driver": network["Driver"], "alias": HOST}
+        self.report["network"] = {"internal": network["Internal"], "driver": network["Driver"], "alias": host()}
         if network["Internal"] is not True:
             raise RuntimeError("network must be internal")
 
@@ -404,11 +433,11 @@ class Harness:
         run_id = str(uuid.uuid4())
         manifest = manifest_bytes(run_id, self.ca_sha, self.pins).decode()
         payload = json.dumps({"manifest": manifest, "passwords": self.passwords, "storage": synthetic_storage(),
-                              "host": HOST, "ca_sha256": self.ca_sha}).encode()
+                              "host": host(), "ca_sha256": self.ca_sha}).encode()
         container = self.label + "-supervised"
         self.containers.append(container)
         command = ["run", "--rm", "-i", "--name", container, "--network", self.network, "--user", "65532:65532", *confinement(cpus=self.cpus),
-                   "--env", ARM + "=APP-008", "--env", "GENUI_DATABASE_HOST=" + HOST, "--entrypoint", "python3", image, "-c", SUPERVISED]
+                   "--env", ARM + "=APP-008", "--env", "GENUI_DATABASE_HOST=" + host(), "--entrypoint", "python3", image, "-c", SUPERVISED]
         started = time.time()
         completed = docker(*command, input=payload, check=False, timeout=660)
         output = parse_output(completed.stdout)
@@ -477,7 +506,7 @@ class Harness:
                    and item.get("cleanup_confirmed") is applicable and item.get("checks") == [])
         # APP-086: `refusal` is null unless a case refused; then it names the
         # pool, stage, step, storage error and closed cause, and nothing else.
-        forbidden = [HOST, "genui_", "SELECT", "password", "127.0.0.1"]
+        forbidden = [host(), "genui_", "SELECT", "password", "127.0.0.1"]
         expect("passing and configuration-refused results carry a null refusal",
                all("refusal" in (runs[name]["result"] or {}) and (runs[name]["result"] or {}).get("refusal") is None
                    for name in ("positive", "supervised_positive", "unarmed", "root-uid", "wrong-arguments")))
@@ -522,6 +551,10 @@ def main():
     parser.add_argument("--python", default=str(APP / "runtime/.venv/bin/python"), help="locked runtime Python for migrations and seed")
     parser.add_argument("--cpus", default=ENTRY_CPUS, type=positive_cpus, help="CPU budget for the entry containers (default: the Fargate QualificationTask's 1 vCPU)")
     args = parser.parse_args()
+    try:
+        account(), host(), resource_id()  # refuse an unset or malformed pin before any Docker resource exists
+    except _COMMON.PinError as error:
+        parser.exit(2, "refused: %s\n" % error)
     label = "genui-app075-" + uuid.uuid4().hex[:10]
     harness = Harness(args.image, args.python, label, args.cpus)
     harness.report["entry_cpus"] = args.cpus
