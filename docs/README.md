@@ -18,7 +18,7 @@ Every Markdown file under `docs/` is in the table below. Read this index before 
 | [architecture/ADR-007-PHASE-1-WRITE-AUTHORITY.md](architecture/ADR-007-PHASE-1-WRITE-AUTHORITY.md) | Reference | Phase 1 write authority, schema layout and query execution. | |
 | [architecture/ADR-008-YC-DEMO-AND-BETA-MVP.md](architecture/ADR-008-YC-DEMO-AND-BETA-MVP.md) | Reference | The YC demo plus an invite-first beta, and which hosted checks moved later. | |
 | [architecture/ADR-009-PHASE-2-DATA-PLANE.md](architecture/ADR-009-PHASE-2-DATA-PLANE.md) | Reference | The Phase 2 data plane, job authority and workspace presentation. Read it with its amendment record below. | |
-| [architecture/ADR-009-AMENDMENTS.md](architecture/ADR-009-AMENDMENTS.md) | Reference | Dated amendments to ADR-009, kept outside the ADR because the contract lock hashes it: the job queue and worker authority fixes and the edition-two decisions (APP-088). | |
+| [architecture/ADR-009-AMENDMENTS.md](architecture/ADR-009-AMENDMENTS.md) | Reference | Dated amendments to ADR-009, kept outside the ADR because the contract lock hashes it: the job queue and worker authority fixes and the edition-two decisions (APP-088), and the 2026-12-02 durable-jobs amendments J1–J12 (APP-015 design). | |
 | [architecture/ADR-010-NOV-2-MVP-CUT.md](architecture/ADR-010-NOV-2-MVP-CUT.md) | Reference | The November 2 MVP cut. ADR-011 superseded only its MVP definition for that date. | |
 | [architecture/ADR-011-NOV-2-EMERGENCY-PIVOT.md](architecture/ADR-011-NOV-2-EMERGENCY-PIVOT.md) | Reference | The pitch pivot and the later clean-trial amendment. | |
 | [architecture/ADR-012-DEVELOPER-WORKFLOW.md](architecture/ADR-012-DEVELOPER-WORKFLOW.md) | Reference | One dev profile, one command front door and deploy recipes in Git. | |
@@ -57,6 +57,7 @@ Every Markdown file under `docs/` is in the table below. Read this index before 
 | [pitch/RELEASES.md](pitch/RELEASES.md) | Current | Beta release log. Operator code appends a row here. | |
 | [pitch/SCENARIOS.md](pitch/SCENARIOS.md) | Historical | Seeded two-window choreography for the concept-car rehearsal. | [planning/first-run/README.md](planning/first-run/README.md) |
 | [pitch/SLACK-SETUP.md](pitch/SLACK-SETUP.md) | Current | Slack app secrets for local development and beta. The checkout path in the steps is the old clone name. | |
+| [planning/APP-015-DURABLE-JOBS-DESIGN.md](planning/APP-015-DURABLE-JOBS-DESIGN.md) | Reference | The APP-015 design (2026-12-02): the job model, the migration spec, the Rust layout, how imports and the composer use it, qualification, build slices and risks. It amends ADR-009 D9.4 as J1–J12. | |
 | [planning/APP-129-GAP-MATRIX.md](planning/APP-129-GAP-MATRIX.md) | Historical | Contract-gap read against one pitch commit. | |
 | [planning/APP-135-CLEAN-CUSTOMER-AUDIT.md](planning/APP-135-CLEAN-CUSTOMER-AUDIT.md) | Historical | Dated clean-customer audit. | |
 | [planning/APP-135-FILES-FOLDERS-AUDIT.md](planning/APP-135-FILES-FOLDERS-AUDIT.md) | Historical | Dated files-and-folders audit. | |

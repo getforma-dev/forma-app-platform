@@ -189,3 +189,24 @@ The open question in APP-088 was whether ADR-009 itself must carry the 2026-11-1
 Copying the ledger into the edition loses nothing.
 
 **Also superseded (2026-11-12, review m3):** ADR-009:233–235, the re-review table's R-m3, R-m4 and R-m5 rows. They state the replaced fixes. The R-m3, R-m4 and R-m5 sections above control; the review file's copy is `evidence/APP-015/adr-009-review.md:638–640`.
+
+## 2026-12-02: durable jobs after roles, folders and the composer (APP-015 design)
+
+Victor delegated product and design calls on 2026-11-28. Claude decided these while designing APP-015 at `main` `9e5ccd77`. They take effect when the design's pull request merges. The reasons, costs and full text are in the [APP-015 design](../planning/APP-015-DURABLE-JOBS-DESIGN.md), section 2; this section names what each one supersedes. D9.4's shape is kept: the scoped `genui.jobs` record, scheduling relations reached only through `genui_jobs`, short transactions fenced by `claim_sequence` (B2, B7), `WorkerScope` (B9, R-m3) and the worker as writer of a commit job's rows (B8).
+
+| Id | New | Supersedes |
+| --- | --- | --- |
+| J1 | Job authority is the role capability its kind names, read from the member's current role at enqueue, start and finish (ADR-021). | `import_source` in B13 and D9.5 as the job permission; ADR-009:98 "only for `import_source`". Migration 0025 dropped `organization_permissions`. |
+| J2 | `kind` is an identifier grammar in the database and a closed registry in Rust. | ADR-009:73 `kind CHECK IN ('import','normalize')`. |
+| J3 | Slots are counted per class (`heavy`, `light`) under a class row lock. A reclaim still precedes any queued claim (R-M1 holds). | ADR-009:75 and the ledger's R-m6: the unique partial index on `state = 'running'`, and with it the 23505 classification. B6's one slot. |
+| J4 | Caps are rows of `genui_private.job_classes`: heavy 2 running, 1 per organization, queue 30 per organization and 60 in all; light 4, 2, 30, 60; 8 open jobs per member and class; lease 120 s. | ADR-009:45 and :81 (queue 5 and 20); E6's numbers (its limit names stand). |
+| J5 | The per-organization running cap is work-conserving, with round-robin across organizations. | D9.2's "one job runs per task and therefore per organization". |
+| J6 | Seven functions: `requeue_job` and `job_queue_position` join the five. `claim_next_job` takes kinds and classes. | ADR-009:77 "five"; R-m4's "keeps five functions" and its poll-time count from `genui.jobs`. |
+| J7 | `genui.jobs.result` (at most 256 KiB, cleared after 7 days). A kind is a proposal kind or a commit kind. | Extends B8; ADR-009:73 has `result_digest` only. |
+| J8 | Only the job's principal reads or cancels a job, by a RESTRICTIVE policy. | R-m5's `source_read` reader on the job route. Cancel authority is unchanged. |
+| J9 | A `job.changed` hint on the event stream, with a 5 s poll as fallback. | ADR-009:104's 500 ms poll. |
+| J10 | Attempts are limited per kind: 3 by default, 2 for composer kinds. | ADR-009:92's fixed fourth claim. |
+| J11 | The process handles SIGTERM and requeues its claims without counting the attempt. | New; D7.18 had no shutdown path. |
+| J12 | The jobs migration replaces `erase_member` (0026) to delete the member's jobs and raises the catalog bound to 1,048,576. It does not create `entitlement_limits`, the permission subcommands or B22's CHECK. | D7.12's 786,432; the Phase 2 plan's Task A1 scope. D9.13's override table moves to APP-222 part B. |
+
+The ledger's "Cancel authority", R-M1, R-m1 and R-m3 sections and E11 are unchanged. `claim order within an organization` stays `(available_at, job_id)`, per class.
