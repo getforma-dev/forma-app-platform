@@ -212,7 +212,7 @@ The independent review of this pull request found one MAJOR, three MINORs and th
 
 ## Pass 4 (2026-12-03)
 
-This pass goes through 23 tickets whose implementation is on `main` (integrations [#188](https://github.com/getforma-dev/forma-app-platform/pull/188) and [#195](https://github.com/getforma-dev/forma-app-platform/pull/195)) but which were not Done. For each it finds the exact reason, then either closes the ticket or writes one dated line that names what remains. The coordinator's delegate made these calls under Victor's 2026-11-28 delegation. The conventions of passes 1 to 3 apply, and so does pass 3's rule for a closing: every box ticked with evidence, moved, or `- [~]` with a dated note; every predecessor Done; and nothing missing that the ticket's own Verification asks for.
+This pass goes through 23 tickets whose implementation is on `main` (integrations [#188](https://github.com/getforma-dev/forma-app-platform/pull/188) and [#195](https://github.com/getforma-dev/forma-app-platform/pull/195)) but which were not Done. For each it finds the exact reason, then either closes the ticket or writes one dated line that names what remains. Seven of the 23 close and 16 stay open; APP-105, which was not on the list, closes too, because it waited only on APP-099 and APP-100. The coordinator's delegate made these calls under Victor's 2026-11-28 delegation. The conventions of passes 1 to 3 apply, and so does pass 3's rule for a closing: every box ticked with evidence, moved, or `- [~]` with a dated note; every predecessor Done; and nothing missing that the ticket's own Verification asks for.
 
 PR #201 (APP-028, APP-045, APP-024, APP-071, APP-025, APP-087) was still open when this pass ran (`gh pr view 201`), so those six tickets are not in it.
 
