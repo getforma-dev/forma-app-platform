@@ -36,3 +36,4 @@ Released framework qualification, typed contracts and reproducible application s
 | 214 | [APP-213: A replacing entry keeps a reviewer's work; generated answer keys are private](../4-done/APP-213.md) | [PH09](../phases/PH09.md) | S15 | FND | P0 | S | Done | APP-203, APP-207 |
 | 248 | [APP-236: Already graded: a distinct, plain refusal when a locked entry is changed](../0-backlog/APP-236.md) | [PH09](../phases/PH09.md) | S15 | FND | P1 | M | Backlog | APP-213 |
 | 251 | [APP-242: Participation validation rules: matches rankings require one entry per creator; transition creates cannot write key fields](../0-backlog/APP-242.md) | [PH09](../phases/PH09.md) | S15 | FND | P1 | M | Backlog | APP-236 |
+| 258 | [APP-252: Record the drafter on the definition revision and refuse a self-approval at publication](../0-backlog/APP-252.md) | [PH09](../phases/PH09.md) | S15 | FND | P2 | M | Backlog | APP-180, APP-222 |

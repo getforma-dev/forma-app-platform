@@ -101,3 +101,47 @@ The definition campaign needed two setup changes, and the first run showed the s
   campaign, which compiled and ran.
 - The publication itself has no drafter check. The separation rests on `grant-permission` being
   the only writer of a member's `review_publish` row (the ADR amendment, "Why this closes it").
+
+## Review fixes (2026-12-03, after the review of PR #207)
+
+Two additions, each tied to a finding. The earlier sections stand as written.
+
+### The campaign ties the rule to the real writer (MINOR 2)
+
+The definition campaign has a new check, after the creator-authority check: a member who is not
+the owner (`PRINCIPAL`, holding `edit_definition` on Spend Review) drafts a revision through
+`create_definition_revision`, the operator revokes their `edit_definition` (epoch 4 to 5), and the
+operator's `grant-permission --permission review_publish` must answer `drafter_refused` with the
+footprint, the member's rows and the operator chain unchanged. The campaign's chain counts moved
+with it: workspace 7 to 8 (the second `definition.drafted`), operator 14 to 15 (the
+`permission.revoked`).
+
+Break C: the rule and the writer disagree on the event's kind. In `require_separation` the read's
+`kind='definition.drafted'` was changed to `kind='definition.redrafted'`, which is what a renamed
+event in `create_definition_revision` would look like to the rule. `just campaign definition`:
+
+```
+thread 'app010-definition-campaign' panicked at app/src/storage/admission_qualification.rs:131:5:
+assertion failed: !output.status.success()
+test storage::definition_qualification::native_definition_campaign ... FAILED
+```
+
+That assertion is `refused_for`'s: the operator granted `review_publish` to the drafter. The 16
+checks before it had passed, the creator-authority check last. Restored from a copy;
+`app/runtime/admission_operator.py` SHA-256
+`780ab7a483d4437dc57ca10a261292b17c5ba16e8ca2011fc4635bc17a84c128` before the break and after the
+restore. With the rule restored the campaign passes, 21 checks.
+
+### The beta read is a tested statement (MINOR 1)
+
+`SEPARATION_READ` in `app/runtime/test_admission_operator.py` is the invariant SELECT without the
+app filter, plus three columns (the member owns the app, holds its `edit_definition`, drafted a
+revision of it). The database test runs it as the operator would on beta: `genui_migration` acting
+as `genui_owner`, the organization's scope, `SET TRANSACTION READ ONLY`. It names no row of the
+test's apps after the operator's grants. After three rows written by fixture SQL (a reviewer given
+`edit_definition`, the drafter given `review_publish`, another app's owner given `review_publish`)
+it names exactly those three with their causes and the owner marked, and `pg_dump --data-only` is
+byte-identical before and after the read. A repeated grant to the first of them refuses
+`separation_refused`.
+
+Not shown: the read on beta itself. It is APP-180's acceptance box 5, for the operator.

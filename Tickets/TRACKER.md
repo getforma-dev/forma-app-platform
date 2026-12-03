@@ -251,3 +251,4 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 250 | [APP-241: Live third-party client runs: the OpenAI Responses client and a live Slack act](0-backlog/APP-241.md) | [PH08](phases/PH08.md) | S14 | AI | P2 | S | Backlog | None |
 | 251 | [APP-242: Participation validation rules: matches rankings require one entry per creator; transition creates cannot write key fields](0-backlog/APP-242.md) | [PH09](phases/PH09.md) | S15 | FND | P1 | M | Backlog | APP-236 |
 | 252 | [APP-246: Erase follow-ups outside the database: the note in task results and the invitation input secret's two puts](0-backlog/APP-246.md) | [PH09](phases/PH09.md) | S15 | IAM | P1 | S | Backlog | APP-230 |
+| 258 | [APP-252: Record the drafter on the definition revision and refuse a self-approval at publication](0-backlog/APP-252.md) | [PH09](phases/PH09.md) | S15 | FND | P2 | M | Backlog | APP-180, APP-222 |

@@ -38,6 +38,26 @@ HANDLE_DIGEST = "sha256:4a08c5c04799367f81a02414698be03c99f175ca70405e354ebd814a
 ORG = "00000000-0000-4000-8000-0000000000a1"
 ISSUER = "operator-test-issuer"
 TENANT = "ten_operator_test"
+# APP-180 (review of PR #207, MINOR 1): the read the operator runs once on beta, one organization at a
+# time, as genui_migration acting as genui_owner under that organization's scope, in a read-only
+# transaction. The grant rule judges new grants only, so this names every reviewer of an app who also
+# holds its edit_definition or drafted a revision of it, however the rows were written. A row marked
+# as the app's owner needs nothing (publish_once refuses the owner as approver); for any other row,
+# revoke one of the pair. The ticket's Log quotes this statement; keep the two the same.
+SEPARATION_READ = """SELECT r.app_id::text, r.principal_id::text,
+       EXISTS (SELECT 1 FROM genui.apps a WHERE a.organization_id=r.organization_id AND a.app_id=r.app_id
+               AND a.owner_principal_id=r.principal_id) AS is_owner,
+       EXISTS (SELECT 1 FROM genui.app_permissions e WHERE e.organization_id=r.organization_id AND e.principal_id=r.principal_id
+               AND e.app_id=r.app_id AND e.permission='edit_definition') AS holds_edit_definition,
+       EXISTS (SELECT 1 FROM genui.audit_events d WHERE d.organization_id=r.organization_id AND d.writer_role='workspace'
+               AND d.kind='definition.drafted' AND d.actor_principal_id=r.principal_id AND d.app_id=r.app_id) AS drafted
+  FROM genui.app_permissions r
+ WHERE r.permission='review_publish' AND (
+       EXISTS (SELECT 1 FROM genui.app_permissions e WHERE e.organization_id=r.organization_id AND e.principal_id=r.principal_id
+               AND e.app_id=r.app_id AND e.permission='edit_definition')
+       OR EXISTS (SELECT 1 FROM genui.audit_events d WHERE d.organization_id=r.organization_id AND d.writer_role='workspace'
+                  AND d.kind='definition.drafted' AND d.actor_principal_id=r.principal_id AND d.app_id=r.app_id))
+ ORDER BY 1, 2"""
 
 
 class PureTests(unittest.TestCase):
@@ -1452,6 +1472,25 @@ class DatabaseTests(OperatorDatabase, unittest.TestCase):
                                     (ORG, [app, elsewhere])), [])
         self.assertEqual(sorted(self.query("SELECT principal_id::text FROM genui.app_permissions WHERE app_id=%s AND permission='review_publish'",
                                            (app,))), sorted([(reviewer,), (late,)]))
+        # The beta read (SEPARATION_READ), run as the operator runs it: it names no row of these apps. A pair written
+        # outside grant-permission (fixture SQL here: rows from before the rule, or a seed's) is named, each with its
+        # cause, and the owner's is marked; the read writes nothing.
+        def separation_read():
+            with self.connect() as c:
+                c.execute("SET TRANSACTION READ ONLY")
+                c.execute("SET LOCAL ROLE genui_owner")
+                c.execute("SELECT set_config('genui.organization_id',%s,true)", (ORG,))
+                return sorted(row for row in c.execute(SEPARATION_READ).fetchall() if row[0] in (app, elsewhere))
+        self.assertEqual(separation_read(), [])
+        with self.connect("postgres") as c:
+            c.execute("INSERT INTO genui.app_permissions VALUES (%s,%s,%s,'edit_definition')", (ORG, late, app))
+            c.execute("INSERT INTO genui.app_permissions VALUES (%s,%s,%s,'review_publish')", (ORG, owner, elsewhere))
+            c.execute("INSERT INTO genui.app_permissions VALUES (%s,%s,%s,'review_publish')", (ORG, former, app))
+        before = self.dump()
+        self.assertEqual(separation_read(), sorted([(app, late, False, True, False), (app, former, False, True, True),
+                                                    (elsewhere, owner, True, True, False)]))
+        self.assertEqual(self.dump(), before)
+        refused(late, "review_publish", "separation_refused")  # a repeated grant to such a member shows the state too
         self.assertEqual(self.cli("verify", "--organization", ORG)["verified"], True)
 
     def test_revoke_creator_authority_is_ordered_and_audited(self):

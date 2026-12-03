@@ -1770,10 +1770,12 @@ def require_separation(c, org, principal, app, permission):
 
     - `separation_refused`: the member holds the pair's other permission on this app.
     - `drafter_refused` (`review_publish` only): the workspace chain records a revision of this
-      app drafted by the member. `create_definition_revision` is the one writer of
+      app drafted by the member. `create_definition_revision` is the only service writer of
       `definition_revisions` and appends `definition.drafted` (actor, app) in the same
       transaction, and a reviewer may approve any stored revision, so one draft is enough,
       whatever the member holds now (a revoked `edit_definition` does not undo a draft).
+      The fixture seed (`tenant_seed`) writes the owner's revision without an event, and the
+      owner is refused by `publish_once`.
     """
     other = SEPARATED.get(permission)
     if other is None:
