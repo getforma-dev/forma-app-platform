@@ -345,14 +345,18 @@ async fn commit_until_settled(
 
 /// Admission refusals met by the concurrent sections (see [`admitted_commit`]).
 static ADMISSION_RETRIES: AtomicU32 = AtomicU32::new(0);
+/// Lost COMMIT answers met by the concurrent sections and settled by the
+/// outcome lookup (see [`admitted_commit`]).
+static UNKNOWN_OUTCOMES: AtomicU32 = AtomicU32::new(0);
 
 /// A concurrent submission. Each role admits at most `pool::ADMITTED`
 /// callers at once (two holding its connections, the rest waiting inside the
 /// 5 s `ACQUIRE` deadline; APP-195) and refuses the next with `Unavailable`
 /// before any statement runs, so nothing was written: like a client after a
 /// 503, the same request (same key) is sent again. InFlight and Busy are
-/// retried as D7.9 says. A waiter past the deadline (`Deadline`) or a store
-/// failure that persists fails the campaign.
+/// retried as D7.9 says. A lost COMMIT answer (`UnknownOutcome`) is settled
+/// by the outcome lookup under the same key. A waiter past the deadline
+/// (`Deadline`) or a store failure that persists fails the campaign.
 async fn admitted_commit(
     stores: &Stores,
     who: &TrustedRequest,
@@ -367,10 +371,52 @@ async fn admitted_commit(
             Ok(CommandResult::InFlight) | Ok(CommandResult::Busy) => {
                 tokio::time::sleep(Duration::from_millis(20)).await
             }
+            // APP-203 Tier A review (finding 5): a lost COMMIT answer. Like a
+            // client after a 503 `unknown_outcome`, read the outcome by the
+            // same key: a stored one is the commit; none means nothing was
+            // written, and the same request (same key) is sent again.
+            Err(Error::UnknownOutcome) => {
+                UNKNOWN_OUTCOMES.fetch_add(1, Ordering::SeqCst);
+                eprintln!(
+                    "{}: lost COMMIT answer, reading the outcome by key",
+                    request.command
+                );
+                if let Some(outcome) = outcome_by_key(stores, who, request).await? {
+                    return Ok(CommandResult::Committed(outcome));
+                }
+            }
             other => return other,
         }
     }
     panic!("{} never admitted", request.command);
+}
+
+/// The caller's stored outcome under the request's key (`read_outcome`, the
+/// client's lookup after a lost response). The lookup is admitted like any
+/// other call, so an admission refusal (`Unavailable`, nothing read) is
+/// sent again.
+async fn outcome_by_key(
+    stores: &Stores,
+    who: &TrustedRequest,
+    request: &CommandRequest,
+) -> Result<Option<CommandOutcome>> {
+    for _ in 0..400 {
+        match stores
+            .data
+            .read_outcome(
+                who,
+                &request.app,
+                &request.work,
+                &request.command,
+                &request.idempotency_key,
+            )
+            .await
+        {
+            Err(Error::Unavailable) => tokio::time::sleep(Duration::from_millis(20)).await,
+            other => return other,
+        }
+    }
+    panic!("the outcome of {} was never read", request.command);
 }
 
 async fn committed(
@@ -1352,6 +1398,7 @@ async fn campaign() {
         (&ben, "Ben two"),
         (&ana, "Ana one"),
         (&ana, "Ana two"),
+        (&ana, "Ana three"),
     ] {
         let id = fresh_id();
         committed(
@@ -1402,13 +1449,59 @@ async fn campaign() {
     };
     plant("\"ab\"", "\"a\\u0000b\"");
     assert_eq!(nul_revisions(&fixture, &checkins).await, 1);
-    judged!(&mut checks, "APP-203 review x D7 (BLOCKER): a stored entry whose bytes jsonb refuses (the escape \\u0000, planted by the operator) never fails another member's key match: Ana's dry run and keyed create in that collection succeed", {
-        let probe = check_in(&open[3], "beside a refused row");
-        let dry = stores.data.dry_run_command(&ana, &probe).await;
-        let result = commit_until_settled(&stores, &ana, &probe).await;
-        matches!(dry, Ok(DryRun::Valid { replaces: None, .. }))
-            && matches!(result, Ok(CommandResult::Committed(_)))
-    });
+    // Both legs are written out (PR #175 review, 2026-12-02): `judged!` runs
+    // one body twice, and here the shipped leg commits Ana's entry, so a
+    // second pass over the same session would find her own entry and answer
+    // `replaces: Some` or `Unchanged` with or without the creator rule. Each
+    // leg therefore uses a session Ana holds no entry for, and the bypass
+    // leg names the failure it must meet: with the creator rule off the cast
+    // runs on Ben's planted row and jsonb refuses it.
+    let name = "APP-203 review x D7 (BLOCKER): a stored entry whose bytes jsonb refuses (the escape \\u0000, planted by the operator) never fails another member's key match: Ana's dry run and keyed create in that collection succeed; with the creator rule bypassed both answer 503 and nothing is written";
+    let probe = check_in(&open[3], "beside a refused row");
+    let dry = stores.data.dry_run_command(&ana, &probe).await;
+    assert!(
+        matches!(dry, Ok(DryRun::Valid { replaces: None, .. })),
+        "{name} does not hold as shipped (dry run): {dry:?}"
+    );
+    let result = commit_until_settled(&stores, &ana, &probe).await;
+    assert!(
+        matches!(result, Ok(CommandResult::Committed(_))),
+        "{name} does not hold as shipped (commit): {result:?}"
+    );
+    let probe = check_in(&open[4], "beside a refused row, creator rule off");
+    let before = (
+        revisions(&fixture, &s.work).await,
+        claims(&fixture, &s.work).await,
+    );
+    BYPASS.store(true, Ordering::SeqCst);
+    let dry = stores.data.dry_run_command(&ana, &probe).await;
+    let result = stores.data.commit_record(&ana, &probe).await;
+    BYPASS.store(false, Ordering::SeqCst);
+    assert_eq!(
+        dry.err(),
+        Some(Error::Unavailable),
+        "{name} still holds with the rule bypassed (dry run): the check does not depend on it"
+    );
+    assert_eq!(
+        result,
+        Err(Error::Unavailable),
+        "{name} still holds with the rule bypassed (commit): the check does not depend on it"
+    );
+    assert_eq!(record_version(&fixture, &probe.record).await, 0);
+    assert_eq!(
+        (
+            revisions(&fixture, &s.work).await,
+            claims(&fixture, &s.work).await
+        ),
+        before
+    );
+    // The same request as shipped: the session was free, so the bypass leg
+    // failed on the creator rule alone.
+    assert!(matches!(
+        stores.data.dry_run_command(&ana, &probe).await,
+        Ok(DryRun::Valid { replaces: None, .. })
+    ));
+    check(&mut checks, &format!("{name} (fails under bypass)"));
     // The row's creator alone meets it (503) until the operator repairs it.
     assert_eq!(
         stores
@@ -1610,6 +1703,7 @@ async fn campaign() {
         "works": {"participation": w.work, "sessions": s.work, "homework": h.work},
         "key_match_micros": {"count": timings.len(), "p50": p50, "p95": p95, "max": max, "budget": STATEMENT_BUDGET_MICROS},
         "admission_refusals_resent": {"race": race_retries, "scale": scale_retries},
+        "unknown_outcomes_settled_by_key": UNKNOWN_OUTCOMES.load(Ordering::SeqCst),
         "bypass": "authorization::BYPASS: own_rows TRUE, hidden empty, the reviewer_only gate and the key match's creator rule off; every check marked `fails under bypass` was run in both modes",
     });
     if let Some(path) = std::env::var_os("GENUI_PARTICIPATION_REPORT") {

@@ -1062,7 +1062,16 @@ pub(super) fn composed_state(bytes: &[u8]) -> Result<Map<String, Value>> {
 ///   would have filed it. Judging the stored entry (not the composed one)
 ///   keeps a guarded `initial` exact: an entry nobody moved replaces even
 ///   when the new values choose another initial value, and a moved entry is
-///   locked even when the new values would compose the state it was moved to.
+///   locked even when the new values would compose the state it was moved to;
+/// - a field the create writes with no `initial` rule, on which another
+///   command of the schema declares a transition (`Declaration::decided`):
+///   this create may never file the transition's target there (`compose`
+///   refuses it), so an entry that holds one was moved by another command.
+///   It differs whenever the stored entry holds such a `(field, value)`
+///   pair. The authoring rule of edition impl-2026-10-31.4 refuses that
+///   shape (a governed field needs an `initial`), but a definition stored
+///   before the rule can hold it, and storage does not lean on the
+///   authoring verdict (PR #175 review, 2026-12-02).
 ///
 /// When any differs the entry is locked for its creator (the commit and the
 /// dry run answer `Denied`, nothing written) until a command that may write
@@ -1094,7 +1103,11 @@ pub(super) fn untouched_fields_differ(
             .map(|(value, _)| json!({"type": "enum", "value": value}));
         stored.get(field) != filed.as_ref()
     });
-    Ok(untouched || moved)
+    let decided = declaration
+        .decided
+        .iter()
+        .any(|(field, value)| stored.get(field) == Some(&json!({"type": "enum", "value": value})));
+    Ok(untouched || moved || decided)
 }
 
 /// APP-203 Tier A review (finding 3, the storage half): whether a command on
@@ -2992,6 +3005,88 @@ mod tests {
             untouched_fields_differ(&spec, &strict, &state("none", "filed"), &resubmitted),
             Ok(true)
         );
+    }
+
+    /// PR #175 review (2026-12-02): a filing create that lists a
+    /// transition-governed status as writable and declares no `initial` for
+    /// it (a shape the authoring rule refuses today, but one stored
+    /// definition predates the rule) is covered by neither the untouched nor
+    /// the initial-rule judgment. The entry is still locked once it holds a
+    /// value this create may never file (`Declaration::decided`, set by
+    /// `fence_starts`), and replaces as before until then.
+    #[test]
+    fn a_replace_differs_once_the_entry_holds_a_value_the_create_may_not_file() {
+        let spec = homework();
+        let mut commands = BTreeMap::from([
+            (
+                "submit".to_owned(),
+                homework_command(
+                    &["task", "answer", "status"],
+                    json!({"transitions": []}),
+                    false,
+                ),
+            ),
+            (
+                "accept".to_owned(),
+                homework_command(
+                    &["task", "status"],
+                    json!({"transitions": [{"field_id": "status", "from": "filed", "to": "accepted"}]}),
+                    true,
+                ),
+            ),
+        ]);
+        fence_starts(&mut commands);
+        let (submit, accept) = (&commands["submit"], &commands["accept"]);
+        assert!(submit.rules.initial_fields().is_empty());
+        assert_eq!(
+            submit.decided,
+            vec![("status".to_owned(), "accepted".to_owned())]
+        );
+        let file = |answer: &str, status: &str| {
+            super::compose(
+                &spec,
+                submit,
+                None,
+                &homework_values("one", answer, status),
+                true,
+                false,
+                NOW,
+            )
+        };
+        // The create itself never files the transition's target.
+        assert_eq!(file("draft", "accepted").err(), Some(Error::Denied));
+        let filed = file("draft", "filed").unwrap();
+        let resubmitted = composed_state(&file("changed", "filed").unwrap()).unwrap();
+        assert_eq!(
+            untouched_fields_differ(&spec, submit, &filed, &resubmitted),
+            Ok(false),
+            "before a reviewer acts, a resubmission replaces"
+        );
+        // `waived` is no command's transition target: the member may file
+        // and refile it.
+        let waived = composed_state(&file("changed", "waived").unwrap()).unwrap();
+        assert_eq!(
+            untouched_fields_differ(&spec, submit, &filed, &waived),
+            Ok(false)
+        );
+        let current: Value = serde_json::from_slice(&filed).unwrap();
+        let accepted = super::compose(
+            &spec,
+            accept,
+            Some(&current),
+            &json!([{"field_id": "status", "value": {"type": "enum", "value": "accepted"}}]),
+            false,
+            true,
+            NOW,
+        )
+        .unwrap();
+        assert_eq!(
+            untouched_fields_differ(&spec, submit, &accepted, &resubmitted),
+            Ok(true),
+            "the reviewer's filed -> accepted is not undone by a resubmission as `filed`"
+        );
+        // The deciding command itself is never locked by its own target.
+        assert!(accept.decided.is_empty());
     }
 
     /// APP-203 Tier A review (finding 3, the storage half): on a keyed schema
