@@ -10,7 +10,7 @@
   "schema_version": 1,
   "to": {
     "database_version": 26,
-    "deployment_contract_sha256": "cb750f7ff2417b4f335c573b86629aac33906205827b9988c5545728af54c850",
+    "deployment_contract_sha256": "a74e647616be7a817a349c178b66552cb9a38c3f36534d18bd3740bacf5718ec",
     "schema_manifest_sha256": "6f57831457bc0266c22314ca8ecb452ffcd0a1638a5d1997a114ed48daad9521"
   }
 }

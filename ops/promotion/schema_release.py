@@ -55,7 +55,7 @@ REVIEWED_SCHEMA_RELEASE = {
              'deployment_contract_sha256': 'bd3c6437682bcc295260b476e069fd6c49f21956ae383ea5acbe539df2c38d44'},
     'to': {'database_version': 26,
            'schema_manifest_sha256': '6f57831457bc0266c22314ca8ecb452ffcd0a1638a5d1997a114ed48daad9521',
-           'deployment_contract_sha256': 'cb750f7ff2417b4f335c573b86629aac33906205827b9988c5545728af54c850'},
+           'deployment_contract_sha256': 'a74e647616be7a817a349c178b66552cb9a38c3f36534d18bd3740bacf5718ec'},
     'infrastructure_sha256': 'e74b620e4d9749b5eb47819a1546be1adc00765008f042abbb0b747d9e549da1',
 }
 FIELDS = frozenset({'schema_version', 'evidence', 'from', 'to', 'infrastructure_sha256', 'expires_at_utc'})

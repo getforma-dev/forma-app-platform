@@ -53,19 +53,28 @@ Items 1 and 2 are for release H as planned (with migration 0026). The renewal it
 3. **A `main` checkout at or after `9e5ccd77`** with its own venv (`just setup`, or the runtime venv alone). The commands read the checkout: an older one plans the spent December pin. Run them **from the repository root, without `-I`** (`python -I` drops the current directory and fails with `No module named 'ops'`).
 4. **An operator identity, not a workflow role**: `aws sts get-caller-identity` shows `arn:aws:iam::877573132739:user/...` (or an assumed role that is not the prepare, execute or execution role; `expiry_policy.py:28-38`). Region `us-east-1`.
 5. **Beta healthy and idle**: `curl -sS -o /dev/null -w '%{http_code}\n' https://beta.getforma.dev/health/ready` prints `200`, and `maintenance inspect` (§0.5) prints `"active": null`. Step 3 reads the live boundary and refuses on drift or an unsettled service.
-6. **The deployment pins exist, in the repository and on this checkout** (Victor: an outside action; needed from the moment PR #188 is on `main`, whichever vehicle is used). `beta-promote.yml:17-21` reads the repository variables `GENUI_AWS_ACCOUNT`, `GENUI_RDS_HOST` and `GENUI_RDS_RESOURCE_ID` (APP-237), and steps 1–3 and the failure paths read the same three from the environment or from `infra/pins.local.json` ([infra/README "Deployment pins"](../../infra/README.md#deployment-pins)). On 2026-12-03 none of the three variables exists. Create them **before step 1 and before `PROMOTION_ENABLED` is set true**, each from what AWS reports, not retyped. Set `REPO` and `AWS_REGION` as in §0.3 first:
+6. **The deployment pins exist, in the repository and on this checkout** (Victor: an outside action; needed from the moment PR #188 is on `main`, whichever vehicle is used). `beta-promote.yml:17-21` reads the repository variables `GENUI_AWS_ACCOUNT`, `GENUI_RDS_HOST` and `GENUI_RDS_RESOURCE_ID` (APP-237), and steps 1–3 and the failure paths read the same three from the environment or from `infra/pins.local.json` ([infra/README "Deployment pins"](../../infra/README.md#deployment-pins)). On 2026-12-03 (read again at 14:35Z) none of the three variables exists. Create them **before step 1 and before `PROMOTION_ENABLED` is set true**.
+
+   The three variables and their exact values. They are `main`'s former source pins, removed by APP-237 (PR #177, commit `f3ac0e36`); `git show f3ac0e36^:<file>` prints each one:
+
+   | Repository variable | Value | Where it was pinned before PR #177 |
+   | --- | --- | --- |
+   | `GENUI_AWS_ACCOUNT` | `877573132739` | `infra/scripts/common.py:8`, `ACCOUNT` |
+   | `GENUI_RDS_HOST` | `genuisyntheticfoundation-databaseb269d8bb-pta9s49jelmg.cg58i06y2r4e.us-east-1.rds.amazonaws.com` | `app/qualification/local_harness.py:52`, `HOST` |
+   | `GENUI_RDS_RESOURCE_ID` | `db-KW4LRMTPI5YXHZXF4LELQZKTAU` | `app/qualification/local_harness.py:53`, `RESOURCE_ID` |
+
+   Paste the three commands; do not retype a value:
+
+   ```sh
+   gh variable set GENUI_AWS_ACCOUNT --repo getforma-dev/forma-app-platform --body 877573132739
+   gh variable set GENUI_RDS_HOST --repo getforma-dev/forma-app-platform --body genuisyntheticfoundation-databaseb269d8bb-pta9s49jelmg.cg58i06y2r4e.us-east-1.rds.amazonaws.com
+   gh variable set GENUI_RDS_RESOURCE_ID --repo getforma-dev/forma-app-platform --body db-KW4LRMTPI5YXHZXF4LELQZKTAU
+   ```
+
+   Then set `REPO` and `AWS_REGION`, run §0.3's block in full and read back, in the same shell (read-only; every line must hold). The readback compares each variable with what AWS reports, so a value that no longer matches the account or the instance is caught here and not after the lock. On 2026-12-03T14:35Z AWS reported the three values of the table.
 
    ```sh
    out() { aws cloudformation describe-stacks --stack-name GenuiSyntheticFoundation --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
-   gh variable set GENUI_AWS_ACCOUNT --repo $REPO --body "$(aws sts get-caller-identity --query Account --output text)"
-   gh variable set GENUI_RDS_HOST --repo $REPO --body "$(out DatabaseEndpoint)"
-   gh variable set GENUI_RDS_RESOURCE_ID --repo $REPO --body "$(aws rds describe-db-instances \
-     --query "DBInstances[?Endpoint.Address=='$(out DatabaseEndpoint)'].DbiResourceId" --output text)"
-   ```
-
-   Then run §0.3's block in full and read back, in the same shell (read-only; every line must hold):
-
-   ```sh
    gh variable list --repo $REPO | grep -c '^GENUI_'                                                             # 3: the three names above
    [ "$(gh variable get GENUI_AWS_ACCOUNT --repo $REPO)" = "$(aws sts get-caller-identity --query Account --output text)" ] && echo account ok
    [ "$(gh variable get GENUI_RDS_HOST --repo $REPO)" = "$(out DatabaseEndpoint)" ] && echo host ok
@@ -75,10 +84,10 @@ Items 1 and 2 are for release H as planned (with migration 0026). The renewal it
 
    On this checkout, §0.3 exports the three from the repository variables. A checkout that already has `infra/pins.local.json` may keep it: set both ways, the two must agree, or every command refuses `disagree; set one value; stop` (`infra/scripts/common.py:66-67`).
 
-   Why it is a prerequisite and not a detail (lines at `c0e2262c`):
+   Why it is a prerequisite and not a detail (lines at `c0e2262c`; at `main` `c55d9a89` the `runner.py` statements sit 10 lines further down, `:221` at `:231` and `:233` at `:243`, and the other files are unchanged):
 
    - **Unset in the repository**, the run refuses in its qualify job after the three image builds: `refused: aws_account is not set`, exit 2 (`app/qualification/check_image.py:283-286`). That is row 1a of step 4 (nothing locked), but the attempt is spent: a re-run does nothing, because the workflow admits a first attempt only (`beta-promote.yml:24`), so it costs another reviewed merge inside the merge cutoff.
-   - **Well-formed but wrong**, `GENUI_AWS_ACCOUNT` is first compared in `preflight.reserve` (`runner.py:233`, `preflight.py:367`, `unexpected account or region`), after the lock (`runner.py:221`): row 1c, the lock held and no command that releases it. This is why the value is read from `aws sts get-caller-identity` and read back.
+   - **Well-formed but wrong**, `GENUI_AWS_ACCOUNT` is first compared in `preflight.reserve` (`runner.py:233`, `preflight.py:367`, `unexpected account or region`), after the lock (`runner.py:221`): row 1c, the lock held and no command that releases it. This is why the value is compared with `aws sts get-caller-identity` in the readback.
    - **Unset on this checkout**, steps 1–3 refuse (`reconcile.py:92` and `:108`, `month_renewal.py:79`, `expiry_renewal.py:56` load `preflight.py`, which reads the account at `:66`), and so do `maintenance abandon` (`maintenance.py:430`) and `restore-after-failed-migration` (`schema_recovery.py:125`).
 
 **The vehicle: the renewal does not depend on PR #163.** Two facts, read on 2026-12-02 at `main` `9e5ccd77`:
