@@ -34,7 +34,7 @@ APP-221 diagnostic (temporary): spawn failed: Text file busy (os error 26) kind=
 before: iterations=500 pass=498 fail=2 elapsed=21s
 ```
 
-([log](stress-loop-before-2026-11-15.log)). Two different cases of the same test failed the same way; the case is whichever one the race lands on. The diagnostic line was removed before the fix was measured and is not in the change.
+(the raw log was not retained). Two different cases of the same test failed the same way; the case is whichever one the race lands on. The diagnostic line was removed before the fix was measured and is not in the change.
 
 ## The fix: the test never holds an executable open for writing
 
@@ -48,8 +48,10 @@ Production classification is unchanged. The parser host is written once by the i
 
 | | Iterations | Passed | Failed |
 | --- | --- | --- | --- |
-| Before the fix ([log](stress-loop-before-2026-11-15.log)) | 500 | 498 | 2 (both `ETXTBSY` at spawn) |
-| After the fix ([log](stress-loop-after-2026-11-15.log)) | 500 | 500 | 0 |
+| Before the fix | 500 | 498 | 2 (both `ETXTBSY` at spawn) |
+| After the fix | 500 | 500 | 0 |
+
+The raw loop logs were not committed (the repository ignores `*.log`); the counts above are the record.
 
 The `exit 1` at the end of each log is the script's own exit status after it kills `stress-ng`, not a test result.
 
