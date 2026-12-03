@@ -5444,7 +5444,7 @@
       "Depends on": "APP-168",
       "External dependencies": "None",
       "Assignee": "Claude \u2014 coordinator spike lane",
-      "Branch / PR": "`spike/app-171-desktop-icons` (spike and decision); [PR #48](https://github.com/getforma-dev/forma-app-platform/pull/48) created the ticket only",
+      "Branch / PR": "[PR #211](https://github.com/getforma-dev/forma-app-platform/pull/211) (`spike/app-171-desktop-icons`, spike and decision); [PR #48](https://github.com/getforma-dev/forma-app-platform/pull/48) created the ticket only",
       "Team": "GenUI",
       "Blocked by": "None",
       "Unblock evidence": "Explicit user direction; deployment held while redesign is implemented.",
