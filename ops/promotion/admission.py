@@ -11,10 +11,11 @@ nothing is retried, replayed or forced.
 issue           mint N codes locally (the task never sees a secret), write the one-shot
                 OperatorInvitationInput secret, run one `admission issue --code-digest
                 --provider-input-from-secret --note` task per code, wait for each, and
-                ALWAYS empty the secret afterwards, even on failure. The codes go only
+                ALWAYS empty the secret afterwards (two puts, ADR-003), even on failure. The codes go only
                 to the new private 0600 --output file. One restart (`restart`) then
                 hands every capability issued so far to the service, up to 128.
-list            codes, status, notes and redemptions of the organization (identifiers only).
+list            codes, status, notes and redemptions of the organization (identifiers only; the
+                notes go to the caller's output and never into a receipt).
 revoke          revoke one code by id; the task drops its capability and provider invitation.
 set-role        one member's organization role (ADR-021: owner, admin, manager, member or
                 viewer); needs migration 0025 in the database. grant-admin and revoke-admin
@@ -136,6 +137,17 @@ def redact_notes(value):
     return value
 
 
+def redact_result_notes(value):
+    """A deep copy of a task's printed result with the value of every `note` key replaced (APP-230 item 8, the final
+    recheck of PR #163): the issue result echoes the code's note and every code in a list result carries its
+    note, and a stopped receipt is immutable. The caller's own output still gets the result as printed."""
+    if isinstance(value, dict):
+        return {key: NOTE_REDACTED if key == 'note' and isinstance(item, str) else redact_result_notes(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [redact_result_notes(item) for item in value]
+    return value
+
+
 def modules():
     """The request composer and the operator's own validators, loaded by path (never installed)."""
     spec = importlib.util.spec_from_file_location('genui_window_requests', WINDOW_REQUESTS)
@@ -199,7 +211,8 @@ class Trial:
 
     def operator_task(self, override, sets, step):
         """RunTask one documented override, wait for it to stop, and read its one JSON result line. The task gets
-        the command as composed; both receipts carry it with every --note value redacted (redact_notes)."""
+        the command as composed; both receipts carry it with every --note value redacted (redact_notes), and the
+        stopped receipt carries the result with every `note` value redacted (redact_result_notes)."""
         overrides, command = self.compose(override, sets)
         # One logical run, one client token and one pair of receipts: never reused within a session.
         self.task_runs += 1
@@ -217,7 +230,7 @@ class Trial:
         exit_code = containers[0].get('exitCode') if len(containers) == 1 else None
         result = self.task_result(arn)
         self.receipt(step + '-stopped', {'task_arn': arn, 'command': redact_notes(command), 'stop_code': task.get('stopCode'), 'stopped_reason': task.get('stoppedReason'),
-                                         'exit_code': exit_code, 'result': result})
+                                         'exit_code': exit_code, 'result': redact_result_notes(result)})
         return {'task_arn': arn, 'exit_code': exit_code, 'result': result, 'command': command}
 
     def task_result(self, arn):
@@ -254,6 +267,22 @@ class Trial:
         response = self.aws.call('secretsmanager', 'put_secret_value', SecretId=arn, SecretString=text, ClientRequestToken=str(uuid.uuid4()))
         self.receipt(name, {'secret_arn': arn, 'bytes': len(text.encode()), 'sha256': hashlib.sha256(text.encode()).hexdigest(),
                             'version_id': response.get('VersionId')})
+        return response.get('VersionId')
+
+    def clear_input(self, arn):
+        """Empty the one-shot invitation input as ADR-003 says (APP-230 item 8): two puts of the empty document, each with
+        its own client request token, because one put only moves the address-bearing version to AWSPREVIOUS; the
+        second moves it out of every staging label. True only when the current value is the empty document and
+        `describe_secret` shows no version but the two empty ones carrying a stage. An unlabeled version is
+        deprecated and deleted by Secrets Manager on its own schedule (versions are fully deleted only with the
+        secret; APP-084)."""
+        cleared = {self.put_secret(arn, EMPTY_INPUT, 'invitation-input-cleared'),
+                   self.put_secret(arn, EMPTY_INPUT, 'invitation-input-cleared-2')}
+        stages = self.aws.call('secretsmanager', 'describe_secret', SecretId=arn).get('VersionIdsToStages')
+        staged = sorted(version for version, labels in (stages or {}).items() if labels)
+        self.receipt('invitation-input-staged', {'secret_arn': arn, 'staged_versions': staged, 'cleared_versions': sorted(v for v in cleared if v)})
+        return (isinstance(stages, dict) and None not in cleared and len(cleared) == 2 and set(staged) <= cleared
+                and json.loads(self.secret(arn)) == {})
 
     def issue(self, recipients, identifiers, count, with_notes, expires_days, output):
         admission = self.admission
@@ -316,8 +345,7 @@ class Trial:
         finally:
             # Always: the input holds the addresses and must not outlive the wave.
             try:
-                self.put_secret(input_arn, EMPTY_INPUT, 'invitation-input-cleared')
-                record['input_cleared'] = json.loads(self.secret(input_arn)) == {}
+                record['input_cleared'] = self.clear_input(input_arn)
             except Exception:
                 record['input_cleared'] = False
             record['status'] = 'issued' if failed == 0 and issued == count else 'incomplete'

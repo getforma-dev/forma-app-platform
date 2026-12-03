@@ -219,7 +219,8 @@ class PureTests(unittest.TestCase):
 
     def test_issue_with_a_note_binds_it_to_the_insert_and_the_result(self):
         """With the column present (mocked: the proof of the real schema is begin()'s), the note is the
-        INSERT's last parameter and the printed result names it; without the column nothing is written."""
+        INSERT's last parameter and the printed result says a note was stored without its text (APP-230 item 8);
+        without the column nothing is written."""
         import datetime as dt
         parser = op.parser()
         args = op.validate(parser.parse_args(["issue", "--organization", ORG, "--issued-by", "unit", "--authoring-only",
@@ -248,7 +249,8 @@ class PureTests(unittest.TestCase):
                 self.assertEqual(inserts[0][0], op.access_code_insert(True))
                 self.assertEqual(inserts[0][1][-1], "Ada L.")
                 self.assertEqual(inserts[0][1][2], VECTOR_DIGEST)
-                self.assertEqual((result["note"], result["code_digest"], c.committed), ("Ada L.", VECTOR_DIGEST, 1))
+                self.assertEqual((result["note"], result["code_digest"], c.committed), ("[redacted]", VECTOR_DIGEST, 1))
+                self.assertNotIn("Ada L.", json.dumps(result))
                 self.assertNotIn("code", result)
 
     def test_record_review_grant_is_gated_on_schema_24_and_revoke_is_not(self):
@@ -843,7 +845,7 @@ class DatabaseTests(OperatorDatabase, unittest.TestCase):
 
     def test_issue_note_is_stored_once_0023_is_applied(self):
         """The real-user trial (W3, release B): this tree's schema carries 0023's access_codes.note, so a note
-        is stored on the code, returned by the issue and shown by list. Before 0023 a note refuses
+        is stored on the code, shown by list, and never printed by the issue (APP-230 item 8). Before 0023 a note refuses
         note_unsupported before any write: test_issue_with_a_note_binds_it_to_the_insert_and_the_result
         (the column probe mocked absent), whose probe test_issue_note_is_bounded_and_chooses_the_0023_insert pins."""
         self.ensure_backfill()
@@ -851,7 +853,8 @@ class DatabaseTests(OperatorDatabase, unittest.TestCase):
                                     "JOIN pg_catalog.pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname='genui' "
                                     "AND t.relname='access_codes' AND a.attname='note'"), [(1,)])
         out = self.issue("--note", "Ada L.")
-        self.assertEqual(out["note"], "Ada L.")
+        self.assertEqual(out["note"], "[redacted]")
+        self.assertNotIn("Ada L.", json.dumps(out))
         self.assertEqual(self.query("SELECT note FROM genui.access_codes WHERE organization_id=%s AND code_id=%s", (ORG, out["code_id"])),
                          [("Ada L.",)])
         self.assertEqual(self.operator_events()[-1], ("code.issued",))
