@@ -246,10 +246,28 @@ class ColdBuildTests(unittest.TestCase):
                                  if not re.fullmatch(r'#6 [\d.]+\s+Compiling parser-%s .*' % name, line))
                 self.assertFalse(parser_record.compiled_cold(kept))
 
-    def test_the_release_build_requires_the_cold_service_log(self):
+    def test_the_release_build_refuses_a_service_log_without_both_compiling_lines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            logs = Path(directory)
+            for name, log in (('cached layer', CACHED), ('stale target directory', STALE_TARGET), ('empty', '')):
+                with self.subTest(name=name):
+                    (logs / 'build-service.log').write_text(log)
+                    with self.assertRaisesRegex(ValueError, "the service image's parser was not compiled in this build"):
+                        build.require_cold(logs)
+            for name, log in (('plain docker build', COLD), ('docker-container builder', CONTAINER_DRIVER)):
+                with self.subTest(name=name):
+                    (logs / 'build-service.log').write_text(log)
+                    build.require_cold(logs)
+            # Only the service image's log proves the build; a cold operator log beside a cached service log does not.
+            (logs / 'build-service.log').write_text(CACHED)
+            (logs / 'build-operator.log').write_text(COLD)
+            with self.assertRaises(ValueError):
+                build.require_cold(logs)
+
+    def test_the_release_build_requires_the_cold_log_before_qualifying_images(self):
         source = inspect.getsource(build.build)
-        self.assertRegex(source, r'require\(compiled_cold\(\(logs / "build-service\.log"\)\.read_text\(errors="replace"\)\),')
-        self.assertLess(source.index('compiled_cold('), source.index('qualify_image.py'))
+        self.assertIn('require_cold(logs)', source)
+        self.assertLess(source.index('require_cold(logs)'), source.index('qualify_image.py'))
 
     def test_the_release_build_imports_no_cache(self):
         self.assertNotRegex(inspect.getsource(build), r'cache-from|cache-to|--cache')

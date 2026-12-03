@@ -22,6 +22,13 @@ def run(command, log):
     require(result.returncode == 0, "qualification failed; inspect local " + log.name)
 
 
+def require_cold(logs):
+    """APP-087 m1: the parser in a release image is compiled in this build. The operator image's
+    parser must equal the service image's (image_record.py), so the service log proves both."""
+    require(compiled_cold((logs / "build-service.log").read_text(errors="replace")),
+        "the service image's parser was not compiled in this build; a release image is built cold")
+
+
 def build(candidate, output, input_dir, logs):
     require(SHA.fullmatch(candidate) and git("rev-parse", "HEAD") == candidate, "candidate checkout mismatch")
     require(not git("status", "--porcelain", "--untracked-files=no"), "dirty candidate checkout")
@@ -42,10 +49,7 @@ def build(candidate, output, input_dir, logs):
             "--file", dockerfile, "--tag", tag,
             "--output", "type=oci,dest=" + str(output / (name + ".oci.tar")),
             "--output", "type=docker", "."], logs / ("build-" + name + ".log"))
-    # APP-087 m1: the parser in a release image is compiled in this build. The operator image's
-    # parser must equal the service image's (image_record.py), so the service log proves both.
-    require(compiled_cold((logs / "build-service.log").read_text(errors="replace")),
-        "the service image's parser was not compiled in this build; a release image is built cold")
+    require_cold(logs)
     runtime = "app/runtime/.venv/bin/python"
     operator = "app/operator/.venv/bin/python"
     commands = [

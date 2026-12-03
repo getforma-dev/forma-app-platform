@@ -3009,7 +3009,7 @@
       "Depends on": "APP-004",
       "External dependencies": "None beyond listed local predecessors",
       "Assignee": "Unassigned \u2014 GenUI",
-      "Branch / PR": "`fix/app-087-parser-residuals` from `main` at `94369e2f`, PR #186 open, review fixes pushed 2026-12-02. **Merge gate:** merge only when the `parser-release.yml` job \"qualify the parser bytes extracted from the built image\" is green on the PR head (its first run on `ubuntu-24.04-arm`); CI was still queued when the fixes were pushed and has not been read. The earlier B24 decision is on main in ADR-009 (`29b6ff6a`)",
+      "Branch / PR": "`fix/app-087-parser-residuals` from `main` at `94369e2f`, PR #186 open, stacked on PR #188 (`integration/2026-12-03` merged in) until #188 merges; review fixes pushed 2026-12-02 and 2026-12-03. **Merge gate:** the `parser-release.yml` job \"qualify the parser bytes extracted from the built image\" passed on `ubuntu-24.04-arm` on `6e3db280` (pull_request run 47047790949, push run 47047785911); it must also be green on the current PR head before the merge, read once by the coordinator with one background `gh pr checks 186 --watch`. The earlier B24 decision is on main in ADR-009 (`29b6ff6a`)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
