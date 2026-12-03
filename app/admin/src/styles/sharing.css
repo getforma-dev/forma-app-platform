@@ -21,6 +21,8 @@
 .share-check input { accent-color: #365e45; width: 16px; height: 16px; }
 .share-create .share-help,.share-status { grid-column: 1 / -1; margin: 0; }
 .share-status { min-height: 20px; font-size: 13px; color: #475f4c; overflow-wrap: anywhere; }
+/* APP-090: the dialog keeps its own light palette whatever the reader's setting, and so do its links. */
+.share-dialog a { color: #293f34; }
 .share-create .share-primary { justify-self: start; }
 .share-person { padding: 15px 0; border-top: 1px solid #e8ebe5; }
 .share-person strong { font-size: 13px; overflow-wrap: anywhere; }
