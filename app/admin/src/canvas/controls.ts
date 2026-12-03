@@ -110,8 +110,8 @@ function setTool(next: 'move' | 'hand'): void {
   announce(next === 'hand' ? 'Hand tool: drag anywhere to pan.' : 'Move tool: drag an item’s header or background. Buttons, fields and scrolling stay interactive.');
 }
 
-/** The toolbar's two menus: zoom (`100% ▾`) and More (`⋯`, APP-112's click paths). */
-const MENUS = { 'zoom-menu': 'cv-zoom-menu', 'more-menu': 'cv-more-menu' } as const;
+/** The toolbar's menus: zoom (`100% ▾`), Favorites (`☆`, APP-150) and More (`⋯`, APP-112's click paths). */
+const MENUS = { 'zoom-menu': 'cv-zoom-menu', 'favorites-menu': 'cv-favorites-menu', 'more-menu': 'cv-more-menu' } as const;
 type MenuTool = keyof typeof MENUS;
 function toggleMenu(tool: MenuTool, open?: boolean): void {
   const menu = documentRef?.getElementById(MENUS[tool]);
@@ -410,6 +410,17 @@ function wirePinch(viewport: HTMLElement): void {
 }
 
 /** Wires the controls once (after the board started). */
+/**
+ * Whether a click landed inside `selector`, read from the press path taken
+ * when the click began: an earlier listener may have re-rendered and detached
+ * the target (the Favorites menu's ×), which must still count as inside.
+ */
+export function pressedInside(event: Event, selector: string): boolean {
+  if ((event.target as Element | null)?.closest?.(selector)) return true;
+  const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+  return path.some((node) => typeof (node as Element).matches === 'function' && (node as Element).matches(selector));
+}
+
 export function startControls(document_: Document): void {
   if (documentRef) return;
   documentRef = document_;
@@ -458,7 +469,7 @@ export function startControls(document_: Document): void {
       if (button.closest('.cv-zoom-menu')) closeMenus();
       return;
     }
-    if (openMenu() && !target?.closest('.cv-zoom')) closeMenus();
+    if (openMenu() && !pressedInside(event, '.cv-zoom')) closeMenus();
   });
   // Selection: a press on a card selects it (Shift adds or removes); a
   // press on the empty canvas clears it.

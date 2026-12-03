@@ -52,6 +52,8 @@ export const SHORTCUTS: [string, [what: string, click: string, keys: string][]][
     ['Select', 'Click a header · Shift + click to add', '—'],
     ['Move', 'Drag an item’s header or background; controls stay interactive', 'Arrow keys · Shift: 10 px'],
     ['Arrange by app', '⋯ → Arrange by app', '/arrange'],
+    ['Favorite a view or a part', '☆ Favorites → Favorite this view; or select an app, click a part of it, then ☆ Favorites → Favorite the selected app or part', '—'],
+    ['Go to a favorite', '☆ Favorites → its name; × takes it off the list and leaves the app as it is', '—'],
     ['Open an app', 'App → Open, Library → Open, or ⋯ → Open app', 'U · Enter · /unite expenses'],
     ['Card view', 'App → Card: the app as one card', '—'],
     ['Focus', 'The Focus button on an app or card, or ⋯ → Focus', 'F · /focus'],
