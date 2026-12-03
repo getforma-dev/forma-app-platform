@@ -1163,3 +1163,314 @@ pub(crate) async fn measure_latency(engine: &Engine, run: &QueryRun, samples: us
         "peak_rss_bytes": rss,
     })
 }
+
+/// Waits (bounded) until `done` holds; the test fails past `limit`.
+async fn eventually(limit: Duration, what: &str, mut done: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(started.elapsed() < limit, "timed out waiting for {what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+/// The child process ids a [`spilling`] engine recorded.
+fn recorded_pids(root: &Path) -> Vec<libc::pid_t> {
+    fs::read_to_string(root.join("pids"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .collect()
+}
+/// Whether `pid` still names a process (a reaped child does not).
+fn alive(pid: libc::pid_t) -> bool {
+    // SAFETY: signal 0 only checks that the process exists.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+/// A child that writes a temporary spill into its scratch, records its pid
+/// outside it and then runs until killed.
+fn spilling(root: &Path) -> Engine {
+    let script = format!(
+        "cat >/dev/null; : > spill.tmp; echo $$ >> {}/pids; exec sleep 30",
+        root.display()
+    );
+    fake(root, &script, &[ORG])
+}
+fn scratch_entries(root: &Path) -> usize {
+    fs::read_dir(root.join("scratch")).unwrap().count()
+}
+
+/// APP-024 (ADR-009 D9.14, client disconnect): dropping a running query's
+/// future, as the server does when the member's request goes away, kills
+/// and reaps its child, removes its scratch with the spill in it and frees
+/// both of its slots; the run logs one `query.cancelled_after_dispatch`
+/// line and nothing else after its dispatch.
+#[tokio::test]
+async fn a_cancelled_query_kills_its_child_and_frees_scratch_and_slots() {
+    let (guard, log) = capture_log();
+    let root = Directory::new("cancel");
+    let engine = Arc::new(spilling(&root.0));
+    let mut running = Vec::new();
+    for _ in 0..super::worker::ORGANIZATION_RUNNING {
+        let engine = engine.clone();
+        running.push(tokio::spawn(async move {
+            engine
+                .execute(&fake_run(ORG), Duration::from_millis(1800))
+                .await
+        }));
+    }
+    eventually(Duration::from_secs(3), "both children", || {
+        recorded_pids(&root.0).len() == 2
+    })
+    .await;
+    let pids = recorded_pids(&root.0);
+    assert!(pids.iter().all(|pid| alive(*pid)));
+    assert_eq!(
+        scratch_entries(&root.0),
+        2,
+        "each child spills in its scratch"
+    );
+    assert_eq!(engine.running_now().0, 2);
+    for task in &running {
+        task.abort();
+    }
+    eventually(Duration::from_secs(2), "both cancellations", || {
+        engine.stats().cancelled == 2
+    })
+    .await;
+    // Killed and reaped before the scratch went and the slot came back.
+    assert!(pids.iter().all(|pid| !alive(*pid)), "{pids:?}");
+    assert!(scratch_is_empty(&root.0));
+    assert_eq!(
+        engine.running_now(),
+        (0, super::worker::TASK_RUNNING),
+        "every slot is free again"
+    );
+    let stats = engine.stats();
+    assert_eq!((stats.launched, stats.cancelled), (2, 2), "{stats:?}");
+    assert_eq!(log_lines(&log, "query.dispatch").len(), 2);
+    let cancelled = log_lines(&log, "query.cancelled_after_dispatch");
+    assert_eq!(cancelled.len(), 2, "{cancelled:?}");
+    assert!(cancelled
+        .iter()
+        .all(|line| line.contains("code=\"cancelled\"") && line.contains("view_id=\"total\"")));
+    assert!(log_lines(&log, "query.failed_after_dispatch").is_empty());
+    drop(guard);
+
+    // The freed slots admit the organization's next run at once.
+    let quick = fake(&root.0, &answering("0", ROWS_LINE), &[ORG]);
+    let started = Instant::now();
+    assert_eq!(
+        quick
+            .execute(&fake_run(ORG), Duration::from_millis(1800))
+            .await
+            .map(|r| r.rows),
+        Ok(vec![vec![json!("1140000")]])
+    );
+    assert!(started.elapsed() < Duration::from_millis(1800));
+}
+
+/// APP-024, the user's cancellation end to end: a member's request whose
+/// connection closes while its query runs (the browser aborted the fetch or
+/// left the page) ends the query on the server: hyper drops the handler, and
+/// the child is killed and reaped, its scratch removed and its slot freed.
+#[tokio::test]
+async fn a_closed_connection_cancels_its_running_query() {
+    use tokio::io::AsyncWriteExt;
+    let root = Directory::new("disconnect");
+    let engine = Arc::new(spilling(&root.0));
+    let state = engine.clone();
+    let router = axum::Router::new().route(
+        "/q",
+        axum::routing::post(move || {
+            let engine = state.clone();
+            async move {
+                let outcome = engine
+                    .execute(&fake_run(ORG), Duration::from_millis(1800))
+                    .await;
+                format!("{outcome:?}")
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await });
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    stream
+        .write_all(b"POST /q HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-length: 0\r\n\r\n")
+        .await
+        .unwrap();
+    eventually(Duration::from_secs(3), "the child", || {
+        recorded_pids(&root.0).len() == 1
+    })
+    .await;
+    let pid = recorded_pids(&root.0)[0];
+    assert!(alive(pid) && scratch_entries(&root.0) == 1);
+    drop(stream);
+    eventually(Duration::from_secs(2), "the cancellation", || {
+        engine.stats().cancelled == 1
+    })
+    .await;
+    assert!(!alive(pid));
+    assert!(scratch_is_empty(&root.0));
+    assert_eq!(engine.running_now(), (0, super::worker::TASK_RUNNING));
+    server.abort();
+}
+
+/// APP-024 (ADR-009 D9.7, ADR-003): a run authorized before a revocation
+/// that then waits for a slot is checked again after the wait and before any
+/// child launches. Refused there, it launches nothing, frees its slot at once
+/// and returns the authority's own refusal; the next authorized run of the
+/// organization still runs.
+#[tokio::test]
+async fn a_run_revoked_while_waiting_never_launches() {
+    let (guard, log) = capture_log();
+    let root = Directory::new("reauthorize");
+    let engine = Arc::new(fake(&root.0, &answering("0.5", ROWS_LINE), &[ORG]));
+    let mut fillers = Vec::new();
+    for _ in 0..super::worker::ORGANIZATION_RUNNING {
+        let engine = engine.clone();
+        fillers.push(tokio::spawn(async move {
+            engine
+                .execute(&fake_run(ORG), Duration::from_millis(1800))
+                .await
+        }));
+    }
+    eventually(Duration::from_secs(2), "both fillers running", || {
+        engine.running_now().0 == 2
+    })
+    .await;
+    let checked: Arc<std::sync::Mutex<Option<Instant>>> = Arc::default();
+    let at = checked.clone();
+    let started = Instant::now();
+    let run = fake_run(ORG);
+    let outcome = engine
+        .execute_reauthorized(
+            &run,
+            Duration::from_millis(1800),
+            Box::pin(async move {
+                *at.lock().unwrap() = Some(Instant::now());
+                Err(crate::storage::Error::Denied)
+            }),
+        )
+        .await;
+    assert!(
+        matches!(outcome, Err(crate::storage::Error::Denied)),
+        "{outcome:?}"
+    );
+    let waited = checked.lock().unwrap().unwrap() - started;
+    assert!(
+        waited >= Duration::from_millis(250),
+        "checked only after the wait for a slot ({waited:?})"
+    );
+    for filler in fillers {
+        filler.await.unwrap().unwrap();
+    }
+    let stats = engine.stats();
+    assert_eq!(
+        (stats.launched, stats.reauthorization_refused),
+        (2, 1),
+        "{stats:?}"
+    );
+    assert_eq!(engine.running_now(), (0, super::worker::TASK_RUNNING));
+    let refused = log_lines(&log, "query.refused_before_dispatch");
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("code=\"reauthorization_refused\""));
+    assert_eq!(log_lines(&log, "query.dispatch").len(), 2);
+    // A current authority runs as before.
+    let outcome = engine
+        .execute_reauthorized(
+            &run,
+            Duration::from_millis(1800),
+            Box::pin(async { Ok(()) }),
+        )
+        .await;
+    assert_eq!(
+        outcome.unwrap().map(|r| r.rows),
+        Ok(vec![vec![json!("1140000")]])
+    );
+    // A run refused at admission never reaches its authority check.
+    let full = Arc::new(fake(&root.0, &answering("1", ROWS_LINE), &[ORG]));
+    let mut queue = tokio::task::JoinSet::new();
+    for _ in 0..(super::worker::ORGANIZATION_RUNNING + QUEUE) {
+        let engine = full.clone();
+        queue.spawn(async move {
+            engine
+                .execute(&fake_run(ORG), Duration::from_millis(1800))
+                .await
+                .map(|_| ())
+        });
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let reached = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = reached.clone();
+    let busy = full
+        .execute_reauthorized(
+            &run,
+            Duration::from_millis(1800),
+            Box::pin(async move {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }),
+        )
+        .await;
+    assert_eq!(busy.unwrap(), Err(QueryError::Busy));
+    assert!(!reached.load(std::sync::atomic::Ordering::SeqCst));
+    queue.shutdown().await;
+    drop(guard);
+}
+
+/// APP-024: cross-tenant fairness under load. Three organizations each send
+/// [`QUEUE`] short queries at once (a request holding its organization's
+/// slot but still waiting for a task slot counts as waiting, so 20 is what
+/// each queue admits whatever the others do): no organization is refused,
+/// every one makes progress within the interactive deadline, and none takes
+/// more than twice another's share of the four task slots.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn three_saturating_organizations_share_the_task_fairly() {
+    let root = Directory::new("fairness");
+    let organizations = [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+    ];
+    let engine = Arc::new(fake(&root.0, &answering("0.1", ROWS_LINE), &organizations));
+    let mut tasks = tokio::task::JoinSet::new();
+    for organization in organizations {
+        for _ in 0..QUEUE {
+            let engine = engine.clone();
+            tasks.spawn(async move {
+                let outcome = engine
+                    .execute(&fake_run(organization), Duration::from_millis(1800))
+                    .await;
+                (organization, outcome)
+            });
+        }
+    }
+    let mut completed = std::collections::BTreeMap::<&str, usize>::new();
+    while let Some(joined) = tasks.join_next().await {
+        let (organization, outcome) = joined.unwrap();
+        match outcome {
+            Ok(result) => {
+                assert_eq!(result.rows, vec![vec![json!("1140000")]]);
+                *completed.entry(organization).or_default() += 1;
+            }
+            // Never a number: expired in the queue or past the deadline.
+            Err(QueryError::Failed(Failure::QueueExpired | Failure::Deadline)) => {}
+            Err(other) => panic!("{organization}: {other:?}"),
+        }
+    }
+    let stats = engine.stats();
+    assert_eq!(stats.rejected, 0, "{stats:?}");
+    assert_eq!(stats.peak_task_running, 4);
+    assert_eq!(stats.peak_organization_running, 2);
+    let shares: Vec<usize> = organizations
+        .iter()
+        .map(|organization| completed.get(organization).copied().unwrap_or(0))
+        .collect();
+    let (least, most) = (*shares.iter().min().unwrap(), *shares.iter().max().unwrap());
+    assert!(least >= 5, "every organization progresses: {shares:?}");
+    assert!(
+        most <= 2 * least,
+        "no organization starves another: {shares:?}"
+    );
+    assert!(scratch_is_empty(&root.0));
+}

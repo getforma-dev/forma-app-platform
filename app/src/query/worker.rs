@@ -40,7 +40,7 @@
 use crate::{
     admission::{self, digest},
     storage::QueryRun,
-    supervise::{run_confined, Confinement, Killed},
+    supervise::{run_confined, run_confined_until, Confinement, Killed},
 };
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
@@ -189,6 +189,10 @@ pub struct AdmissionStats {
     pub peak_organization_running: usize,
     pub rejected: usize,
     pub launched: usize,
+    /// APP-024: dispatched children killed because their caller went away.
+    pub cancelled: usize,
+    /// APP-024: admitted runs whose authority was refused after the wait.
+    pub reauthorization_refused: usize,
 }
 
 #[derive(Default)]
@@ -352,6 +356,22 @@ impl Engine {
         self.running.lock().unwrap_or_else(|e| e.into_inner()).stats
     }
 
+    /// Holds one of `organization`'s slots (and a task slot) until dropped,
+    /// as a running child would: the campaigns' deterministic queue wait.
+    #[cfg(test)]
+    pub(crate) async fn occupy(&self, organization: &str) -> impl Send {
+        self.admit(organization, Instant::now() + INTERACTIVE_DEADLINE)
+            .await
+            .expect("a free slot")
+    }
+
+    /// Children counted as running now, and the task permits free now.
+    #[cfg(test)]
+    pub(crate) fn running_now(&self) -> (usize, usize) {
+        let running = self.running.lock().unwrap_or_else(|e| e.into_inner()).task;
+        (running, self.task.available_permits())
+    }
+
     /// The cached path of a run's revision (inside its organization's cache).
     pub fn cached_path(&self, run: &QueryRun) -> PathBuf {
         let source = run
@@ -495,7 +515,9 @@ impl Engine {
     /// Emits one `query.dispatch` log line per child launched, or one
     /// `query.refused_before_dispatch` line when no child runs (APP-076 G6);
     /// a launched child that yields no result adds one
-    /// `query.failed_after_dispatch` line with its code (B1 review m4).
+    /// `query.failed_after_dispatch` line with its code (B1 review m4), and
+    /// a dispatched run whose caller went away adds one
+    /// `query.cancelled_after_dispatch` line instead (APP-024).
     pub async fn execute(
         &self,
         run: &QueryRun,
@@ -503,14 +525,67 @@ impl Engine {
     ) -> Result<WorkerResult, QueryError> {
         let started = Instant::now();
         let until = started + deadline.min(INTERACTIVE_DEADLINE);
-        let refused = |error: QueryError| {
-            log_refused_before_dispatch(run, refusal_code(&error), started.elapsed());
-            error
-        };
         let slot = self
             .admit(run.organization(), until)
             .await
-            .map_err(refused)?;
+            .map_err(|error| refused_before(run, error, started))?;
+        self.launch(run, slot, started, until).await
+    }
+
+    /// APP-024 (ADR-009 D9.7, design §6.3): [`Engine::execute`] with the
+    /// run's authority checked again **after** its wait for a slot and before
+    /// any cached source reaches a child. A run authorized before a
+    /// revocation (entitlement, membership, epoch, grant or binding) that
+    /// waited in its organization's queue meanwhile never launches: its slot
+    /// is freed at once and the authority's own refusal is returned (the
+    /// outer `Err`, which routes answer as they answer that refusal: the
+    /// uniform 404 for `Denied`). The check is bounded by the same deadline;
+    /// one that outlasts it is [`Failure::QueueExpired`].
+    pub async fn execute_reauthorized(
+        &self,
+        run: &QueryRun,
+        deadline: Duration,
+        authority: Authority<'_>,
+    ) -> Reauthorized {
+        let started = Instant::now();
+        let until = started + deadline.min(INTERACTIVE_DEADLINE);
+        let slot = match self.admit(run.organization(), until).await {
+            Ok(slot) => slot,
+            Err(error) => return Ok(Err(refused_before(run, error, started))),
+        };
+        match timeout_at(until, authority).await {
+            Err(_) => {
+                return Ok(Err(refused_before(
+                    run,
+                    QueryError::Failed(Failure::QueueExpired),
+                    started,
+                )))
+            }
+            Ok(Err(error)) => {
+                drop(slot);
+                self.running
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .stats
+                    .reauthorization_refused += 1;
+                log_refused_before_dispatch(run, "reauthorization_refused", started.elapsed());
+                return Err(error);
+            }
+            Ok(Ok(())) => {}
+        }
+        Ok(self.launch(run, slot, started, until).await)
+    }
+
+    /// An admitted run: its cached source checked, its scratch made and its
+    /// child dispatched ([`Engine::dispatch`]).
+    async fn launch(
+        &self,
+        run: &QueryRun,
+        slot: Slot,
+        started: Instant,
+        until: Instant,
+    ) -> Result<WorkerResult, QueryError> {
+        let refused = |error: QueryError| refused_before(run, error, started);
         if run.source().is_some() {
             self.ensure_cached(run, until).await.map_err(refused)?;
         }
@@ -577,16 +652,24 @@ impl Engine {
             duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             "engine child dispatched"
         );
+        let cancelled = Cancelled {
+            event: "query.cancelled_after_dispatch",
+            organization: run.organization().to_owned(),
+            app: run.app().to_owned(),
+            work: run.work().to_owned(),
+            view: Some(run.view().to_owned()),
+            started,
+        };
         let finished = async {
-            let outcome = self.run_child(&scratch.0, bytes).await;
-            drop(scratch);
-            drop(slot);
-            let output = outcome.map_err(|killed| {
-                QueryError::Failed(match killed {
-                    Killed::Deadline => Failure::Deadline,
-                    _ => Failure::Killed,
-                })
-            })?;
+            let output = self
+                .dispatch(slot, scratch, bytes, cancelled)
+                .await
+                .map_err(|killed| {
+                    QueryError::Failed(match killed {
+                        Killed::Deadline => Failure::Deadline,
+                        _ => Failure::Killed,
+                    })
+                })?;
             // The parent enforces the interactive deadline too: an answer that
             // arrives late is withheld, whatever the child reported (review m1).
             if Instant::now() > until + LATE_GRACE {
@@ -643,16 +726,24 @@ impl Engine {
             work_id = run.work(),
             "record projection child dispatched"
         );
-        let outcome = self.run_child(&scratch.0, bytes).await;
-        drop(scratch);
-        drop(slot);
-        let output = outcome.map_err(|e| {
-            QueryError::Failed(if matches!(e, Killed::Deadline) {
-                Failure::Deadline
-            } else {
-                Failure::Killed
-            })
-        })?;
+        let cancelled = Cancelled {
+            event: "record_components.cancelled_after_dispatch",
+            organization: run.organization().to_owned(),
+            app: run.app().to_owned(),
+            work: run.work().to_owned(),
+            view: None,
+            started,
+        };
+        let output = self
+            .dispatch(slot, scratch, bytes, cancelled)
+            .await
+            .map_err(|e| {
+                QueryError::Failed(if matches!(e, Killed::Deadline) {
+                    Failure::Deadline
+                } else {
+                    Failure::Killed
+                })
+            })?;
         if Instant::now() > until + LATE_GRACE {
             return Err(QueryError::Failed(Failure::Deadline));
         }
@@ -662,7 +753,64 @@ impl Engine {
         super::record_components::parse_result(run, parameters, &output.stdout)
     }
 
+    /// APP-024 cancellation (ADR-009 D9.14: client disconnect). The child
+    /// runs in its own task, which owns the run's slot and scratch. While the
+    /// caller waits, nothing changes. When the caller's future is dropped
+    /// (the browser aborted the request or closed the connection, the
+    /// handler deadline passed, or a page render was abandoned), the task
+    /// kills **and reaps** the child, then removes its scratch with any
+    /// temporary spill in it, then frees the slot, in that order, so the
+    /// next admitted run never shares memory or temporary space with a
+    /// cancelled one. It then counts the cancellation and writes the run's
+    /// one terminal line.
+    async fn dispatch(
+        &self,
+        slot: Slot,
+        scratch: Scratch,
+        request: Vec<u8>,
+        cancelled: Cancelled,
+    ) -> Result<crate::supervise::ConfinedOutput, Killed> {
+        let mut command = Command::new(&self.settings.program);
+        command.args(&self.settings.args).current_dir(&scratch.0);
+        let confinement = self.confinement();
+        let running = self.running.clone();
+        // Dropping `_caller` (with the caller's future) completes `gone`.
+        let (_caller, gone) = tokio::sync::oneshot::channel::<()>();
+        let task = tokio::spawn(async move {
+            let outcome = run_confined_until(command, Cursor::new(request), &confinement, async {
+                let _ = gone.await;
+            })
+            .await;
+            drop(scratch);
+            drop(slot);
+            if outcome.is_none() {
+                running
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .stats
+                    .cancelled += 1;
+                cancelled.log();
+            }
+            outcome
+        });
+        match task.await {
+            Ok(Some(outcome)) => outcome,
+            // The caller is still here, so neither happens in practice.
+            Ok(None) | Err(_) => Err(Killed::Crashed),
+        }
+    }
+
+    fn confinement(&self) -> Confinement {
+        Confinement {
+            rss_limit_bytes: self.settings.rss_limit_bytes,
+            deadline: self.settings.backstop,
+            nofile: 64,
+            core: 0,
+        }
+    }
+
     /// The confined engine child with one request; its raw output.
+    #[cfg(test)]
     pub(crate) async fn run_child(
         &self,
         scratch: &Path,
@@ -670,15 +818,48 @@ impl Engine {
     ) -> Result<crate::supervise::ConfinedOutput, Killed> {
         let mut command = Command::new(&self.settings.program);
         command.args(&self.settings.args).current_dir(scratch);
-        let confinement = Confinement {
-            rss_limit_bytes: self.settings.rss_limit_bytes,
-            deadline: self.settings.backstop,
-            nofile: 64,
-            core: 0,
-        };
-        run_confined(command, Cursor::new(request), &confinement).await
+        run_confined(command, Cursor::new(request), &self.confinement()).await
     }
 }
+
+/// The identities of a dispatched run, for its cancellation line.
+struct Cancelled {
+    event: &'static str,
+    organization: String,
+    app: String,
+    work: String,
+    view: Option<String>,
+    started: Instant,
+}
+impl Cancelled {
+    fn log(&self) {
+        tracing::info!(
+            event = self.event,
+            code = "cancelled",
+            organization_id = self.organization.as_str(),
+            app_id = self.app.as_str(),
+            work_id = self.work.as_str(),
+            view_id = self.view.as_deref().unwrap_or(""),
+            duration_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "caller gone: child killed and reaped, scratch removed, slot freed"
+        );
+    }
+}
+
+/// Logs a refusal before any child ran and hands the error back.
+fn refused_before(run: &QueryRun, error: QueryError, started: Instant) -> QueryError {
+    log_refused_before_dispatch(run, refusal_code(&error), started.elapsed());
+    error
+}
+
+/// APP-024: the run's authority, checked again after admission
+/// ([`Engine::execute_reauthorized`]); `Err` is the storage refusal.
+pub type Authority<'a> = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<(), crate::storage::Error>> + Send + 'a>,
+>;
+/// The outer `Err` is the authority's refusal after the wait (nothing ran);
+/// the inner result is the execution's.
+pub type Reauthorized = Result<Result<WorkerResult, QueryError>, crate::storage::Error>;
 
 /// The stable code of an engine refusal, for the dispatch log.
 pub fn refusal_code(error: &QueryError) -> &'static str {
