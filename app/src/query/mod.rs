@@ -17,7 +17,9 @@ pub mod worker;
 
 pub use receipt::QueryReceipt;
 pub use routes::{Executor, Work};
-pub use worker::{AdmissionStats, Engine, EngineSettings, Failure, QueryError, WorkerResult};
+pub use worker::{
+    AdmissionStats, Authority, Engine, EngineSettings, Failure, QueryError, WorkerResult,
+};
 
 #[cfg(test)]
 pub(crate) mod tests;

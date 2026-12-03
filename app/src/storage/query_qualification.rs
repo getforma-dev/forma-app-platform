@@ -1269,6 +1269,82 @@ async fn campaign() {
             REVISION,
         ],
     );
+    // --- APP-024: trial entitlement at admission and after the queue wait ---
+    let entitlement = |status: &str| {
+        let revoked_at = if status == "revoked" { "now()" } else { "NULL" };
+        fixture.sql(
+            &format!(
+                "UPDATE genui.entitlements SET status='{status}',revoked_at={revoked_at} WHERE organization_id='{ORG}' AND principal_id='{}'",
+                super::definition_qualification::AUTHOR
+            ),
+            "genui",
+        );
+    };
+    let trial_run = stores
+        .data
+        .run_query(&latency_member, APP, latency_work, "total", &window())
+        .await
+        .unwrap();
+    let launched = engine.stats().launched;
+    // Both of the organization's slots are held, so the run waits; its trial
+    // is revoked while it waits; then the slots come free.
+    let held = vec![engine.occupy(ORG).await, engine.occupy(ORG).await];
+    let revoke_while_waiting = async {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        tokio::task::block_in_place(|| entitlement("revoked"));
+        drop(held);
+    };
+    let (waited, ()) = tokio::join!(
+        engine.execute_reauthorized(
+            &trial_run,
+            DEADLINE,
+            crate::query::routes::reauthorize(&stores.data, &latency_member, &trial_run),
+        ),
+        revoke_while_waiting
+    );
+    assert!(matches!(waited, Err(Error::Denied)), "{waited:?}");
+    assert_eq!(engine.stats().launched, launched, "nothing launched");
+    assert!(engine.stats().reauthorization_refused >= 1);
+    // An inactive trial is refused before any slot: no run to admit.
+    assert_eq!(
+        stores
+            .data
+            .run_query(&latency_member, APP, latency_work, "total", &window())
+            .await
+            .map(|_| ()),
+        Err(Error::Denied)
+    );
+    entitlement("expired");
+    assert_eq!(
+        stores
+            .data
+            .run_query(&latency_member, APP, latency_work, "total", &window())
+            .await
+            .map(|_| ()),
+        Err(Error::Denied)
+    );
+    assert_eq!(engine.stats().launched, launched, "nothing launched");
+    entitlement("active");
+    let current = stores
+        .data
+        .run_query(&latency_member, APP, latency_work, "total", &window())
+        .await
+        .unwrap();
+    let ran = engine
+        .execute_reauthorized(
+            &current,
+            DEADLINE,
+            crate::query::routes::reauthorize(&stores.data, &latency_member, &current),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(ran.rows, vec![vec![json!("1140000")]]);
+    check(
+        &mut checks,
+        "trial_entitlement_at_admission_and_after_the_queue_wait (APP-024, ADR-003, ADR-009 D9.7): a run authorized under an active trial that waits for one of its organization's two engine slots, and whose trial is revoked while it waits, is checked again once admitted and before any cached source reaches a child: Denied, no child launched, the slot freed; a revoked or an expired trial is refused by Data::run_query before any engine slot; once the trial is active again the same member's run executes and returns 1,140,000",
+    );
+
     let mut full = Vec::new();
     for _ in 0..20 {
         let started = Instant::now();
@@ -1287,6 +1363,42 @@ async fn campaign() {
         full.push(started.elapsed());
     }
     full.sort();
+    // APP-024 review: the member's path as the routes run it now, with the
+    // reauthorization after admission (one more fenced transaction while the
+    // run holds its engine slot), and that recheck alone.
+    let mut reauthorized = Vec::new();
+    let mut recheck = Vec::new();
+    for _ in 0..20 {
+        let started = Instant::now();
+        let run = stores
+            .data
+            .run_query(&latency_member, APP, latency_work, "total", &window())
+            .await
+            .unwrap();
+        let result = engine
+            .execute_reauthorized(
+                &run,
+                DEADLINE,
+                crate::query::routes::reauthorize(&stores.data, &latency_member, &run),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        stores
+            .data
+            .release_result(&latency_member, &run)
+            .await
+            .unwrap();
+        receipt::build(&run, &result).unwrap();
+        reauthorized.push(started.elapsed());
+        let started = Instant::now();
+        crate::query::routes::reauthorize(&stores.data, &latency_member, &run)
+            .await
+            .unwrap();
+        recheck.push(started.elapsed());
+    }
+    reauthorized.sort();
+    recheck.sort();
     let ms = |d: Duration| (d.as_secs_f64() * 10_000.0).round() / 10.0;
     let run = stores
         .data
@@ -1302,11 +1414,23 @@ async fn campaign() {
             "p95": ms(crate::query::tests::percentile(&full, 95.0)),
             "max": ms(*full.last().unwrap()),
         },
+        "reauthorized_path_wall_ms": {
+            "samples": reauthorized.len(),
+            "p50": ms(crate::query::tests::percentile(&reauthorized, 50.0)),
+            "p95": ms(crate::query::tests::percentile(&reauthorized, 95.0)),
+            "max": ms(*reauthorized.last().unwrap()),
+        },
+        "reauthorization_check_ms": {
+            "samples": recheck.len(),
+            "p50": ms(crate::query::tests::percentile(&recheck, 50.0)),
+            "p95": ms(crate::query::tests::percentile(&recheck, 95.0)),
+            "max": ms(*recheck.last().unwrap()),
+        },
     });
     println!("APP012 latency: {latency}");
     check(
         &mut checks,
-        "per-request latency measured: run_query + engine child + release_result + receipt, and the child alone sequentially and in waves of two",
+        "per-request latency measured: run_query + engine child + release_result + receipt, the same with the APP-024 reauthorization after admission and that recheck alone, and the child alone sequentially and in waves of two",
     );
     assert!(matches!(
         engine.execute(&run, Duration::from_millis(1)).await,
