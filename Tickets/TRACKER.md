@@ -165,7 +165,7 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 158 | [APP-158: Place an admitted records list with authoritative scoped filters](0-backlog/APP-158.md) | [PH09](phases/PH09.md) | S15 | UX | P1 | L | Backlog | APP-144, APP-155, APP-020, APP-025 |
 | 159 | [APP-159: Compute bounded authorized record summaries, trends and rankings](0-backlog/APP-159.md) | [PH09](phases/PH09.md) | S15 | QRY | P1 | L | Backlog | APP-158, APP-021, APP-023, APP-024 |
 | 160 | [APP-160: Qualify one composed reference app across canvas, page and sharing](0-backlog/APP-160.md) | [PH09](phases/PH09.md) | S15 | UX | P1 | L | Backlog | APP-154, APP-155, APP-156, APP-157, APP-158, APP-159 |
-| 161 | [APP-161: Spike — measure idle app costs and decide safe sleep/wake architecture](0-backlog/APP-161.md) | [PH09](phases/PH09.md) | S15 | OPS | P2 | M | Backlog | APP-140, APP-154 |
+| 161 | [APP-161: Spike — measure idle app costs and decide safe sleep/wake architecture](3-in-review/APP-161.md) | [PH09](phases/PH09.md) | S15 | OPS | P2 | M | In review | APP-140, APP-154 |
 | 162 | [APP-162: Workspace name/link entry and explicit switch on sign-in](4-done/APP-162.md) | [PH08](phases/PH08.md) | S14 | IAM | P0 | M | Done | APP-009 |
 | 163 | [APP-163: Find my workspaces after verified email discovery](9-blocked/APP-163.md) | [PH08](phases/PH08.md) | S14 | IAM | P1 | L | Blocked | APP-162 |
 | 164 | [APP-164: Authenticated workspace chooser and safe session switching](0-backlog/APP-164.md) | [PH08](phases/PH08.md) | S14 | IAM | P1 | L | Backlog | APP-162, APP-163 |
@@ -251,4 +251,8 @@ Generated from ticket Markdown. Edit the tickets, then run `python3 Tickets/_too
 | 250 | [APP-241: Live third-party client runs: the OpenAI Responses client and a live Slack act](0-backlog/APP-241.md) | [PH08](phases/PH08.md) | S14 | AI | P2 | S | Backlog | None |
 | 251 | [APP-242: Participation validation rules: matches rankings require one entry per creator; transition creates cannot write key fields](0-backlog/APP-242.md) | [PH09](phases/PH09.md) | S15 | FND | P1 | M | Backlog | APP-236 |
 | 252 | [APP-246: Erase follow-ups outside the database: the note in task results and the invitation input secret's two puts](0-backlog/APP-246.md) | [PH09](phases/PH09.md) | S15 | IAM | P1 | S | Backlog | APP-230 |
+| 253 | [APP-247: Readiness compares each pool once a tick, not twice on every second tick](0-backlog/APP-247.md) | [PH09](phases/PH09.md) | S15 | OPS | P2 | S | Backlog | APP-216 |
+| 254 | [APP-248: Readiness helper: measure what each run costs on the task, then stop repeating the service's own database check](0-backlog/APP-248.md) | [PH09](phases/PH09.md) | S15 | OPS | P2 | M | Backlog | APP-216 |
+| 255 | [APP-249: The first query after a restart: one fetch for each revision, with its own deadline, a retry answer and a bounded cache](0-backlog/APP-249.md) | [PH09](phases/PH09.md) | S15 | OPS | P2 | M | Backlog | APP-024 |
+| 256 | [APP-250: One set of honest wait states for an app page: getting ready, try again, access ended, offline, service restarting](0-backlog/APP-250.md) | [PH09](phases/PH09.md) | S15 | OPS | P2 | M | Backlog | APP-161 |
 | 258 | [APP-252: Record the drafter on the definition revision and refuse a self-approval at publication](0-backlog/APP-252.md) | [PH09](phases/PH09.md) | S15 | FND | P2 | M | Backlog | APP-180, APP-222 |
