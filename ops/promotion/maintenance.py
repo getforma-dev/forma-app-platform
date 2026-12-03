@@ -449,6 +449,7 @@ def main(argv=None):
     parser.add_argument('--reconcile-bootstrap-create-rejection',action='store_true',help='Only the verified bootstrap-SSM CreateChangeSet rejection; no replay or general unknown-outcome bypass')
     parser.add_argument('--output',type=Path,help='restore-after-failed-migration, read-schema-version: a new private plan/result file, never overwritten')
     parser.add_argument('--apply',action='store_true',help='restore-after-failed-migration: perform the reviewed restore; without it, plan only')
+    parser.add_argument('--fresh-read',metavar='READ_ID',help='read-schema-version: a previous attempt on the same reviewed state with a known unclassifiable result; new read tasks replace its tasks')
     args=parser.parse_args(argv)
     restore=args.command=='restore-after-failed-migration'
     schema_read=args.command=='read-schema-version'  # APP-201: read-only, lock-aware
@@ -457,9 +458,16 @@ def main(argv=None):
         parser.error('--apply belongs to restore-after-failed-migration')
     if not private and args.output:
         parser.error('--output belongs to restore-after-failed-migration and read-schema-version')
+    if not schema_read and args.fresh_read:
+        parser.error('--fresh-read belongs to read-schema-version')
     if private and not (args.output and args.expected_state_sha256):
         parser.error(args.command+' needs --output and --expected-state-sha256')
     output=None
+    read_id=None
+    if schema_read:
+        # Chosen here so that a refusal still names the attempt's receipts (review of PR #168).
+        from .schema_read import new_read_id
+        read_id=new_read_id()
     try:
         if private:
             # Reserve the private output before any AWS work; never overwrite an attempt.
@@ -480,7 +488,7 @@ def main(argv=None):
                 result=release_rolled_back_execution(runner,args.expected_state_sha256)
             elif schema_read:
                 from .schema_read import read
-                detail=read(runner,args.expected_state_sha256)
+                detail=read(runner,args.expected_state_sha256,read_id=read_id,fresh_read=args.fresh_read)
                 output.write(encoded(detail));output.flush();os.fsync(output.fileno());output.close()
                 result=detail['public']
             elif restore:
@@ -499,12 +507,14 @@ def main(argv=None):
                 failure={'status':'refused-or-outcome-unknown',
                     'instruction':'Inspect the lock, journal and '+('read' if schema_read else 'restore')+' receipts before any retry; nothing is repeated automatically.'}
                 if isinstance(error,Refused):failure['reason']=str(error)
+                if schema_read:failure.update(read_id=read_id,receipt_prefix='promotions/<promotion id>/schema-read-'+read_id+'/')
                 output.seek(0);output.truncate()
                 output.write(encoded(failure))
                 output.flush();os.fsync(output.fileno());output.close()
             except OSError:
                 pass
-        print('Maintenance refused or outcome unresolved. Keep the lock and inspect private receipts.',file=sys.stderr);return 1
+        print('Maintenance refused or outcome unresolved. Keep the lock and inspect private receipts.'
+              +(' Schema read attempt '+read_id+'.' if schema_read else ''),file=sys.stderr);return 1
 
 
 if __name__=='__main__':raise SystemExit(main())

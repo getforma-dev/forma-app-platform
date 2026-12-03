@@ -6,6 +6,7 @@ guards, the migration-stopped proof, the two verify-catalog RunTasks composed by
 window_requests, the receipts and the to/from/neither outcome.
 """
 import copy
+from datetime import timedelta
 import json
 import os
 from pathlib import Path
@@ -19,12 +20,16 @@ from ops.promotion import guards, schema_read, schema_release
 from ops.promotion import test_schema_release as schema_tests
 from ops.promotion.maintenance import main as maintenance_main
 from ops.promotion.state import Refused, digest
-from ops.promotion.test_runner import fixture as runner_fixture
+from ops.promotion.test_github import run as workflow_run
+from ops.promotion.test_runner import NOW, fixture as runner_fixture
 
 LOGS = {'logDriver': 'awslogs', 'options': {'awslogs-group': '/forma/operator', 'awslogs-region': guards.REGION,
                                              'awslogs-stream-prefix': 'operator'}}
 CLUSTER = f'arn:aws:ecs:{guards.REGION}:{guards.ACCOUNT}:cluster/beta'
 READ_ID = '3c4d5e6f-7081-4a92-b3c4-d5e6f7081a92'
+OTHER_READ_ID = '9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d'
+# The original workflow run ended, its credentials expired: the restore plan's fence.
+FINISHED = dict(workflow_run(), status='completed', updated_at=(NOW - timedelta(minutes=66)).isoformat())
 # Every AWS operation the read may call; anything else is a mutation it must never make.
 READS = {'get_caller_identity', 'describe_stacks', 'get_template', 'describe_task_definition', 'describe_services', 'list_tasks',
          'describe_tasks', 'get_schedule', 'describe_target_health', 'get_log_events'}
@@ -86,6 +91,7 @@ class ReadTests(unittest.TestCase):
         self.run_error = set(); self.image_digest = None; self.listed = {'RUNNING': [], 'STOPPED': []}
         self.listed_status = {}; self.migration_answer = None; self.list_token = None; self.on_run = None
         self.tasks = {}; self.run_requests = []; self.run_answer = None
+        self.run = FINISHED; self.run_reads = []; self.log_error = set(); self.describe_error = set()
         aws.phase = 'operator'; self.install(); self.offset = len(aws.calls)
         self.state_bytes = self.s3.objects['beta/state.json']; self.keys = set(self.s3.objects)
 
@@ -110,6 +116,7 @@ class ReadTests(unittest.TestCase):
                                    'startedBy': a['startedBy'], 'lastStatus': 'PROVISIONING'}], 'failures': []}
             if s == 'ecs' and o == 'describe_tasks' and a['tasks'][0] in self.tasks:
                 side = self.tasks[a['tasks'][0]]; status = self.task_status[side]
+                if side in self.describe_error: raise TimeoutError('synthetic throttled DescribeTasks')
                 code, _ = self.results[side]
                 container = {'name': 'operator', 'image': live['parameters']['OperatorImageDigest'],
                              'imageDigest': self.image_digest or self.fixture.manifest['images']['operator']['index_digest'],
@@ -131,13 +138,20 @@ class ReadTests(unittest.TestCase):
             if s == 'logs' and o == 'get_log_events':
                 assert a['logGroupName'] == '/forma/operator' and a['logStreamName'].startswith('operator/operator/')
                 side = next(v for k, v in self.tasks.items() if a['logStreamName'].endswith(k.rsplit('/', 1)[-1]))
+                if side in self.log_error:
+                    error = RuntimeError('synthetic missing log stream')
+                    error.response = {'Error': {'Code': 'ResourceNotFoundException'}}
+                    raise error
                 _, result = self.results[side]
                 return {'events': [{'message': 'starting'}] + ([{'message': json.dumps(result)}] if result is not None else [])}
             return original(s, o, a)
         aws._call = transport
 
-    def read(self, expected=None):
-        return schema_read.read(self.runner, expected or digest(self.store.load()), read_id=READ_ID)
+    def read(self, expected=None, read_id=READ_ID, fresh_read=None):
+        def read_run(path):
+            self.run_reads.append(path)
+            return self.run
+        return schema_read.read(self.runner, expected or digest(self.store.load()), read_id=read_id, read_run=read_run, fresh_read=fresh_read)
 
     def calls(self):
         return self.aws.calls[self.offset:]
@@ -148,8 +162,8 @@ class ReadTests(unittest.TestCase):
     def new_keys(self):
         return sorted(set(self.s3.objects) - self.keys)
 
-    def receipt(self, name):
-        return json.loads(self.s3.objects['beta/promotions/' + self.promotion + '/schema-read-' + READ_ID + '/' + name])
+    def receipt(self, name, read_id=READ_ID):
+        return json.loads(self.s3.objects['beta/promotions/' + self.promotion + '/schema-read-' + read_id + '/' + name])
 
     def assert_held_unchanged(self):
         # The canonical state (lock, phase, journal) is byte-identical; only this read's receipts are new.
@@ -223,7 +237,9 @@ class ReadTests(unittest.TestCase):
                 self.assertEqual(proof['proof'], 'list-started-by')
                 self.assertEqual(sorted(proof['task_arns']), sorted(set(listed['RUNNING'] + listed['STOPPED'])))
                 lists = [a for _, o, a in self.calls() if o == 'list_tasks' and 'startedBy' in a]
-                self.assertEqual([a['desiredStatus'] for a in lists], ['RUNNING', 'STOPPED'])
+                # Both proofs, before the reads and again after them, list both desired statuses.
+                self.assertEqual([a['desiredStatus'] for a in lists], ['RUNNING', 'STOPPED'] * 2)
+                self.assertEqual(self.receipt('migration-stopped-after.json')['proof'], 'list-started-by')
                 self.assertEqual(self.mutations(), [('ecs', 'run_task'), ('ecs', 'run_task')])
                 self.assert_held_unchanged()
 
@@ -333,6 +349,144 @@ class ReadTests(unittest.TestCase):
                 self.assertFalse(any(k.endswith('/migration-stopped.json') for k in self.new_keys()))
                 self.assertEqual(self.s3.objects['beta/state.json'], self.state_bytes)
 
+    # --- the original run and the second proof (review of PR #168, MAJOR) ---------------------
+
+    def test_the_original_run_must_have_ended_before_any_run_task(self):
+        running = dict(FINISHED, status='in_progress')
+        recent = dict(FINISHED, updated_at=(NOW - timedelta(minutes=30)).isoformat())
+        rerun = dict(FINISHED, run_attempt=2)
+        cases = [
+            ('confirmed start, run still running', 'exit 4', running, 'original workflow must be terminal'),
+            ('confirmed start, rerun', 'exit 4', rerun, 'foreign, rerun or untrusted'),
+            # An intent: the run's RunTask may have been accepted after its client gave up.
+            ('intent, run still running', 'lost start', running, 'original workflow must be terminal'),
+            ('intent, run ended 30 minutes ago', 'lost start', recent, 'credentials are expired'),
+            ('intent, rerun', 'lost start', rerun, 'foreign, rerun or untrusted'),
+        ]
+        for name, kind, run, reason in cases:
+            with self.subTest(name=name):
+                self.held(kind); self.run = run
+                with self.assertRaisesRegex((Refused, ValueError), reason): self.read()
+                self.assertEqual(self.run_reads, ['repos/getforma-dev/forma-app-platform/actions/runs/42'])
+                self.assertEqual(self.mutations(), [])
+                self.assertFalse(any(o in ('list_tasks', 'describe_tasks') for _, o, _ in self.calls()))
+                self.assertEqual(self.new_keys(), [])
+                self.assertEqual(self.s3.objects['beta/state.json'], self.state_bytes)
+        # A known start task needs only the ended run, not the credential fence.
+        self.held('exit 4'); self.run = recent
+        self.assertEqual(self.read()['public']['outcome'], 'to')
+        self.assertEqual(self.receipt('migration-stopped.json')['original_run'], recent)
+
+    def test_a_migration_task_that_appears_or_runs_during_the_reads_refuses_the_outcome(self):
+        appeared = f'arn:aws:ecs:{guards.REGION}:{guards.ACCOUNT}:task/beta/' + 'a7' * 16
+        def appear(status):
+            def run(side):
+                if side == 'from':
+                    self.listed[status if status == 'RUNNING' else 'STOPPED'].append(appeared)
+                    self.listed_status[appeared] = status
+            return run
+        def restart(side):
+            if side == 'from': self.aws.migration.update(lastStatus='RUNNING')
+        cases = [
+            ('a stopped task appears', 'lost start', appear('STOPPED'), 'a migration task appeared'),
+            ('a running task appears', 'lost start', appear('RUNNING'), 'migration task has not stopped'),
+            ('the start task is no longer stopped', 'exit 4', restart, 'migration task has not stopped'),
+        ]
+        for name, kind, on_run, reason in cases:
+            with self.subTest(name=name):
+                self.held(kind); self.on_run = on_run
+                with self.assertRaisesRegex(Refused, reason): self.read()
+                self.assertEqual(self.mutations(), [('ecs', 'run_task'), ('ecs', 'run_task')])
+                outcome = self.receipt('outcome.json')
+                self.assertEqual((outcome['status'], outcome['outcome']), ('migration-not-proved-stopped', None))
+                self.assertFalse(any(k.endswith('/migration-stopped-after.json') for k in self.new_keys()))
+                self.assert_held_unchanged()
+        # A stopped task that ages out of the listing between the proofs still proves nothing ran.
+        gone = f'arn:aws:ecs:{guards.REGION}:{guards.ACCOUNT}:task/beta/' + 'd4' * 16
+        self.held('lost start'); self.listed = {'RUNNING': [], 'STOPPED': [gone]}; self.listed_status = {gone: 'STOPPED'}
+        self.on_run = lambda side: side == 'from' and self.listed.update(STOPPED=[])
+        self.assertEqual(self.read()['public']['outcome'], 'to')
+        self.assertEqual(self.receipt('migration-stopped-after.json')['task_arns'], [])
+
+    # --- receipts on AWS failures and reviewed fresh reads (review of PR #168, MINORs) ----------
+
+    def test_a_missing_log_stream_or_a_failed_observation_still_leaves_receipts(self):
+        self.held('exit 4'); self.log_error = {'to'}
+        with self.assertRaisesRegex(Refused, 'cannot be classified'): self.read()
+        self.assertEqual(self.receipt('outcome.json')['status'], 'unclassified')
+        self.assertIsNone(self.receipt('to-stopped.json')['result'])
+        self.assertTrue(all(w[2] == schema_read.LOG_RETRY_CODES for w in self.aws.waits if w[0] == 'get_log_events'))
+        self.assert_held_unchanged()
+        # A container that did not exit by itself printed nothing: its log is not read.
+        self.held('exit 4'); self.stop_code['to'] = 'TaskFailedToStart'
+        with self.assertRaisesRegex(Refused, 'cannot be classified'): self.read()
+        logs = [a['logStreamName'] for _, o, a in self.calls() if o == 'get_log_events']
+        self.assertEqual(len(logs), 1); self.assertTrue(logs[0].endswith('c3' * 16))
+        # A DescribeTasks failure during the wait is recorded before the refusal.
+        self.held('exit 4'); self.describe_error = {'to'}
+        with self.assertRaisesRegex(Refused, 'could not be observed'): self.read()
+        self.assertEqual(self.receipt('to-outcome.json')['status'], 'observation-failed')
+        self.assertEqual(self.mutations(), [('ecs', 'run_task')])
+        self.assert_held_unchanged()
+
+    def test_a_fresh_read_replaces_only_a_known_unclassifiable_attempt(self):
+        def tokens():
+            return [r['clientToken'] for r in self.run_requests]
+        # An unclassifiable attempt (a read task that failed to start) qualifies: new tokens, new tasks.
+        self.held('exit 4'); self.stop_code['to'] = 'TaskFailedToStart'
+        with self.assertRaisesRegex(Refused, 'cannot be classified'): self.read()
+        first = tokens(); self.stop_code['to'] = 'EssentialContainerExited'
+        result = self.read(read_id=OTHER_READ_ID, fresh_read=READ_ID)
+        self.assertEqual(result['public']['outcome'], 'to')
+        self.assertEqual(len(set(tokens())), 4); self.assertEqual(tokens()[:2], first)
+        self.assertEqual(self.receipt('outcome.json', OTHER_READ_ID)['fresh_read']['status'], 'unclassified')
+        # A RunTask response that named no task qualifies too.
+        self.held('exit 4'); self.run_answer = lambda a: {'tasks': [], 'failures': [{'reason': 'RESOURCE:ENI'}]}
+        with self.assertRaisesRegex(Refused, 'did not start as one known task'): self.read()
+        self.run_answer = None
+        self.assertEqual(self.read(read_id=OTHER_READ_ID, fresh_read=READ_ID)['public']['outcome'], 'to')
+        self.assertEqual(self.receipt('migration-stopped.json', OTHER_READ_ID)['fresh_read']['status'], 'run-task-failed')
+        # Anything else refuses before any RunTask: an unknown RunTask outcome, a task not stopped in time,
+        # a classified read, an attempt that does not exist and a malformed id.
+        for name, setup, fresh, reason in [
+            ('unknown RunTask outcome', lambda: self.run_error.add('to'), READ_ID, 'no known unclassifiable result'),
+            ('not stopped in time', lambda: self.task_status.update(to='RUNNING'), READ_ID, 'no known unclassifiable result'),
+            ('classified read', 'classified', READ_ID, 'no known unclassifiable result'),
+            ('no such attempt', None, OTHER_READ_ID, 'no known unclassifiable result'),
+            ('malformed id', None, 'not-a-read', 'invalid previous read id'),
+        ]:
+            with self.subTest(name=name):
+                self.held('exit 4')
+                if setup == 'classified':
+                    self.assertEqual(self.read()['public']['outcome'], 'to')
+                elif setup:
+                    setup()
+                    with self.assertRaises(Refused): self.read()
+                    self.run_error = set(); self.task_status['to'] = 'STOPPED'
+                runs = len(self.run_requests)
+                with self.assertRaisesRegex(Refused, reason): self.read(read_id='5b6c7d8e-9fa0-4b1c-8d2e-3f4a5b6c7d8e', fresh_read=fresh)
+                self.assertEqual(len(self.run_requests), runs)
+                self.assertEqual(self.s3.objects['beta/state.json'], self.state_bytes)
+
+    def test_a_fresh_read_refuses_an_attempt_on_another_reviewed_state(self):
+        self.held('exit 4'); self.stop_code['to'] = 'TaskFailedToStart'
+        with self.assertRaisesRegex(Refused, 'cannot be classified'): self.read()
+        self.store.load(); self.store.change(lambda d: d.update(note='reviewed again'))
+        runs = len(self.run_requests)
+        with self.assertRaisesRegex(Refused, 'another reviewed state'): self.read(read_id=OTHER_READ_ID, fresh_read=READ_ID)
+        self.assertEqual(len(self.run_requests), runs)
+
+    def test_only_a_boolean_read_only_and_an_integer_version_match(self):
+        def side(result):
+            return schema_read.side_outcome({'stop_code': 'EssentialContainerExited', 'exit_code': 0, 'result': result}, 1)
+        self.assertEqual(side(catalog(1)), 'match')
+        self.assertIsNone(side(dict(catalog(1), read_only=1)))
+        self.assertIsNone(side(dict(catalog(1), catalog_version=True)))
+        self.assertIsNone(side(dict(catalog(1), catalog_version=1.0)))
+        # Only the program's own exit counts, even with the exact printed line (logs are read only then).
+        for stop_code in ['UserInitiated', 'TaskFailedToStart', None]:
+            self.assertIsNone(schema_read.side_outcome({'stop_code': stop_code, 'exit_code': 0, 'result': catalog(1)}, 1))
+
     # --- unknown, slow or unclassifiable reads ------------------------------------------------
 
     def test_an_unknown_run_task_outcome_is_recorded_and_never_retried(self):
@@ -435,6 +589,7 @@ class ReadTests(unittest.TestCase):
              patch('ops.promotion.maintenance.Store', lambda s3, bucket, prefix: self.store), \
              patch('ops.promotion.maintenance.Runner', lambda aws, store: self.runner), \
              patch.object(schema_read, 'new_read_id', lambda: READ_ID), \
+             patch.object(schema_read, 'api', lambda _: FINISHED), \
              patch('sys.stdout') as stdout:
             code = maintenance_main(['read-schema-version', '--state-bucket', 'bucket', '--expected-state-sha256', digest(self.state),
                                      '--output', str(output)])
@@ -442,6 +597,8 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(output).st_mode), 0o600)
         written = json.loads(output.read_text())
         self.assertEqual(written['public']['outcome'], 'to')
+        self.assertEqual(written['public']['read_id'], READ_ID)
+        self.assertEqual(written['public']['receipt_prefix'], 'promotions/' + self.promotion + '/schema-read-' + READ_ID + '/')
         printed = json.loads(''.join(c.args[0] for c in stdout.write.call_args_list if c.args[0].strip()))
         self.assertEqual(printed['outcome'], 'to')
         with patch('sys.stderr'), self.assertRaises(SystemExit):
@@ -457,6 +614,22 @@ class ReadTests(unittest.TestCase):
                                                '--output', str(output) + '-actions']), 1)
         self.assertEqual(built, [])
         self.assertEqual(json.loads(Path(str(output) + '-actions').read_text())['reason'], 'the schema read is not a workflow operation')
+        # A refusal after receipts names the attempt and its receipt prefix, in the private file and on stderr.
+        self.run = dict(FINISHED, status='in_progress')
+        with patch('ops.promotion.maintenance.AWS', lambda: self.aws), \
+             patch('ops.promotion.maintenance.Store', lambda s3, bucket, prefix: self.store), \
+             patch('ops.promotion.maintenance.Runner', lambda aws, store: self.runner), \
+             patch.object(schema_read, 'new_read_id', lambda: OTHER_READ_ID), \
+             patch.object(schema_read, 'api', lambda _: self.run), patch('sys.stderr') as stderr:
+            self.assertEqual(maintenance_main(['read-schema-version', '--state-bucket', 'bucket', '--expected-state-sha256',
+                                               digest(self.state), '--output', str(output) + '-refused']), 1)
+        failure = json.loads(Path(str(output) + '-refused').read_text())
+        self.assertEqual((failure['read_id'], failure['receipt_prefix']),
+                         (OTHER_READ_ID, 'promotions/<promotion id>/schema-read-' + OTHER_READ_ID + '/'))
+        self.assertEqual(failure['reason'], 'original workflow must be terminal')
+        self.assertIn(OTHER_READ_ID, ''.join(c.args[0] for c in stderr.write.call_args_list))
+        with patch('sys.stderr'), self.assertRaises(SystemExit):
+            maintenance_main(['inspect', '--state-bucket', 'bucket', '--fresh-read', READ_ID])
 
 
 if __name__ == '__main__':

@@ -43,7 +43,7 @@ MUTATIONS = [
      "            response = aws.call('ecs', 'run_task', **request)"),
     ('RunTask started one known task', "require(not response.get('failures') and len(tasks) == 1 and task_arn(",
      "require(len(tasks) == 1 or task_arn("),
-    ('bounded wait recorded', "            self.receipt(side + '-outcome', {'status': 'not-stopped-in-time', 'task_arn': arn})\n", "\n"),
+    ('bounded wait recorded', "                self.receipt(side + '-outcome', {", "                (lambda *_: None)(side + '-outcome', {"),
     ('read task image', "require(containers[0].get('image') == image and containers[0].get('imageDigest') in digests,",
      "require(containers[0].get('image') == image,"),
     ('only the program\'s own exit counts', "if read['stop_code'] != 'EssentialContainerExited' or", "if"),
@@ -57,6 +57,23 @@ MUTATIONS = [
      "token_id = str(uuid.uuid4())"),
     ('from version in the baseline override', "[('--version', str(from_version))]", "[('--version', '1')]"),
     ('to/from classification', "('match', 'differs'): 'to', ('differs', 'match'): 'from'", "('match', 'differs'): 'from', ('differs', 'match'): 'to'"),
+    # Review of PR #168 (2026-12-02).
+    ('original run read and ended', "    original_run_ended(run, active, migrate, runner.clock())\n", "\n"),
+    ('an intent waits out the credential fence', "    if migrate['status'] == 'intent':", "    if False:"),
+    ('a confirmed start needs a completed run', "        require(run.get('status') == 'completed', 'original workflow must be terminal')", "        pass"),
+    ('second proof describes again', "        again = migration_stopped(runner, store, active, migrate, outputs['ClusterName'])", "        again = proof"),
+    ('no migration task appears between the proofs', "require(set(again['task_arns']) <= set(proof['task_arns']),", "require(True,"),
+    ('a missing log stream is retried', "retry_codes=LOG_RETRY_CODES, ", ""),
+    ('a failed log read is unknown, not an error', "        except Exception:\n            return None", "        except Refused:\n            return None"),
+    ('logs read only after the container exited by itself', "if task.get('stopCode') == 'EssentialContainerExited' else None", "if True else None"),
+    ('a failed observation is recorded', "        except Exception as error:\n            expired = isinstance(error, Refused)",
+     "        except Refused as error:\n            expired = isinstance(error, Refused)"),
+    ('read_only is a boolean', "and type(read['result']['read_only']) is bool", "and True"),
+    ('catalog version is an integer', "type(read['result']['catalog_version']) is int", "True"),
+    ('fresh read only after an unclassified outcome', "require(outcome.get('status') == 'unclassified',", "require(True,"),
+    ('fresh read only after a RunTask that named no task', "(response.get('failures') or len(response.get('tasks') or []) != 1)", "True"),
+    ('fresh read on the same reviewed state', "\n                and value.get('reviewed_state_sha256') == expected_state_sha256,", ","),
+    ('fresh read folds into the client tokens', "\n                                  + ':fresh:' + fresh['read_id']", ""),
 ]
 
 

@@ -11,17 +11,22 @@ When it runs: only while an `executing` schema migration holds the lock, with a
 journaled migration start, nothing after it, and both services stopped on the
 candidate. It is bound to the exact reviewed state hash and refuses the workflow
 roles and a GitHub Actions environment. Every other state refuses before any AWS
-call; the boundary refuses before any RunTask.
+call; the original run and the boundary refuse before any RunTask.
 
 What it does, in order:
-1. proves the stack is on the candidate with both services stopped (the same
+1. proves the original workflow run ended (review of PR #168, MAJOR): its identity and
+   `status` `completed`, read as the restore plan reads it. When the migration start is
+   only an intent, the run's RunTask may have been accepted after its client gave up, so
+   the read also waits out the 65-minute credential fence after the run ended
+   (`terminal_proof`), as abandonment and the restore do;
+2. proves the stack is on the candidate with both services stopped (the same
    boundary the restore plan reads);
-2. proves the migration task STOPPED: DescribeTasks of the start receipt's task, where
+3. proves the migration task STOPPED: DescribeTasks of the start receipt's task, where
    `MISSING` counts as stopped (a running task is never missing); or, for a start that
    is only an intent, ListTasks by `startedBy` `forma-schema-release` with both desired
    statuses, then DescribeTasks of each. A task that has not stopped refuses. It never
    stops a task: a task stopped from outside may stop on either side of its COMMIT;
-3. runs the stack's `OperatorTaskDefinition` twice, with the documented overrides
+4. runs the stack's `OperatorTaskDefinition` twice, with the documented overrides
    `verify-catalog` (the `to` catalog) and `verify-catalog-baseline` with `--version`
    set to the packet's `from` version. Each request is composed by
    infra/scripts/window_requests.py `run_task_request`, with client tokens derived from
@@ -29,7 +34,10 @@ What it does, in order:
    the same tasks. Each RunTask has an intent receipt before it and a response receipt
    after it; an unknown outcome is recorded and never retried. Each task gets a bounded
    wait; its stopped observation, exit code and printed JSON become immutable receipts;
-4. classifies: `to` when only the `to` catalog matches, `from` when only the `from`
+5. proves the migration stopped again, after both reads: no migration task may appear
+   that the first proof did not see (a stopped one may age out of the listing), and
+   every one is still STOPPED or MISSING;
+6. classifies: `to` when only the `to` catalog matches, `from` when only the `from`
    catalog matches, `neither` when both refuse their catalog, and a refusal for anything
    else (both match, another refusal, no printed result, a task stopped from outside).
 
@@ -38,9 +46,15 @@ task. Its only writes are its receipts, under
 `promotions/<promotion id>/schema-read-<attempt id>/`, each with If-None-Match. The
 reads connect as `genui_migration`, read-only, and roll back.
 
-No fence on the original workflow run: the command takes no lease and writes no state.
-The state hash is checked before the first RunTask, between the reads and at the end, so
-a run that moved the state since the operator's review refuses the outcome.
+It takes no lease and writes no state. The state hash is checked before the first
+RunTask, between the reads and at the end, so a run that moved the state since the
+operator's review refuses the outcome.
+
+`fresh_read` names a previous attempt on the same reviewed state whose result is known
+and unclassifiable (its outcome receipt says `unclassified`, or a RunTask response named
+no single task). Only then the attempt's client tokens fold in that read id, so ECS
+starts new read tasks instead of naming the failed ones again. An unknown RunTask
+outcome or a task that did not stop in time never qualifies.
 """
 import importlib.util
 import json
@@ -49,12 +63,14 @@ import re
 import uuid
 
 from . import schema_release
+from .candidate import REPOSITORY, api
 from .expiry_policy import operator_identity
+from .github import run_identity
 from .guards import ACCOUNT, IMAGE_KEYS, REGION
-from .maintenance import operation_receipt
+from .maintenance import operation_receipt, terminal_proof
 from .runner import ROOT
-from .schema_recovery import PREPARED, REQUIRED
-from .state import Refused, digest, now, require
+from .schema_recovery import PREPARED, REQUIRED, read_receipt
+from .state import Refused, digest, no_duplicates, now, require
 
 OVERRIDES = ROOT / 'app/operator/overrides.json'
 WINDOW_REQUESTS = ROOT / 'infra/scripts/window_requests.py'
@@ -66,6 +82,9 @@ LOG_EVENT_BYTES_MAX = 1024 * 1024
 LIST_MAX = 100
 STEPS = {'to': 'schema-read-to', 'from': 'schema-read-from'}
 CATALOG_REFUSED = {'refused': 'catalog_refused'}
+READ_ID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z')
+# A log stream that does not exist yet (or ever: the container never started) is not an error.
+LOG_RETRY_CODES = frozenset({'ResourceNotFoundException'})
 
 
 def new_read_id():
@@ -115,6 +134,41 @@ def held_release(state):
     migrate = next(x for x in journal if x['name'] == 'schema-migrate')
     require(journal[-1] is migrate or migrate['status'] == 'confirmed', 'only the migration start may be unresolved; reconcile the other operation')
     return active, release, migrate
+
+
+def original_run_ended(run, active, migrate, clock):
+    """The original workflow run can no longer start a migration task the proofs cannot see."""
+    if migrate['status'] == 'intent':
+        # Its RunTask may have been accepted after the client timed out: wait out its credentials.
+        terminal_proof(run, active, clock)
+    else:
+        run_identity(run, active['authorization']['run_id'], active['candidate_sha'])
+        require(run.get('status') == 'completed', 'original workflow must be terminal')
+
+
+def fresh_basis(store, promotion, expected_state_sha256, fresh_read):
+    """A previous attempt on this reviewed state with a known, unclassifiable result, or Refused."""
+    require(isinstance(fresh_read, str) and READ_ID.fullmatch(fresh_read), 'invalid previous read id')
+    prefix = 'promotions/' + promotion + '/schema-read-' + fresh_read + '/'
+    def load(name):
+        try:
+            raw = read_receipt(store, prefix + name + '.json')
+        except Refused:
+            return None
+        value = json.loads(raw, object_pairs_hook=no_duplicates)
+        require(isinstance(value, dict) and value.get('read_id') == fresh_read
+                and value.get('reviewed_state_sha256') == expected_state_sha256, 'previous read was on another reviewed state')
+        return value
+    outcome = load('outcome')
+    if outcome is not None:
+        require(outcome.get('status') == 'unclassified', 'previous read has no known unclassifiable result; read with the same tokens')
+        return {'read_id': fresh_read, 'receipt': prefix + 'outcome.json', 'status': 'unclassified'}
+    for side in ('to', 'from'):
+        run = load(side + '-run')
+        response = (run or {}).get('response')
+        if isinstance(response, dict) and (response.get('failures') or len(response.get('tasks') or []) != 1):
+            return {'read_id': fresh_read, 'receipt': prefix + side + '-run.json', 'status': 'run-task-failed'}
+    raise Refused('previous read has no known unclassifiable result; read with the same tokens')
 
 
 def task_arn(arn, cluster):
@@ -178,8 +232,11 @@ class Read:
         self.read_id = read_id
         self.receipts = []
 
+    def prefix(self):
+        return 'promotions/' + self.promotion + '/schema-read-' + self.read_id + '/'
+
     def receipt(self, name, value):
-        key = 'promotions/' + self.promotion + '/schema-read-' + self.read_id + '/' + name + '.json'
+        key = self.prefix() + name + '.json'
         sha = self.store.immutable(key, dict(value, observed_at_utc=now(), read_id=self.read_id, reviewed_state_sha256=self.expected))
         self.receipts.append({'key': key, 'sha256': sha})
         return sha
@@ -210,16 +267,23 @@ class Read:
         try:
             observed = aws.wait('ecs', 'describe_tasks', lambda r: len(r.get('tasks') or []) == 1 and r['tasks'][0].get('lastStatus') == 'STOPPED',
                                 timeout=READ_WAIT_SECONDS, cluster=request['cluster'], tasks=[arn])
-        except Refused:
-            self.receipt(side + '-outcome', {'status': 'not-stopped-in-time', 'task_arn': arn})
-            raise Refused('read task did not stop within its bound; it is never stopped, read again later') from None
+        except Exception as error:
+            expired = isinstance(error, Refused)
+            try:
+                self.receipt(side + '-outcome', {'status': 'not-stopped-in-time' if expired else 'observation-failed',
+                                                 'task_arn': arn, **({} if expired else {'error': type(error).__name__})})
+            except Exception:
+                pass  # Never hide the original failure behind a receipt failure.
+            raise Refused('read task did not stop within its bound; it is never stopped, read again later' if expired
+                          else 'read task could not be observed; it is never stopped, read again later') from None
         task = observed['tasks'][0]
         containers = task.get('containers') or []
         require(not observed.get('failures') and task.get('taskArn') == arn and task.get('taskDefinitionArn') == request['taskDefinition']
                 and len(containers) == 1 and containers[0].get('name') == container, 'read task differs; reconcile')
         require(containers[0].get('image') == image and containers[0].get('imageDigest') in digests, 'read task ran another image; reconcile')
         exit_code = containers[0].get('exitCode')
-        result = self.result(arn, definition)
+        # Only a container that ran and exited by itself can have printed a result.
+        result = self.result(arn, definition) if task.get('stopCode') == 'EssentialContainerExited' else None
         self.receipt(side + '-stopped', {'task_arn': arn, 'command': request['overrides']['containerOverrides'][0]['command'],
                                          'stop_code': task.get('stopCode'), 'stopped_reason': task.get('stoppedReason'),
                                          'exit_code': exit_code, 'result': result, 'observation': observed})
@@ -247,8 +311,8 @@ class Read:
             return value
         try:
             return last(self.runner.aws.wait('logs', 'get_log_events', lambda r: last(r) is not None, timeout=LOG_WAIT_SECONDS,
-                                             logGroupName=group, logStreamName=stream, startFromHead=True))
-        except Refused:
+                                             retry_codes=LOG_RETRY_CODES, logGroupName=group, logStreamName=stream, startFromHead=True))
+        except Exception:
             return None  # Classified as unknown below; a later attempt reads the same tasks' logs again.
 
 
@@ -256,7 +320,8 @@ def side_outcome(read, version):
     """'match', 'differs' or None: only the program's own exit, with its exact printed line, counts."""
     if read['stop_code'] != 'EssentialContainerExited' or type(read['exit_code']) is not int:
         return None
-    if read['exit_code'] == 0 and read['result'] == {'command': 'verify-catalog', 'catalog_version': version, 'read_only': True}:
+    if read['exit_code'] == 0 and read['result'] == {'command': 'verify-catalog', 'catalog_version': version, 'read_only': True} \
+            and type(read['result']['read_only']) is bool and type(read['result']['catalog_version']) is int:
         return 'match'
     if read['exit_code'] == 1 and read['result'] == CATALOG_REFUSED:
         return 'differs'
@@ -269,8 +334,8 @@ NEXT = {'to': 'The migration committed. Fixing forward onto the candidate is a s
         'neither': 'The database is in no reviewed state. Activate nothing and keep the lock; restoring the snapshot is a separately reviewed operation.'}
 
 
-def read(runner, expected_state_sha256, read_id=None):
-    """The reviewed read: guards, the migration-stopped proof, two verify-catalog tasks and the outcome."""
+def read(runner, expected_state_sha256, read_id=None, read_run=None, fresh_read=None):
+    """The reviewed read: guards, the ended run, the migration-stopped proofs, two verify-catalog tasks and the outcome."""
     require(os.environ.get('GITHUB_ACTIONS', '').lower() != 'true', 'the schema read is not a workflow operation')
     require(isinstance(expected_state_sha256, str) and re.fullmatch(r'[0-9a-f]{64}', expected_state_sha256), 'exact reviewed state hash required')
     store = runner.store
@@ -282,6 +347,10 @@ def read(runner, expected_state_sha256, read_id=None):
     to_overrides, from_command, from_overrides, container = compose(release['from_version'], composer)
     identity = runner.aws.identity()
     operator_identity(identity, state)
+    run = (read_run or api)(f'repos/{REPOSITORY}/actions/runs/{active["authorization"]["run_id"]}')
+    original_run_ended(run, active, migrate, runner.clock())
+    promotion = schema_release.promotion_identity(active['promotion_id'])
+    fresh = None if fresh_read is None else fresh_basis(store, promotion, expected_state_sha256, fresh_read)
     # The stack is on the candidate, both services stopped, every boundary exact.
     stopped = runner.boundary(0, packet['parameters'], after=True)
     outputs = stopped['outputs']
@@ -289,11 +358,16 @@ def read(runner, expected_state_sha256, read_id=None):
     require(definition['containerDefinitions'][0]['name'] == container, 'operator task container differs from the documented overrides')
     proof = migration_stopped(runner, store, active, migrate, outputs['ClusterName'])
     attempt = Read(runner, expected_state_sha256, read_id or new_read_id())
-    attempt.promotion = schema_release.promotion_identity(active['promotion_id'])
+    require(READ_ID.fullmatch(attempt.read_id) and attempt.read_id != fresh_read, 'invalid read id')
+    attempt.promotion = promotion
     attempt.receipt('migration-stopped', dict(proof, identity_arn=identity['Arn'], schema_release=release,
-                                              stopped_boundary_services=stopped['services']))
-    # Stable for this promotion and reviewed state: a later attempt names the same tasks.
+                                              stopped_boundary_services=stopped['services'], original_run=run, fresh_read=fresh))
+    # Stable for this promotion and reviewed state: a later attempt names the same tasks. A reviewed
+    # fresh read (a previous attempt with a known unclassifiable result) folds in that attempt's id.
     token_id = str(uuid.uuid5(uuid.NAMESPACE_URL, 'forma:schema-read:' + active['promotion_id'] + ':' + expected_state_sha256))
+    if fresh:
+        token_id = str(uuid.uuid5(uuid.NAMESPACE_URL, 'forma:schema-read:' + active['promotion_id'] + ':' + expected_state_sha256
+                                  + ':fresh:' + fresh['read_id']))
     requests = {'to': composer.run_task_request(outputs, 'OperatorTaskDefinition', to_overrides, token_id, STEPS['to']),
                 'from': composer.run_task_request(outputs, 'OperatorTaskDefinition', from_overrides, token_id, STEPS['from'])}
     image = packet['parameters'][IMAGE_KEYS['operator']]
@@ -303,17 +377,28 @@ def read(runner, expected_state_sha256, read_id=None):
     for side in ('to', 'from'):
         attempt.unchanged('state changed during the schema read; review it again')
         reads[side] = attempt.run(side, requests[side], container, image, digests, definition)
+    # Again after both reads: a migration task the first proof did not see, or one no longer
+    # stopped, refuses instead of an outcome. A stopped task may age out of the listing.
+    try:
+        again = migration_stopped(runner, store, active, migrate, outputs['ClusterName'])
+        require(set(again['task_arns']) <= set(proof['task_arns']),
+                'a migration task appeared during the schema read; keep the lock, do not stop it, reconcile')
+    except Refused as error:
+        attempt.receipt('outcome', {'status': 'migration-not-proved-stopped', 'outcome': None, 'reason': str(error),
+                                    'promotion_id': active['promotion_id'], 'before_state_sha256': expected_state_sha256, 'reads': reads})
+        raise
+    attempt.receipt('migration-stopped-after', again)
     outcome = OUTCOMES.get((side_outcome(reads['to'], release['to_version']), side_outcome(reads['from'], release['from_version'])))
     after = digest(store.load())
     record = {'status': 'read' if outcome else 'unclassified', 'outcome': outcome, 'promotion_id': active['promotion_id'],
               'from_version': release['from_version'], 'to_version': release['to_version'],
               'before_state_sha256': expected_state_sha256, 'after_state_sha256': after,
-              'reads': reads}
+              'reads': reads, 'fresh_read': fresh}
     attempt.receipt('outcome', record)
     require(after == expected_state_sha256, 'state changed during the schema read; review it again')
     require(outcome is not None, 'the read cannot be classified as to, from or neither; inspect the receipts and read again')
     public = {'status': 'read', 'outcome': outcome, 'promotion_id': active['promotion_id'], 'from_version': release['from_version'],
               'to_version': release['to_version'], 'state_sha256': expected_state_sha256, 'read_id': attempt.read_id,
-              'receipts': [r['key'] for r in attempt.receipts], 'next': NEXT[outcome]}
+              'receipt_prefix': attempt.prefix(), 'receipts': [r['key'] for r in attempt.receipts], 'next': NEXT[outcome]}
     return {'receipt': record, 'public': public, 'receipts': attempt.receipts}
 

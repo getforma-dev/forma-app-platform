@@ -58,3 +58,12 @@ The stopped-candidate boundary (`Runner.boundary(0, packet parameters, after=Tru
 ## Limits
 
 Everything here ran against the fake AWS of `ops/promotion/test_schema_release.py`. No AWS call was made. The independent Tier A review is still open.
+
+## Review fixes of PR #168: third and fourth runs
+
+The review fixes of 2026-12-02 added 15 mutations for the new guards (rows 32 to 46): the ended original run and its fence, the second migration-stopped proof, the log and observation receipts, the fresh read and the result types. The third run reported 2 gaps:
+
+- **Bounded wait recorded** (row 21). Its fragment no longer existed, because the receipt call now records both an expired wait and a failed observation. The mutation now removes that receipt call.
+- **Only the program's own exit counts** (row 23). Logs are now read only after the container exited by itself, so no end-to-end test reached `side_outcome` with another stop code and a printed result. `test_only_a_boolean_read_only_and_an_integer_version_match` now calls it directly with three other stop codes.
+
+Fourth run: `python3 evidence/APP-201/break_proofs.py` → exit 0, 46 mutations, every one failed a test, 0 gaps.
