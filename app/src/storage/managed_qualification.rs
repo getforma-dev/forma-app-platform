@@ -133,7 +133,7 @@ const SEED_INPUTS: [(&str, &str, &str); 6] = [
     (
         "seed_program_sha256",
         "app/runtime/tenant_seed.py",
-        "3f93513b09bb963d22e14d40e1ef2129b901b6f1fc655ad25320df4c00d52f89",
+        "bbe493b4dc694c8fb9aa79ecb89273a2df7feb8a66b7e84bf584bfc832d2af2b",
     ),
     (
         "seed_validator_sha256",
