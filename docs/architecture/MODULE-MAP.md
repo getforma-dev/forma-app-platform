@@ -87,7 +87,7 @@ Run `python3 scripts/dev/deps.py` to regenerate this table, or add `--json` for 
 | `widgets` | 2 | `admission` `auth` `composer` `demo` `http` `storage` |
 | `actions` | 2 | `admission` `auth` `boxes` `commands` `composer` `demo` `directory` `events` `http` `origins` `query` `storage` |
 | `boxes` | 2 | `actions` `admission` `auth` `composer` `demo` `http` `imports` `query` `sharing` `storage` `supervise` |
-| `composer` | 2 | `actions` `admission` `auth` `demo` `directory` `events` `http` `query` `sharing` `storage` `widgets` |
+| `composer` | 2 | `actions` `admission` `auth` `boxes` `config` `demo` `directory` `events` `http` `query` `sharing` `storage` `widgets` |
 | `query` | 2 | `actions` `admission` `auth` `boxes` `commands` `composer` `demo` `directory` `events` `http` `storage` `supervise` |
 | `pages` | 3 | `auth` `commands` |
 | `mcp` | 3 | `actions` `admission` `auth` `boxes` `commands` `composer` `demo` `directory` `events` `http` `query` `sharing` `storage` |
