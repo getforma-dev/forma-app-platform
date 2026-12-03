@@ -1,6 +1,6 @@
 # Incident runbook
 
-What to do when the beta at `beta.getforma.dev` breaks, leaks or degrades. Written 2026-12-03 for [APP-071](../../Tickets/0-backlog/APP-071.md). This page puts the existing tools in one order and adds no command of its own. Every command it names lives in the [trial runbook](TRIAL-RUNBOOK.md), [promotion](../pitch/BETA-PROMOTION.md) or the [deploy runbook](../pitch/DEPLOY-RUNBOOK.md). Run each one from there, with that section's setup block (`$PY`, `out`, `$CLUSTER`, `$SERVICE`, `$LOG_GROUP`; `docs/operations/TRIAL-RUNBOOK.md:7-19`, `:638-644`).
+What to do when the beta at `beta.getforma.dev` breaks, leaks or degrades. Written 2026-12-03 for [APP-071](../../Tickets/0-backlog/APP-071.md). This page puts the existing tools in one order and adds no command of its own. Every command it names lives in the [trial runbook](TRIAL-RUNBOOK.md), [promotion](../pitch/BETA-PROMOTION.md) or the [deploy runbook](../pitch/DEPLOY-RUNBOOK.md). Run each one from there, with that section's setup block (`$PY`, `out`, `$CLUSTER`, `$SERVICE`, `$LOG_GROUP`; `docs/operations/TRIAL-RUNBOOK.md:7-19`, `:662-668`).
 
 Owners and addresses are in [OWNERSHIP-AND-ESCALATION.md](OWNERSHIP-AND-ESCALATION.md). Every mutation below is Victor's (`docs/operations/TRIAL-RUNBOOK.md:5`). An agent reads, prepares and drafts. It runs nothing here unless Victor has given his word for that step on that day.
 
@@ -19,7 +19,7 @@ Decided 2026-12-03 by the coordinator and recorded in APP-071's Log.
 
 1. **Read the email.** The subject names the alarm. Find its row [below](#every-alert-what-it-means-who-acts).
 2. **Is a promotion running?** `-unhealthy-targets`, `-no-running-task`, `-app-unreachable` and a brief `-load-balancer-5xx` fire **by design** during every promotion outage and at the scheduled stop (`docs/operations/TRIAL-RUNBOOK.md:372`). Check with `$PY -m ops.promotion.maintenance inspect --state-bucket "$PROMOTION_STATE_BUCKET" --state-prefix "$PROMOTION_STATE_PREFIX"`. An `active` phase of `executing`, or a run in GitHub's **Review deployments**, explains them. If no release is running, the alarm is real.
-3. **Ask the service from outside.** Run `curl -sS -o /dev/null -w '%{http_code}\n' https://beta.getforma.dev/health/ready`, then the same for `/health/live` and `https://auth-staging.getforma.dev/health`. A `503` on ready means the service runs but is not ready. A `502`, a `504` or no answer means there is no healthy target (`docs/operations/TRIAL-RUNBOOK.md:971`).
+3. **Ask the service from outside.** Run `curl -sS -o /dev/null -w '%{http_code}\n' https://beta.getforma.dev/health/ready`, then the same for `/health/live` and `https://auth-staging.getforma.dev/health`. A `503` on ready means the service runs but is not ready. A `502`, a `504` or no answer means there is no healthy target (`docs/operations/TRIAL-RUNBOOK.md:995`).
 4. **Set the severity.** For S1, go straight to [deny-all](#containment-tools). Do not wait to understand it first.
 5. **Write down the time** and every command and answer in a private note. They go into the record [afterwards](#after-the-incident).
 
@@ -31,9 +31,9 @@ Decided 2026-12-03 by the coordinator and recorded in APP-071's Log.
 | **Remove a member** | `/admin` **Remove** revokes the membership and the entitlement and advances the epoch, so the session ends at its next request | None for that sign-in identity (`already_member`) | `docs/operations/TRIAL-RUNBOOK.md:327-342` |
 | **Revoke a code** | `admission revoke --code <code_id>` | Issue a new code | `docs/operations/TRIAL-RUNBOOK.md:313` |
 | **End a share made "with everyone"** | The operator SQL of §10 step 2, with Victor's word | — | `docs/operations/TRIAL-RUNBOOK.md:334` |
-| **Announced restart** | `admission restart --announced` forces a new deployment and re-proves the boundary. Every member is signed out. It also loads any newly written secret | — | `docs/operations/TRIAL-RUNBOOK.md:316-323`; `ops/promotion/admission.py:638-639` |
+| **Announced restart** | `admission restart --announced` forces a new deployment and re-proves the boundary. Every member is signed out. It also loads any newly written secret | — | `docs/operations/TRIAL-RUNBOOK.md:316-323`; `ops/promotion/admission.py:686-687` |
 | **Stop promotions** | `gh variable set PROMOTION_ENABLED --body false`. A merge to `main` then promotes nothing | Set it back to `true` just before the merge that should promote | `docs/operations/TRIAL-RUNBOOK.md:396`; `.github/workflows/beta-promote.yml:24` |
-| **The WAF limits** | Blocks an address past 2000 requests, or past 30 on the model routes, in five minutes | Parameters `FloodLimit` and `ModelRouteLimit` | `docs/operations/TRIAL-RUNBOOK.md:899` |
+| **The WAF limits** | Blocks an address past 2000 requests, or past 30 on the model routes, in five minutes | Parameters `FloodLimit` and `ModelRouteLimit` | `docs/operations/TRIAL-RUNBOOK.md:923` |
 | **Rate of AI use** | The daily caps (1,000 calls a process, 80 a member) pause building and Ask until 00:00 UTC | Only a release raises a cap | `app/src/composer/model.rs:86-96` |
 
 There is no "stop the service" switch apart from the scheduled stop. Deny-all is the fast way to contain a problem. Rolling back a release means fixing forward (`docs/operations/TRIAL-RUNBOOK.md:386`, `docs/pitch/DEPLOY-RUNBOOK.md:277-281`).
@@ -42,7 +42,7 @@ There is no "stop the service" switch apart from the scheduled stop. Deny-all is
 
 Every alert below mails Victor, the owner, who acts on it unless the row names someone else. The CloudWatch alarm names are exact, and `ops/promotion/test_operations_runbooks.py` fails if a template gains an alarm that this table does not list.
 
-### Inside AWS: stack `forma-beta-trial-alarms` (`ops/monitoring/alarms.json`; thresholds at `docs/operations/TRIAL-RUNBOOK.md:707`)
+### Inside AWS: stack `forma-beta-trial-alarms` (`ops/monitoring/alarms.json`; thresholds at `docs/operations/TRIAL-RUNBOOK.md:731`)
 
 | Alarm | Means | First check | Sev. |
 | --- | --- | --- | --- |
@@ -60,10 +60,10 @@ Every alert below mails Victor, the owner, who acts on it unless the row names s
 | `forma-beta-trial-alarms-database-freeable-memory` | Under 256 MiB freeable for 10 min | The Saturation row | S3 |
 | `forma-beta-trial-alarms-email-bounce-rate` | SES bounce rate at 5%. SES reviews the account at 5% and pauses sending at 10%, and then no member gets a verification mail | Which addresses bounced (SES console). Stop issuing codes until it is clear | S3 |
 | `forma-beta-trial-alarms-email-complaint-rate` | SES complaint rate at 0.1% | The same | S3 |
-| `forma-beta-trial-alarms-fauth-status-check` | The fAuth host failed an EC2 status check, or sent no data. Sign-in is down | `https://auth-staging.getforma.dev/` answering means a stale `FauthInstanceId`: run 11.1 step 2a. Otherwise escalate to **FormaStack** (`docs/operations/TRIAL-RUNBOOK.md:709`) | S2 |
+| `forma-beta-trial-alarms-fauth-status-check` | The fAuth host failed an EC2 status check, or sent no data. Sign-in is down | `https://auth-staging.getforma.dev/` answering means a stale `FauthInstanceId`: run 11.1 step 2a. Otherwise escalate to **FormaStack** (`docs/operations/TRIAL-RUNBOOK.md:733`) | S2 |
 | `forma-beta-trial-alarms-fauth-cpu` | fAuth host CPU above 80% for 10 min | Escalate to **FormaStack** with the time | S3 |
 
-### Outside in: stack `forma-beta-observability` (`ops/monitoring/observability.json`; meanings at `docs/operations/TRIAL-RUNBOOK.md:969-987`)
+### Outside in: stack `forma-beta-observability` (`ops/monitoring/observability.json`; meanings at `docs/operations/TRIAL-RUNBOOK.md:993-1011`)
 
 | Alarm | Means | First check | Sev. |
 | --- | --- | --- | --- |
@@ -77,7 +77,7 @@ Every alert below mails Victor, the owner, who acts on it unless the row names s
 | `forma-beta-observability-server-errors` | The service answered more than 5 requests with 5xx in 2 of 3 periods | The `http.server_error` lines. `route` names the page, and the lines just before it say why | S3 |
 | `forma-beta-observability-parser-kills` | More than 3 import parsers killed in 5 min | `reason`: `deadline` after a release points at the release; `rss` or `output` in a burst points at one member's files | S3 |
 
-### The web ACL: stack `forma-beta-waf` (`ops/monitoring/waf.json`; `docs/operations/TRIAL-RUNBOOK.md:899`)
+### The web ACL: stack `forma-beta-waf` (`ops/monitoring/waf.json`; `docs/operations/TRIAL-RUNBOOK.md:923`)
 
 | Alarm | Means | First check | Sev. |
 | --- | --- | --- | --- |
@@ -88,20 +88,20 @@ Every alert below mails Victor, the owner, who acts on it unless the row names s
 
 | Signal | Means | First check | Sev. |
 | --- | --- | --- | --- |
-| Security-event email (`ops/monitoring/security-events.json`, 11 rules) | Root sign-in or a root mutation, a failed or MFA-less console sign-in, IAM or CloudTrail changes, a security-group opening, KMS key disable or deletion, S3 public-access changes, RDS delete or public, an Access Analyzer finding (`docs/operations/TRIAL-RUNBOOK.md:898`) | Did Victor or a reviewed release cause it? A release's change set mails one notice per changed resource. **If not: S1** | S1 or none |
+| Security-event email (`ops/monitoring/security-events.json`, 11 rules) | Root sign-in or a root mutation, a failed or MFA-less console sign-in, IAM or CloudTrail changes, a security-group opening, KMS key disable or deletion, S3 public-access changes, RDS delete or public, an Access Analyzer finding (`docs/operations/TRIAL-RUNBOOK.md:922`) | Did Victor or a reviewed release cause it? A release's change set mails one notice per changed resource. **If not: S1** | S1 or none |
 | Budget email (`forma-beta-trial-alarms-monthly-cost`) | 80% or 100% of the month's $248 actual, or 100% forecast | [LIMITS-AND-BUDGET](LIMITS-AND-BUDGET.md#budget-policy). The budget is a notice, not a stop | S3 |
-| Cost-anomaly email (`forma-beta-cost-anomaly`) | Today's spend is unusual by at least $5 | Cost Explorer for the service named in the email (`docs/operations/TRIAL-RUNBOOK.md:1056`) | S3 |
+| Cost-anomaly email (`forma-beta-cost-anomaly`) | Today's spend is unusual by at least $5 | Cost Explorer for the service named in the email (`docs/operations/TRIAL-RUNBOOK.md:1080`) | S3 |
 | The scheduled stop | The expiry schedule scales both services to zero, and only the next successful release restarts them | Expected. Read the stop with `aws scheduler get-schedule` (`docs/operations/RELEASE-H-CHECKLIST.md:31`) | — |
 | A member's report | feedback@ or privacy@ | The three piles (`docs/operations/TRIAL-RUNBOOK.md:390`) | S1–S4 |
 
 ## Degraded conditions
 
-- **The model provider fails or rate-limits.** Members see a coded error, never a stack trace. Check Anthropic's status page and the console's spend limit ($1,000 a month, `docs/operations/TRIAL-RUNBOOK.md:715`). Nothing needs a restart. There is no second provider ([LIMITS-AND-BUDGET](LIMITS-AND-BUDGET.md#known-limitations)).
+- **The model provider fails or rate-limits.** Members see a coded error, never a stack trace. Check Anthropic's status page and the console's spend limit ($1,000 a month, `docs/operations/TRIAL-RUNBOOK.md:739`). Nothing needs a restart. There is no second provider ([LIMITS-AND-BUDGET](LIMITS-AND-BUDGET.md#known-limitations)).
 - **The model key is refused** (every attempt fails with a 401 or 403 in `model.call_failed`): rotate it ([KEYS-MIGRATIONS-ASSETS](KEYS-MIGRATIONS-ASSETS.md#rotating-a-credential)). An exposed key is **S1**: revoke it in the Anthropic console first, then put the new one. Building and Ask stay down in between, and the rest of the app keeps working.
 - **fAuth is down.** New sign-ins fail. Sessions last at most 12 hours (`app/src/storage/sessions.rs:51`), so a long outage signs everyone out over the day. FormaStack owns the fix. Tell members in plain words.
 - **SES is paused or under review.** No verification mail goes out. Stop issuing codes. Look first for wrong addresses in the last wave file.
 - **The database is short of storage, connections or memory.** No hand edit is allowed. Growing storage is a reviewed infrastructure change (`docs/pitch/BETA-PROMOTION.md:17`). If connections are stuck, stop the stray operator task by its ARN, with Victor's word.
-- **A held promotion lock, or a promotion that stopped halfway.** Follow `docs/pitch/BETA-PROMOTION.md:135-147` and the failure table at `docs/operations/RELEASE-H-CHECKLIST.md:425-438`. Never delete the lock and never rerun a step blindly.
+- **A held promotion lock, or a promotion that stopped halfway.** Follow `docs/pitch/BETA-PROMOTION.md:145-157` and the failure table at `docs/operations/RELEASE-H-CHECKLIST.md:425-438`. Never delete the lock and never rerun a step blindly.
 - **A release broke the app.** Deny-all if it exposes anything. Then fix forward through a new reviewed merge (`docs/operations/TRIAL-RUNBOOK.md:386`). The previous task definition is INACTIVE and is not a rollback (`docs/pitch/DEPLOY-RUNBOOK.md:277-279`).
 - **A migration failed during a release.** Beta stays down with the lock held. Read the exit code and follow `docs/pitch/BETA-PROMOTION.md:62-125` (`restore-after-failed-migration` only for exit 1 or a migration that never started).
 - **Data loss.** The pre-release snapshot and the 7-day automated backups hold the data. Restoring the live database is its own reviewed operation, with Victor's word for each step (`docs/pitch/DEPLOY-RUNBOOK.md:291`). The restore drill shows the mechanics (`docs/operations/TRIAL-RUNBOOK.md:414-455`).
@@ -125,7 +125,7 @@ Every alert below mails Victor, the owner, who acts on it unless the row names s
 | Normal release (image only) | Release G, 2026-11-16 | `evidence/APP-227/release-2026-11-16.md` |
 | Schema release with a migration | Releases A and B, 2026-11-14; release F (24 → 25), 2026-11-15 | `evidence/APP-175/release-2026-11-14.md`, `evidence/APP-194/release-2026-11-14.md`, `evidence/APP-225/release-2026-11-15.md` |
 | Restore drill (snapshot, scratch restore, identical stats) | 2026-11-15, schema 24 | `evidence/APP-188/restore-drill-2026-11-15.md` |
-| Alarm delivery (test publish received) | 2026-11-15 | `docs/operations/TRIAL-RUNBOOK.md:650` |
+| Alarm delivery (test publish received) | 2026-11-15 | `docs/operations/TRIAL-RUNBOOK.md:674` |
 | Deny-all on beta | 2026-10-30, live on `https://beta.getforma.dev`, on the APP-078 candidate stack (service revision 4), before the promotion cutover (`docs/operations/TRIAL-RUNBOOK.md:376`) and before the clean-trial organization. It passed: `RollbackTaskDefinition:2` on the same image, sign-in a neutral 400, protected routes 404, the refusal matrix uniform (287 rows, 0 failures), then restored to `Task:4` and healthy. **Not run on the current stack**, so it is not recent evidence | `evidence/APP-076/trial/README.md:12`, `evidence/APP-076/trial/matrix-rollback.json` |
 | Credential rotation | **Never** | — |
 | Per-member erasure on beta | **Not yet.** It ships with release H | — |

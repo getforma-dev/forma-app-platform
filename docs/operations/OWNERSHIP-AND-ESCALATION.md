@@ -8,8 +8,8 @@ The beta makes **no availability or support promise**. Every member accepts this
 
 | Role | Named | Holds | Does not hold |
 | --- | --- | --- | --- |
-| **Owner and operator** | Victor Villacis (`victor@getforma.dev`) | The AWS account and the one operator identity (`user/victor`, `docs/operations/RELEASE-H-CHECKLIST.md:503`). The one approval of every beta promotion (`docs/pitch/BETA-PROMOTION.md:9`, `:207`). The `PROMOTION_ENABLED` switch. Every money decision. Every irreversible step. The Anthropic console and the Slack app. Every alarm email. | — |
-| **Operator agent** (Claude, on Victor's operator permission) | the coordinator session Victor names for that day | Only the steps that section 11 of the trial runbook marks "operator", such as the restore drill and read-only listings (`docs/operations/TRIAL-RUNBOOK.md:634`). It can also prepare request files for Victor's steps. | No standing permission for release H (`docs/operations/RELEASE-H-CHECKLIST.md:19`). It never approves, merges to `main`, sends email, spends money or runs deny-all on its own. |
+| **Owner and operator** | Victor Villacis (`victor@getforma.dev`) | The AWS account and the one operator identity (`user/victor`, `docs/operations/RELEASE-H-CHECKLIST.md:503`). The one approval of every beta promotion (`docs/pitch/BETA-PROMOTION.md:9`, `:217`). The `PROMOTION_ENABLED` switch. Every money decision. Every irreversible step. The Anthropic console and the Slack app. Every alarm email. | — |
+| **Operator agent** (Claude, on Victor's operator permission) | the coordinator session Victor names for that day | Only the steps that section 11 of the trial runbook marks "operator", such as the restore drill and read-only listings (`docs/operations/TRIAL-RUNBOOK.md:658`). It can also prepare request files for Victor's steps. | No standing permission for release H (`docs/operations/RELEASE-H-CHECKLIST.md:19`). It never approves, merges to `main`, sends email, spends money or runs deny-all on its own. |
 | **Development agents** | sessions the coordinator starts | Code, tests, reviews, tickets and evidence records in pull requests. | No AWS API. No email. Nothing approved (`docs/operations/TRIAL-RUNBOOK.md:5`). |
 | **FormaStack team** | the FormaStack lane on the Forma board | fAuth (hosted sign-in at `auth-staging.getforma.dev`, its host and the recreate runbook named in the `-fauth-status-check` alarm) and the Forma framework (`docs/planning/CROSS-TEAM-HANDOFF.md:3`). It also owns the provider management secret that is attached to the operator task by ARN (`infra/src/stack.ts:541-551`). | This repository and the beta stack. |
 | **Providers** | Anthropic (the model), AWS (hosting, SES, Route 53), GitHub (CI and the promotion pipeline), Slack (optional) | Their own services and status pages. | Our data decisions. |
@@ -24,9 +24,9 @@ The beta makes **no availability or support promise**. Every member accepts this
 | `privacy@getforma.dev` | Data requests: deletion, and questions about data | Victor | Confirm within 7 days and finish within 30. Backups expire about a week later | `app/src/auth/notice.rs:28` |
 | `security@getforma.dev` (`/.well-known/security.txt`) | Outside security reports | Victor | Acknowledge within 2 working days, then triage as S1 if exposure is plausible (decision 2026-12-03) | `app/src/product.rs:29-34` |
 | `support@getforma.dev` (the footer's Contact link) | Anything else | Victor | Best effort | `app/src/main.rs:1421` |
-| Alarm, security-event, budget and cost-anomaly email | Measured alerts | Victor (subscribed on 2026-11-15) | See the [incident runbook](INCIDENT-RUNBOOK.md#every-alert-what-it-means-who-acts) | `docs/operations/TRIAL-RUNBOOK.md:650` |
+| Alarm, security-event, budget and cost-anomaly email | Measured alerts | Victor (subscribed on 2026-11-15) | See the [incident runbook](INCIDENT-RUNBOOK.md#every-alert-what-it-means-who-acts) | `docs/operations/TRIAL-RUNBOOK.md:674` |
 
-No address pages anyone, and there is no on-call rotation. Alerts arrive by email to one inbox (`docs/operations/TRIAL-RUNBOOK.md:892-896`).
+No address pages anyone, and there is no on-call rotation. Alerts arrive by email to one inbox (`docs/operations/TRIAL-RUNBOOK.md:916-920`).
 
 ## Escalation
 
@@ -35,10 +35,10 @@ No address pages anyone, and there is no on-call rotation. Alerts arrive by emai
 3. **A code fix:** Victor asks the coordinator. An agent writes the fix in a pull request with a test, an independent review reads it, Victor merges, and Victor approves the promotion packet (`docs/pitch/BETA-PROMOTION.md:7-11`). A fix lands in an announced window, never on a class day (`docs/operations/TRIAL-RUNBOOK.md:390`).
 4. **fAuth or the Forma framework:** Victor files or updates the FORMA ticket on the FormaStack board, with the time, the alarm and the observed answer of `https://auth-staging.getforma.dev/health`. FormaStack owns the fix. GenUI changes nothing on the fAuth host (`docs/planning/CROSS-TEAM-HANDOFF.md:3`).
 5. **A provider:**
-   - Anthropic: the status page and the console's limits page. The spend limit is $1,000 a month (`docs/operations/TRIAL-RUNBOOK.md:715`).
+   - Anthropic: the status page and the console's limits page. The spend limit is $1,000 a month (`docs/operations/TRIAL-RUNBOOK.md:739`).
    - AWS: a case in the AWS Support Center under Victor's account. Which support plan the account has is not recorded in this repository.
    - Slack: the app's settings page.
-   Waiting is the fix for a provider outage (`docs/operations/TRIAL-RUNBOOK.md:985`).
+   Waiting is the fix for a provider outage (`docs/operations/TRIAL-RUNBOOK.md:1009`).
 6. **Money:** a budget or cost-anomaly email goes to Victor alone. Every reservation, renewal or cap change is his ([LIMITS-AND-BUDGET.md](LIMITS-AND-BUDGET.md#budget-policy)).
 
 ## What the ownership covers (APP-071, clause 1)
@@ -52,14 +52,14 @@ No address pages anyone, and there is no on-call rotation. Alerts arrive by emai
 | **Degraded store** (database storage, connections or memory; the object bucket) | Victor | [INCIDENT-RUNBOOK](INCIDENT-RUNBOOK.md#degraded-conditions) | Storage needs a reviewed infrastructure change. A restore is reviewed separately |
 | **fAuth down** | FormaStack. Victor escalates | [INCIDENT-RUNBOOK](INCIDENT-RUNBOOK.md#degraded-conditions) | The FormaStack recreate runbook |
 | **Access requests** | Victor | [Below](#access-requests) | — |
-| **Recovery** (failed release or migration, held lock, restore) | Victor | [KEYS-MIGRATIONS-ASSETS](KEYS-MIGRATIONS-ASSETS.md#migrations) and `docs/pitch/BETA-PROMOTION.md:135-147` | Every step is fenced and hash-bound. Nothing is retried blindly |
+| **Recovery** (failed release or migration, held lock, restore) | Victor | [KEYS-MIGRATIONS-ASSETS](KEYS-MIGRATIONS-ASSETS.md#migrations) and `docs/pitch/BETA-PROMOTION.md:145-157` | Every step is fenced and hash-bound. Nothing is retried blindly |
 
 ## Access requests
 
 - **A member asks for their data to be deleted** (privacy@): confirm within 7 days. Once release H is live, run the per-member erasure (`docs/operations/TRIAL-RUNBOOK.md:537`). Until then, remove the member and their uploads, delete their fAuth user, and run the full erasure within the 30 days (`docs/operations/TRIAL-RUNBOOK.md:459`). The reply names the date and what stayed.
 - **A member asks for a copy of their data:** no export command exists. Victor answers by email within 30 days, and an agent files a ticket for the request with no address in it. This is a known limitation ([LIMITS-AND-BUDGET.md](LIMITS-AND-BUDGET.md#known-limitations)).
 - **Someone asks to join an organization:** an invitation code issued by the operator (`docs/operations/TRIAL-RUNBOOK.md:280-325`). Nobody joins without one.
-- **A member needs another role** (admin, manager, reviewer): `/admin` **Change role** for owners, admins and managers, audited as `membership.role_changed`. The operator channel's `set-role` and `grant-reviewer` cover the rest (`docs/operations/TRIAL-RUNBOOK.md:331`, `ops/promotion/admission.py:19-23`).
+- **A member needs another role** (admin, manager, reviewer): `/admin` **Change role** for owners, admins and managers, audited as `membership.role_changed`. The operator channel's `set-role` and `grant-reviewer` cover the rest (`docs/operations/TRIAL-RUNBOOK.md:331`, `ops/promotion/admission.py:20-24`).
 - **Remove access** (a member leaves, or a session is suspected stolen): [trial runbook §5](TRIAL-RUNBOOK.md#5-removing-a-member).
 - **Operator access to stored data:** the notice tells members that "Forma's operators can access stored data to run and support the service" (`app/src/auth/notice.rs:24`). Only Victor's identity can, through the operator task. Each operator command writes the operator audit chain (`docs/operations/TRIAL-RUNBOOK.md:332`).
 - **An agent asks for AWS or GitHub authority:** it gets none beyond Victor's word for one named step on one day (`docs/operations/RELEASE-H-CHECKLIST.md:19`).

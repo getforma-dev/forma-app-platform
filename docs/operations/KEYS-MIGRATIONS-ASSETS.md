@@ -13,19 +13,19 @@ How to rotate each credential the beta uses, how a schema migration reaches beta
 | **Hosted sign-in configuration** (auth origin, issuer, audience, public client ids, tenant routing; private, though not secret) | Secret `AuthConfiguration` (`infra/src/stack.ts:292-310`); output `AuthConfigurationSecretArn` | Victor, from `window_requests.py auth-configuration` (`docs/pitch/CLEAN-TRIAL-DEPLOY.md:99`) | At task start | Only when FormaStack changes a client. Compose, put, announced restart |
 | **Provider invitation capabilities** | Secret `ProviderCapabilities` (`infra/src/stack.ts:285-291`) | The `admission issue` and `revoke` commands, never by hand | At task start (at most 128 entries) | Not rotated. Revoke and reissue codes (`docs/operations/TRIAL-RUNBOOK.md:284`) |
 | **fAuth management secret** | FormaStack's own secret, attached by ARN through `ProviderManagementSecretArn` (`infra/src/stack.ts:541-551`) | **FormaStack** | The operator task, at each task start | FormaStack rotates the value in place, and the next operator task reads it. A new ARN is a stack parameter change, which needs a separately reviewed operator delivery (`docs/pitch/BETA-PROMOTION.md:17`) |
-| **One-shot invitation input** | Secret `OperatorInvitationInput` | `admission issue`, which always empties it afterwards (`docs/operations/TRIAL-RUNBOOK.md:284`) | The operator task | Nothing stays in it to rotate. If it is ever found not empty, put `{}` back (`docs/operations/TRIAL-RUNBOOK.md:304`) |
-| **Database, application roles** | No password. IAM tokens bound to the instance, refreshed by the runtime supervisor every 240 s (`docs/operations/TRIAL-RUNBOOK.md:632`, `:991`) | — | — | Nothing to rotate |
+| **One-shot invitation input** | Secret `OperatorInvitationInput` | `admission issue`, which always empties it afterwards (`docs/operations/TRIAL-RUNBOOK.md:284`) | The operator task | Nothing stays in it to rotate. If it is ever found not empty, put `{}` back twice: one put only moves the addresses to `AWSPREVIOUS` (`docs/operations/TRIAL-RUNBOOK.md:304`) |
+| **Database, application roles** | No password. IAM tokens bound to the instance, refreshed by the runtime supervisor every 240 s (`docs/operations/TRIAL-RUNBOOK.md:656`, `:1015`) | — | — | Nothing to rotate |
 | **Database, `genui_migration`** (the master user; the operator and migration tasks sign in with it) | Secret `MigrationSecret` (`infra/src/stack.ts:212-218`). No rotation schedule | — | `PGPASSWORD` at each operator or migration task start | [No exercised procedure](#the-migration-password) |
 | **KMS keys** of the secrets, the bucket and the organizations | `enableKeyRotation: true` on each (`infra/src/stack.ts:285-286`, `:225-227`) | AWS, yearly | — | Automatic |
 | **Sessions** | Opaque cookies whose state lives in server records (`app/src/auth/cookies.rs:1-4`). The run cookie is tagged under a key held by the process (`app/src/auth/cookies.rs:6-11`) | — | — | Ending every session is an announced restart. For one member: removal, or their sign-out everywhere |
 | **GitHub to AWS** | OIDC roles. No long-lived key is stored in GitHub (`docs/architecture/ADR-017-BETA-PROMOTION.md:11`) | — | — | Nothing to rotate |
-| **Victor's operator access key** (`user/victor`) | IAM | Victor | His machine | Standard IAM key rotation. The security-event rules mail `CreateAccessKey`, and that mail is expected (`docs/operations/TRIAL-RUNBOOK.md:898`) |
+| **Victor's operator access key** (`user/victor`) | IAM | Victor | His machine | Standard IAM key rotation. The security-event rules mail `CreateAccessKey`, and that mail is expected (`docs/operations/TRIAL-RUNBOOK.md:922`) |
 
 ## Rotating a credential
 
 This covers the Anthropic key and the Slack secrets: a secret that the service reads once, at task start.
 
-**What it costs.** One announced restart signs every member out (`ops/promotion/admission.py:27-28`). A release would also load the new value, but each release takes 18 hours off the stop (`docs/architecture/ADR-019-MAIN-TRUNK-AND-RESERVATION-CAP.md:40`). Use the restart.
+**What it costs.** One announced restart signs every member out (`ops/promotion/admission.py:28-29`). A release would also load the new value, but each release takes 18 hours off the stop (`docs/architecture/ADR-019-MAIN-TRUNK-AND-RESERVATION-CAP.md:40`). Use the restart.
 
 1. **Get the new value** from the provider:
    - Anthropic: create a new key in the console.
@@ -55,7 +55,7 @@ This covers the Anthropic key and the Slack secrets: a secret that the service r
 5. **Verify, then retire the old value.**
    - `/health/ready` answers 200.
    - Victor builds one app on the canvas (Slack: `/forma what's waiting for my approval`).
-   - The `model.call_failed` filter of `docs/operations/TRIAL-RUNBOOK.md:978-980` shows no 401 or 403 in the next 30 minutes.
+   - The `model.call_failed` filter of `docs/operations/TRIAL-RUNBOOK.md:1002-1004` shows no 401 or 403 in the next 30 minutes.
 
    Only then revoke the old key in the Anthropic console (Slack: retire the old token and signing secret in the app's settings).
 6. **Undo, before step 5's revoke.** Move `AWSCURRENT` back to the previous version, then restart again:
@@ -72,7 +72,7 @@ This covers the Anthropic key and the Slack secrets: a secret that the service r
 
 ## The migration password
 
-`genui_migration` is the database's master user, and its password lives in `MigrationSecret` (`infra/src/stack.ts:212-218`). There is no rotation schedule, and **no procedure has been written or exercised**. Only the operator and migration tasks use the password, and they read it at task start. The service is not affected, because its roles sign in with IAM tokens (`docs/operations/TRIAL-RUNBOOK.md:632`). If the password is exposed (S1):
+`genui_migration` is the database's master user, and its password lives in `MigrationSecret` (`infra/src/stack.ts:212-218`). There is no rotation schedule, and **no procedure has been written or exercised**. Only the operator and migration tasks use the password, and they read it at task start. The service is not affected, because its roles sign in with IAM tokens (`docs/operations/TRIAL-RUNBOOK.md:656`). If the password is exposed (S1):
 
 1. Deny-all is not needed. The database is not public (`infra/src/stack.ts:220`), and only the task security group reaches it (`infra/src/stack.ts:210`).
 2. Run no operator or migration task, and no schema release, until the password is rotated.
@@ -107,14 +107,14 @@ Exercised: releases A (20 → 22) and B (22 → 24) on 2026-11-14 and F (24 → 
 ## Compatible client and assets
 
 - **The canvas and page assets ship inside the service image.** The admin bundle is embedded at build time (`app/src/main.rs:14-16`), loaded through its manifest at start (`app/src/main.rs:161`) and served from `/_assets/` (`app/src/main.rs:452`). There is no separate asset deployment and no CDN. A release replaces the service and its assets in one step. Pages answer `Cache-Control: no-store` (`app/src/main.rs:607`), so the next page load picks up the new bundle.
-- **Open tabs after a release.** Every release (`docs/pitch/BETA-PROMOTION.md:11`) and every announced restart (`ops/promotion/admission.py:27-28`) signs everyone out. The member signs in again and gets the new page and assets. Tell members in the announcement: "reload the page and sign in again".
-- **The images that run together.** Each release qualifies three ARM64 images (service, qualification, operator) from one exact source commit (`docs/pitch/BETA-PROMOTION.md:7`). Recovery uses compatible qualified images through a reviewed release (`docs/pitch/BETA-PROMOTION.md:143`). A replaced task definition is INACTIVE, so an older revision is never a rollback (`docs/pitch/DEPLOY-RUNBOOK.md:277-279`). The only other revision that is ACTIVE is deny-all, which runs on the same image.
+- **Open tabs after a release.** Every release (`docs/pitch/BETA-PROMOTION.md:11`) and every announced restart (`ops/promotion/admission.py:28-29`) signs everyone out. The member signs in again and gets the new page and assets. Tell members in the announcement: "reload the page and sign in again".
+- **The images that run together.** Each release qualifies three ARM64 images (service, qualification, operator) from one exact source commit (`docs/pitch/BETA-PROMOTION.md:7`). Recovery uses compatible qualified images through a reviewed release (`docs/pitch/BETA-PROMOTION.md:153`). A replaced task definition is INACTIVE, so an older revision is never a rollback (`docs/pitch/DEPLOY-RUNBOOK.md:277-279`). The only other revision that is ACTIVE is deny-all, which runs on the same image.
 - **Saved apps across contract editions.** Saved work pins its publication, and a new publication does not reinterpret it (`docs/architecture/ADR-002-CONTRACT-EDITION.md:11`). A change creates a new edition and keeps every earlier valid vector (`docs/architecture/ADR-002-CONTRACT-EDITION.md:21`, `:47`). A published edition and its lock never change in place. `just check contracts` verifies the lock.
 - **Which rollback works when:**
 
   | When | What works |
   | --- | --- |
-  | Before a migration commits | Abandon a prepared release, or restore after a failed migration (`docs/pitch/BETA-PROMOTION.md:149-173`, `:100-123`) |
+  | Before a migration commits | Abandon a prepared release, or restore after a failed migration (`docs/pitch/BETA-PROMOTION.md:159-183`, `:100-123`) |
   | After a migration commits | Fix forward only |
   | Exposure on the live build | Deny-all, then fix forward |
 
