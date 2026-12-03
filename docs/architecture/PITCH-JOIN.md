@@ -35,7 +35,7 @@ The matcher is on for every organization unless `GENUI_COMPOSER_MATCHER=off`. It
 
 `composer::routes::compose_for` is the stable entry. The canvas uses `compose_instant` and finishes tailoring in the background. Either way, model text is data.
 
-`Composer::generate_with` calls the model with the generation prompt and the member's source contracts. `plan_generated` parses one JSON object from the reply, pins source inputs to those contracts, admits the document whole (`admission`), requires the engine's runnable subset, then `require_authored`. A hostile or malformed reply is a refusal code. It is not rendered, not executed, and not granted. The admitted definition is published as a new revision of an app the member already holds, then saved as a work. The canvas labels that work generated.
+`Composer::generate_with` calls the model with the generation prompt and the member's source contracts. `plan_generated` parses one JSON object from the reply, pins source inputs to those contracts, admits the document whole by the authoring verdict (`admission::admit_new_definition`, which holds the authoring rules), then requires the engine's runnable subset. A hostile or malformed reply is a refusal code. It is not rendered, not executed, and not granted. The admitted definition is published as a new revision of an app the member already holds, then saved as a work. The canvas labels that work generated.
 
 The model key is the `ComposerModel` secret, injected into the service task. It is not an argument and not a log field.
 
@@ -51,7 +51,7 @@ Each invariant is ADR-011 §3. The check named is the one in this tree that prot
 | I2 Tenant isolation | A foreign, anonymous, revoked, or pre-access caller gets the uniform 404 and does not reach the engine. The canvas routes do the same, including a query string. | `storage::query_qualification::native_query_campaign` (foreign and revoked block); `query::canvas::tests` (canvas 404) |
 | I3 Receipts | A governed number is shown with its receipt. A denied or failed view shows no number. | `storage::query_qualification::native_query_campaign`; `tests::canvas_page_renders_groups_cards_and_receipts_without_javascript` |
 | I4 Transactional commands | One command writes the record, the idempotency outcome, and one audit event, or it writes nothing. Retry returns the stored outcome. | `storage::command_qualification::native_command_campaign` |
-| I5 Model output is data | A generated definition is admitted whole. Authoring rules run after admission. Model text is never code, SQL, markup, or a grant. | `composer::plan::plan_generated` then `require_authored`; `composer::tests::hostile_outputs_are_refused_by_admission_and_retries_carry_codes_only`; `composer::tests::generated_content_meets_the_authoring_verdict_and_offers_an_entry_form` |
+| I5 Model output is data | A generated definition is admitted whole, authoring rules included. Model text is never code, SQL, markup, or a grant. | `composer::plan::plan_generated` (`admit_new`); `composer::tests::hostile_outputs_are_refused_by_admission_and_retries_carry_codes_only`; `composer::tests::generated_content_meets_the_authoring_verdict_and_offers_an_entry_form` |
 | I6 No credential, address, or code in public evidence | The rule is ADR-011. The automated checks cover some surfaces, not every report. | See the I6 limits below |
 
 ## I6 limits

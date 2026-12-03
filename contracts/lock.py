@@ -9,10 +9,24 @@ LOCK = ROOT / "contracts/implementation-lock.json"
 SOURCE = "design/forma-generative-app-platform-v2/SHARED-CONTRACTS.md"
 DEMO_LOCK = "design/forma-northstar-demo/platform-contract-lock.json"
 SOURCE_SHA = "f209ccb05aa895080c6fd424fe979d65f276959536ee7d57b371428e1d049fd5"
-EDITION = "impl-2026-12-02.1"
+EDITION = "impl-2026-12-03.1"
 # Each prior edition's lock file and the fixture identities it locked. Its fixtures are retained
 # byte-identically under contracts/fixtures/<edition>/ and must keep these identities (ADR-002).
 RETAINED = {
+    "impl-2026-12-02.1": {
+        "lock_sha256": "824cb7dfea9b43263756ca78b54db5fcf7b9b6801948db93a16297e091c55473",
+        "artifacts": {
+            "contracts/fixtures/impl-2026-12-02.1/canonical-vectors.json": "eb9a4501813c8c90d8fbb756179a64074dd2df0a31883f39e995601afa9354f9",
+            "contracts/fixtures/impl-2026-12-02.1/command-recovery.json": "b2539b15b32c7086576bd42aed824d823e5fa4c8ed2f40ed57637cdf79d14ecf",
+            "contracts/fixtures/impl-2026-12-02.1/locked-entry.json": "19aafb2385f441e964ded0d8a9c1a5e86558b19a31d40c59cd6c5fe1a637820d",
+            "contracts/fixtures/impl-2026-12-02.1/negative-vectors.json": "dd1d86ae15522d8e9100aca2113c99d87842abb6f9a6361e5e474e2bfc607692",
+            "contracts/fixtures/impl-2026-12-02.1/northstar.json": "d9acfd8f399d20ea6dbcabc72dca1437c802a1565ca7119c6dd53587b14e1480",
+            "contracts/fixtures/impl-2026-12-02.1/participation.json": "6bae4550b4ddbbdc5ed092929040fe2420f7352b13de303b88fbe92c968bbe64",
+            "contracts/fixtures/impl-2026-12-02.1/shared-v1/query-receipt.json": "ccca53f58e24f5ce26e63bf057b58aea9292a8bc8c01d4f77877ead39510bc69",
+            "contracts/fixtures/impl-2026-12-02.1/spend-review.json": "186162da87532f368ed3c74faafc46c04780cc7331c095dc92f729bead0f0851",
+            "contracts/fixtures/impl-2026-12-02.1/stored/expense-claims-d70710d3.json": "446e5485a97b1a261b4c5ca6ee6836aee99f43e14140e61f3b41a3dfc97bd059",
+        },
+    },
     "impl-2026-11-14.2": {
         "lock_sha256": "9742b1a0461f70f6c08ce2672faf375f97fc763045b0371a7329ee9bbfc83f3e",
         "artifacts": {

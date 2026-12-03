@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://getforma.dev/contracts/impl-2026-12-02.1/schema.json",
+  "$id": "https://getforma.dev/contracts/impl-2026-12-03.1/schema.json",
   "$defs": {
     "value": {
       "oneOf": [
