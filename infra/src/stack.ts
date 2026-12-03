@@ -1,4 +1,4 @@
-import { Aws, CfnCondition, CfnOutput, CfnParameter, CfnRule, Duration, Fn, RemovalPolicy, SecretValue, Stack, StackProps, Tags, Validations } from 'aws-cdk-lib';
+import { Aws, CfnCondition, CfnOutput, CfnParameter, CfnRule, Duration, Fn, RemovalPolicy, SecretValue, Stack, StackProps, Tags, Token, Validations } from 'aws-cdk-lib';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
@@ -13,6 +13,7 @@ import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
 import { CLEAN_TRIAL_CONTEXT, cleanTrialConfiguration, SharedBroker, SHARED_BROKER_JSON_ENV } from './shared-broker.js';
+import { acknowledgeRuledTaskSize, taskSizeParameters } from './task-size.js';
 
 // The temporary ingress trial is one real operator address; public mode uses /0.
 // Keep the operator address separately so /0 can never masquerade as that trial.
@@ -260,6 +261,11 @@ export class GenuiFoundation extends Stack {
       description: 'Required architecture matching the supplied immutable image; ARM64 local and X86_64 CI images are distinct artifacts.',
     });
     const runtimePlatform = { cpuArchitecture: ecs.CpuArchitecture.of(imageArchitecture.valueAsString), operatingSystemFamily: ecs.OperatingSystemFamily.LINUX };
+    // APP-216 part 2: the service task's size (and its rollback revision's, which must
+    // match) as parameters defaulting to today's 2 vCPU / 8 GiB, admitted only as a
+    // Fargate-valid pair at or above the parser bound (task-size.ts).
+    const taskSize = taskSizeParameters(this);
+    const serviceSize = { cpu: Token.asNumber(taskSize.cpu), memoryLimitMiB: Token.asNumber(taskSize.memoryMiB) };
     const repositoryOf = (digest: string) => {
       const imageUri = Fn.select(0, Fn.split('@sha256:', digest));
       const imageDomain = Fn.select(0, Fn.split('/', imageUri));
@@ -333,7 +339,7 @@ export class GenuiFoundation extends Stack {
       description: 'GenUI Slack app bot token and signing secret: written by the operator, injected into the service task only (APP-100, ADR-011)',
       encryptionKey: slackAppKey, secretStringValue: SecretValue.unsafePlainText(SLACK_APP_PLACEHOLDER), removalPolicy: RemovalPolicy.RETAIN,
     });
-    const task = new ecs.FargateTaskDefinition(this, 'Task', { cpu: 2048, memoryLimitMiB: 8192, taskRole, executionRole, runtimePlatform });
+    const task = new ecs.FargateTaskDefinition(this, 'Task', { ...serviceSize, taskRole, executionRole, runtimePlatform });
     task.addVolume({ name: 'runtime-config' });
     const log = new logs.LogGroup(this, 'Logs', { retention: logs.RetentionDays.ONE_MONTH, removalPolicy: RemovalPolicy.RETAIN });
     const runtimeEnvironment = {
@@ -382,7 +388,7 @@ export class GenuiFoundation extends Stack {
     // --task-definition <RollbackTaskDefinition>` is the rollback; the candidate
     // revision is the restore (APP-076 runbook §8). It is never the service's
     // configured task definition, so a stack update never deploys it by itself.
-    const rollback = new ecs.FargateTaskDefinition(this, 'RollbackTask', { cpu: 2048, memoryLimitMiB: 8192, taskRole, executionRole, runtimePlatform });
+    const rollback = new ecs.FargateTaskDefinition(this, 'RollbackTask', { ...serviceSize, taskRole, executionRole, runtimePlatform });
     rollback.addVolume({ name: 'runtime-config' });
     const rollbackContainer = rollback.addContainer('workspace', {
       image: ecs.ContainerImage.fromRegistry(image.valueAsString), readonlyRootFilesystem: true,
@@ -393,6 +399,7 @@ export class GenuiFoundation extends Stack {
     });
     rollbackContainer.addMountPoints({ sourceVolume: 'runtime-config', containerPath: '/run/genui', readOnly: false });
     rollbackContainer.addPortMappings({ containerPort: 3000 });
+    acknowledgeRuledTaskSize(task, rollback);
 
     const albSecurity = new ec2.SecurityGroup(this, 'AlbSecurity', { vpc, allowAllOutbound: false });
     albSecurity.addIngressRule(ec2.Peer.ipv4(Fn.conditionIf(publicIngress.logicalId, '0.0.0.0/0', operatorCidr.valueAsString).toString()), ec2.Port.tcp(443), 'Public beta HTTPS or the temporary operator-only trial');

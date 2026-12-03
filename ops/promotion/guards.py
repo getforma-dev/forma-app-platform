@@ -56,9 +56,20 @@ def parameters(stack):
     return {p['ParameterKey']: p['ParameterValue'] for p in stack['Parameters']}
 
 
+# APP-216: the size parameters of the service task. A stack on a template from before them
+# (the promotion applies the baseline template) ran a fixed 2 vCPU / 8 GiB: a receipt naming
+# exactly that size is that stack's size and passes no parameter the template lacks. Any
+# other size stays in the request and is refused below: a size changes by stack update only.
+FIXED_BEFORE_PARAMETERS = {'TaskCpu': '2048', 'TaskMemoryMiB': '8192'}
+
+
 def runtime_parameters(previous, receipt):
+    incoming = {k: str(v) for k, v in receipt['cloudformation_parameters'].items()}
+    if not set(FIXED_BEFORE_PARAMETERS) & set(previous) and all(incoming.get(k) == v for k, v in FIXED_BEFORE_PARAMETERS.items()):
+        for key in FIXED_BEFORE_PARAMETERS:
+            incoming.pop(key)
     result = dict(previous)
-    result.update({k: str(v) for k, v in receipt['cloudformation_parameters'].items()})
+    result.update(incoming)
     changed = {k for k in set(previous) | set(result) if previous.get(k) != result.get(k)}
     require(changed <= set(IMAGE_KEYS.values()) | {'DeploymentExpiresAtUtc'}, 'non-runtime parameter changed')
     require(result.get('ServiceDesiredCount') == '0', 'template must retain stopped desired count')

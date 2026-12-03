@@ -97,9 +97,13 @@ DIGEST_RE = _ACCOUNT_RE + r'\.dkr\.ecr\.' + _REGION_RE + r'\.amazonaws\.com/[a-z
 # disabled and are left out of the window binding, so earlier windows keep
 # their hashes.
 OPTIONAL_INPUTS = ('qualification_config_secret_arn', 'qualification_image_digest', 'operator_image_digest', 'operating_plan',
-                   'provider_management_secret_arn', 'provider_management_url', 'supersedes_window_id', 'clean_trial_organization_id')
+                   'provider_management_secret_arn', 'provider_management_url', 'supersedes_window_id', 'clean_trial_organization_id',
+                   'task_cpu', 'task_memory_mib')
 # Stack parameters an older deployed template may lack; absent means disabled.
 OPTIONAL_PARAMETERS = ('QualificationImageDigest', 'OperatorImageDigest', 'ProviderManagementSecretArn', 'ProviderManagementUrl')
+# Stack parameters an older deployed template may lack; absent means that template's fixed
+# value (APP-216: every template before it ran the service at a fixed 2 vCPU / 8 GiB).
+DEFAULTED_PARAMETERS = {'TaskCpu': '2048', 'TaskMemoryMiB': '8192'}
 # ADR-003 amendment 2026-10-30 (managed invitations, revised after FormaStack's answers; approval A12):
 # FormaStack's existing management secret, attached by ARN to the operator task for the window and
 # the trial and cleared afterwards. Attaching and clearing cost nothing and change no compute, so,
@@ -113,6 +117,16 @@ PROVIDER_HOSTS = frozenset({'auth-staging.getforma.dev'})
 WITHIN_WINDOW = ('ingress_mode', 'service_desired_count', 'provider_management_secret_arn', 'provider_management_url')
 # Conservative Linux x86 price even when deploying an ARM64 image.
 TASK_HOURLY = Decimal('0.1215248')  # 2 CPU + 8 GiB + task IPv4
+# APP-216 part 2: the service task's size is the TaskCpu/TaskMemoryMiB stack parameters.
+# infra/src/task-size.json is the one source of the default, the parser floor, the ceiling
+# and Fargate's valid pairs, shared with the template (infra/src/task-size.ts). Optional
+# inputs `task_cpu`/`task_memory_mib` (integers, both or neither) choose another size;
+# absent, or equal to the default, they are left out of the window binding.
+TASK_SIZE = json.loads((Path(__file__).resolve().parent.parent / 'src' / 'task-size.json').read_text())
+TASK_SIZE_PARAMETERS = {'task_cpu': 'TaskCpu', 'task_memory_mib': 'TaskMemoryMiB'}
+TASK_SIZE_DEFAULT = {'task_cpu': TASK_SIZE['default']['cpu'], 'task_memory_mib': TASK_SIZE['default']['memory_mib']}
+# The same x86 rates TASK_HOURLY is made of: per vCPU-hour, per GiB-hour, one task IPv4.
+TASK_VCPU_HOURLY, TASK_GIB_HOURLY, TASK_IPV4_HOURLY = Decimal('0.04048'), Decimal('0.0044456'), Decimal('0.005')
 BROKER_HOURLY = Decimal('0.0173428')  # conservative x86: 0.25 CPU + 0.5 GiB + task IPv4
 CLEAN_RETAINED_MONTHLY = Decimal('3.60')  # third tenant key, broker key, three broker secrets and fresh provider management secret
 FIXED_HOURLY = Decimal('0.0645')   # RDS + ALB + two ALB IPv4
@@ -146,6 +160,37 @@ def exact_keys(value, keys, label):
 
 def integer(value, minimum=0):
     return type(value) is int and minimum <= value <= 100000000
+
+
+def task_memory_floor_mib():
+    """Every parser slot at its RSS kill line plus the service's own margin (APP-215, APP-216)."""
+    return TASK_SIZE['parser']['slots'] * TASK_SIZE['parser']['rss_line_mib'] + TASK_SIZE['service_margin_mib']
+
+
+def task_size_admitted(cpu, memory_mib):
+    """The template's rule: a Fargate-valid pair, at or above the parser floor, within the ceiling."""
+    return (type(cpu) is int and type(memory_mib) is int and cpu <= TASK_SIZE['ceiling']['cpu']
+            and task_memory_floor_mib() <= memory_mib <= TASK_SIZE['ceiling']['memory_mib']
+            and memory_mib in TASK_SIZE['fargate_memory_mib_by_cpu'].get(str(cpu), []))
+
+
+def task_hourly(cpu, memory_mib):
+    return TASK_VCPU_HOURLY * cpu / 1024 + TASK_GIB_HOURLY * memory_mib / 1024 + TASK_IPV4_HOURLY
+
+
+def task_size(config):
+    """The window's (cpu, memory MiB): the default unless both optional inputs name another admitted size.
+
+    Every window, earlier and later, is reserved at TASK_HOURLY, so a size priced above
+    it is refused here until its rate is reviewed into the ledger; smaller sizes keep
+    the conservative rate, as ARM64 images keep the x86 one."""
+    given = [key for key in TASK_SIZE_PARAMETERS if key in config]
+    require(given in ([], list(TASK_SIZE_PARAMETERS)), 'task_cpu and task_memory_mib are set together or left out together')
+    cpu, memory = (config.get(key, TASK_SIZE_DEFAULT[key]) for key in TASK_SIZE_PARAMETERS)
+    require(task_size_admitted(cpu, memory), 'task size must be a Fargate-valid integer cpu/memory pair of at least %d MiB (the parser bound), at most %d cpu / %d MiB'
+            % (task_memory_floor_mib(), TASK_SIZE['ceiling']['cpu'], TASK_SIZE['ceiling']['memory_mib']))
+    require(task_hourly(cpu, memory) <= TASK_HOURLY, 'task size is priced above the reserved task rate; review the rate and the budget first')
+    return cpu, memory
 
 
 def timestamp(value):
@@ -374,6 +419,7 @@ def reserve(config, ledger, now, activating=False, refresh=False):
     require(now + timedelta(minutes=10) <= expires <= now + rules['max_expiry'], 'expiry must be 10 minutes to %s in the future' % ('48 hours' if plan == BOUNDED else '45 days'))
     require(re.fullmatch(r'arn:aws:acm:' + _REGION_RE + ':' + _ACCOUNT_RE + r':certificate/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', config['tls_certificate_arn']), 'certificate must belong to the selected account/region')
     require(config['image_architecture'] in ('ARM64', 'X86_64'), 'invalid image architecture')
+    cpu, memory = task_size(config)
     require(type(config['service_desired_count']) is int and config['service_desired_count'] in (0, 1), 'desired count must be zero or one')
     require(integer(config['extra_task_hours'], 2), 'reserve at least two additional task-hours for migration, qualification and deployment overlap')
     if plan == BOUNDED:
@@ -389,7 +435,8 @@ def reserve(config, ledger, now, activating=False, refresh=False):
     # binding of earlier disabled windows; enabling/changing a secret is a new
     # immutable input and cannot repurpose an already reserved window.
     immutable = {k: v for k, v in config.items() if k not in WITHIN_WINDOW
-                 and not (k in OPTIONAL_INPUTS and v in ('', BOUNDED))}
+                 and not (k in OPTIONAL_INPUTS and v in ('', BOUNDED))
+                 and not (k in TASK_SIZE_PARAMETERS and v == TASK_SIZE_DEFAULT[k])}
     encoded = json.dumps(immutable, sort_keys=True, separators=(',', ':')).encode()
     binding = hashlib.sha256(encoded).hexdigest()
     validate_windows(ledger['windows'], plan)
@@ -471,6 +518,7 @@ def reserve(config, ledger, now, activating=False, refresh=False):
                   'OperatorIpv4Cidr': config['operator_ipv4_cidr'], 'DeploymentExpiresAtUtc': config['deployment_expires_at_utc'],
                   'TlsCertificateArn': config['tls_certificate_arn'], 'ImageDigest': config['image_digest'],
                   'ImageArchitecture': config['image_architecture'], 'ServiceDesiredCount': '0',
+                  'TaskCpu': str(cpu), 'TaskMemoryMiB': str(memory),
                   'QualificationImageDigest': task_images['qualification_image_digest'],
                   'OperatorImageDigest': task_images['operator_image_digest'],
                   'ProviderManagementSecretArn': management['provider_management_secret_arn'],
@@ -511,7 +559,10 @@ def activate(config, report, call, clock):
     expected = report['cloudformation_parameters']
     # An older deployed template may still carry the retired parameter: only empty.
     require(parameters.get('QualificationConfigSecretArn', '') == '', 'deployed qualification secret parameter must be empty or absent')
-    require(all(parameters.get(k, '' if k in OPTIONAL_PARAMETERS else None) == str(v) for k, v in expected.items()), 'deployed parameters differ from the reserved plan')
+    # A template from before APP-216 has no size parameters: it ran a fixed 2048/8192, and the
+    # live task definitions are compared with the receipt below either way.
+    absent = lambda k: '' if k in OPTIONAL_PARAMETERS else DEFAULTED_PARAMETERS.get(k)
+    require(all(parameters.get(k, absent(k)) == str(v) for k, v in expected.items()), 'deployed parameters differ from the reserved plan')
     outputs = {v['OutputKey']: v['OutputValue'] for v in stack['Outputs']}
     arn = outputs['DeploymentExpiryScheduleArn']
     prefix = 'arn:aws:scheduler:%s:%s:schedule/' % (REGION, ACCOUNT)
@@ -536,6 +587,8 @@ def activate(config, report, call, clock):
     containers = definition['containerDefinitions']
     require(len(containers) == 1 and containers[0]['name'] == 'workspace', 'unexpected application container boundary')
     require(containers[0]['image'] == config['image_digest'] and definition['runtimePlatform']['cpuArchitecture'] == config['image_architecture'], 'live image or architecture differs from the reserved plan')
+    size = tuple(str(expected.get(k, DEFAULTED_PARAMETERS[k])) for k in ('TaskCpu', 'TaskMemoryMiB'))
+    require((definition.get('cpu'), definition.get('memory')) == size, 'live task size differs from the reserved plan')
     require(containers[0].get('entryPoint', []) == [] and containers[0].get('command', []) == [], 'live service must use the reviewed image startup')
     require(containers[0].get('environmentFiles', []) == [] and not any(bypasses_secret_channel(item['name']) for item in containers[0].get('environment', [])),
             'live qualification, capability, sign-in configuration, model key or Slack credentials cannot bypass the reviewed secret channel')
@@ -563,6 +616,7 @@ def activate(config, report, call, clock):
     require(len(fallback) == 1 and fallback[0]['name'] == 'workspace' and fallback[0]['image'] == config['image_digest']
             and rollback['runtimePlatform']['cpuArchitecture'] == config['image_architecture'],
             'rollback task definition must run the reserved image on one workspace container')
+    require((rollback.get('cpu'), rollback.get('memory')) == size, 'rollback task size differs from the reserved plan')
     require(fallback[0].get('secrets', []) == [] and fallback[0].get('environmentFiles', []) == []
             and fallback[0].get('entryPoint', []) == [] and fallback[0].get('command', []) == []
             and not any(bypasses_secret_channel(item['name']) for item in fallback[0].get('environment', [])),

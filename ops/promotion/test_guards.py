@@ -32,3 +32,44 @@ class GuardOutputTests(unittest.TestCase):
         value['desiredCount'] = 0
         with self.assertRaises(Refused):
             service(value, 'svc', 'cluster', 'task:1', 1, settled=False)
+
+
+class TaskSizeParameterTests(unittest.TestCase):
+    """APP-216 part 2: TaskCpu/TaskMemoryMiB through an image-only promotion."""
+    PREVIOUS = {'ImageDigest': 'old', 'DeploymentExpiresAtUtc': '2026-12-20T00:00:00Z', 'ServiceDesiredCount': '0', 'Operator': 'Victor'}
+
+    def receipt(self, **values):
+        return {'cloudformation_parameters': dict({'ImageDigest': 'new', 'DeploymentExpiresAtUtc': '2026-12-21T00:00:00Z',
+                                                   'ServiceDesiredCount': '0', 'Operator': 'Victor'}, **values)}
+
+    def test_an_older_stack_without_the_parameters_keeps_its_fixed_size(self):
+        from ops.promotion.guards import runtime_parameters
+        result = runtime_parameters(self.PREVIOUS, self.receipt(TaskCpu='2048', TaskMemoryMiB='8192'))
+        self.assertEqual(result, dict(self.PREVIOUS, ImageDigest='new', DeploymentExpiresAtUtc='2026-12-21T00:00:00Z'))
+
+    def test_a_size_never_changes_in_a_promotion(self):
+        from ops.promotion.guards import runtime_parameters
+        for previous, values in [(self.PREVIOUS, {'TaskCpu': '2048', 'TaskMemoryMiB': '6144'}),
+                                 (self.PREVIOUS, {'TaskCpu': '1024', 'TaskMemoryMiB': '8192'}),
+                                 (self.PREVIOUS, {'TaskCpu': '2048'}),
+                                 (dict(self.PREVIOUS, TaskCpu='2048', TaskMemoryMiB='8192'), {'TaskCpu': '2048', 'TaskMemoryMiB': '6144'}),
+                                 (dict(self.PREVIOUS, TaskCpu='2048', TaskMemoryMiB='6144'), {'TaskCpu': '2048', 'TaskMemoryMiB': '8192'})]:
+            with self.subTest(previous=previous, values=values), self.assertRaisesRegex(Refused, 'non-runtime parameter changed'):
+                runtime_parameters(previous, self.receipt(**values))
+
+    def test_a_stack_with_the_parameters_keeps_them_unchanged(self):
+        from ops.promotion.guards import runtime_parameters
+        previous = dict(self.PREVIOUS, TaskCpu='2048', TaskMemoryMiB='6144')
+        result = runtime_parameters(previous, self.receipt(TaskCpu='2048', TaskMemoryMiB='6144'))
+        self.assertEqual((result['TaskCpu'], result['TaskMemoryMiB']), ('2048', '6144'))
+
+    def test_the_fixed_size_matches_preflight(self):
+        import os
+        from pathlib import Path
+        from unittest.mock import patch
+        from ops.promotion.guards import FIXED_BEFORE_PARAMETERS
+        from ops.promotion.runner import preflight
+        pins = dict(GENUI_PINS_FILE=str(Path(__file__).resolve().parents[2] / 'infra/test/fixtures/pins.json'),
+                    GENUI_AWS_ACCOUNT='', GENUI_RDS_HOST='', GENUI_RDS_RESOURCE_ID='')
+        with patch.dict(os.environ, pins):
+            self.assertEqual(FIXED_BEFORE_PARAMETERS, preflight().DEFAULTED_PARAMETERS)
