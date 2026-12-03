@@ -15,5 +15,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate tickets, coverage and preserved designs
         run: python3 Tickets/_tools/board.py check
+      - name: Test the board's acceptance-record rules
+        run: python3 -m unittest discover -s Tickets/_tools -p 'test_*.py' -v
       - name: Test closed promotion candidate and artifact boundaries without AWS
         run: python3 -m unittest discover -s ops/promotion -p 'test_*.py' -v

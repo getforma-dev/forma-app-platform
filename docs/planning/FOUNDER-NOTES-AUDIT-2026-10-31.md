@@ -27,7 +27,7 @@ These are the incoming references found before the current documentation refresh
 | --- | --- |
 | `CLAUDE-HANDOFF.md` | README's October 29 transfer link; [ADR-005](../architecture/ADR-005-PHASE-1-SEQUENCING.md) ownership link; [ADR-010](../architecture/ADR-010-NOV-2-MVP-CUT.md) dated-summary reference; [PHASE-2-HANDOFF](PHASE-2-HANDOFF.md) transfer link. [MVP-NOV-2-PLAN](MVP-NOV-2-PLAN.md) and the [ADR-008 review](../../evidence/APP-006/adr-008-restructure-review.md) also name it as historical evidence. Preserve their meaning instead of making CI depend on an ignored local file. |
 | `HANDOFF-2026-10-31.md` | No incoming tracked path references were found before this audit; this audit now links it, and Victor's pickup request names it. Its outstanding-work and authorization constraints must survive the move. |
-| `PITCH-SCRIPT.md` | [GUIDE](../pitch/GUIDE.md) and [RECORDING](../pitch/RECORDING.md) link it. [APP-114](../../Tickets/0-backlog/APP-114.md) uses Appendix B as the marketing claim boundary. [APP-096](../../Tickets/0-backlog/APP-096.md) records its rehearsal history. Retain or repoint these to the tracked demo and claims material after a split. |
+| `PITCH-SCRIPT.md` | [GUIDE](../pitch/GUIDE.md) and [RECORDING](../pitch/RECORDING.md) link it. [APP-114](../../Tickets/0-backlog/APP-114.md) uses Appendix B as the marketing claim boundary. [APP-096](../../Tickets/4-done/APP-096.md) records its rehearsal history. Retain or repoint these to the tracked demo and claims material after a split. |
 | `CROSS-TEAM-HANDOFF.md` | The board generator links it from `Tickets/BLOCKERS.md`; planning docs, APP-074 and upstream evidence link it too. Its path and operational content remain tracked. |
 
 ## Keep tracked
