@@ -22,13 +22,13 @@
             }
           },
           {
-            "name": "application first: the command stayed paused under its held fences until the operator's observer reported the writer blocked, then committed inside its own transaction deadline",
+            "name": "application first: the command stayed paused under its held fences until the operator's observer reported the fences held and the writer blocked, then committed inside its own transaction deadline",
             "observed": {
-              "held_under_fence_ms": 11,
+              "held_under_fence_ms": 45,
               "record_version": 1,
               "result": "committed",
               "transaction_deadline_ms": 3000,
-              "transaction_ms": 55,
+              "transaction_ms": 84,
               "work_version": 1
             }
           },
@@ -51,7 +51,7 @@
         "fault": null,
         "number": 1,
         "passed": true,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       },
       "backend_identities": {
@@ -91,7 +91,7 @@
           ]
         ]
       },
-      "elapsed_ms": 1220,
+      "elapsed_ms": 1269,
       "left_behind": {
         "actor_backends": 0,
         "advisory_locks": 0,
@@ -106,7 +106,7 @@
           {
             "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
             "observed": {
-              "armed_wait_ms": 604,
+              "armed_wait_ms": 613,
               "coordination_role": "genui_migration",
               "operator_connections": 2,
               "premise": {
@@ -116,6 +116,36 @@
                 "work_version": 1
               },
               "tls": true
+            }
+          },
+          {
+            "name": "application first, before the writer's mutation: what the observer's NOWAIT probes met on the three rows the command fences",
+            "observed": {
+              "every_fence_held": true,
+              "probes_ms": 24,
+              "roles_of_the_other_sessions_holding_a_transaction_id": [
+                "genui_data"
+              ],
+              "rows": [
+                {
+                  "another_transaction_holds": "for_share_or_stronger",
+                  "for_no_key_update_nowait": "refused_55P03",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.organizations"
+                },
+                {
+                  "another_transaction_holds": "for_share_or_stronger",
+                  "for_no_key_update_nowait": "refused_55P03",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.memberships"
+                },
+                {
+                  "another_transaction_holds": "for_share_or_stronger",
+                  "for_no_key_update_nowait": "refused_55P03",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.saved_work"
+                }
+              ]
             }
           },
           {
@@ -130,9 +160,15 @@
               ],
               "every_blocker_holds_the_waited_object": true,
               "locktype": "transactionid",
+              "the_blocker_is_the_transaction_that_held_the_fences": true,
+              "the_statement_that_waited": "the writer's FOR UPDATE of the row",
               "wait_event_visible_to_the_observer": true,
               "waiter": "the operator's writer",
+              "waiter_requests": "for_update",
               "waiter_role": "genui_migration",
+              "waiter_tuple_lock_modes": [
+                "AccessExclusiveLock"
+              ],
               "waiter_tuple_locks": [
                 "genui.memberships"
               ]
@@ -166,7 +202,7 @@
         "fault": null,
         "number": 1,
         "passed": true,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       }
     },
@@ -192,11 +228,11 @@
             }
           },
           {
-            "name": "writer first: the command waited on the writer's lock, the writer committed during the wait, and the command was refused on current state",
+            "name": "writer first: the command waited behind the writer's row lock, the writer committed during the wait, and the command's re-read after the wait refused it on current state (the operator's check names the statement that waited)",
             "observed": {
               "result": "denied",
               "transaction_deadline_ms": 3000,
-              "transaction_ms": 28
+              "transaction_ms": 27
             }
           },
           {
@@ -212,7 +248,7 @@
         "fault": null,
         "number": 2,
         "passed": true,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       },
       "backend_identities": {
@@ -252,7 +288,7 @@
           ]
         ]
       },
-      "elapsed_ms": 1138,
+      "elapsed_ms": 1209,
       "left_behind": {
         "actor_backends": 0,
         "advisory_locks": 0,
@@ -267,7 +303,7 @@
           {
             "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
             "observed": {
-              "armed_wait_ms": 556,
+              "armed_wait_ms": 609,
               "coordination_role": "genui_migration",
               "operator_connections": 2,
               "premise": {
@@ -291,9 +327,14 @@
               ],
               "every_blocker_holds_the_waited_object": true,
               "locktype": "transactionid",
+              "the_statement_that_waited": "the command's claim insert: its foreign-key check of the member row, before the fences",
               "wait_event_visible_to_the_observer": false,
               "waiter": "the application's data backend",
+              "waiter_requests": "for_key_share",
               "waiter_role": "genui_data",
+              "waiter_tuple_lock_modes": [
+                "AccessShareLock"
+              ],
               "waiter_tuple_locks": [
                 "genui.memberships"
               ]
@@ -327,7 +368,7 @@
         "fault": null,
         "number": 2,
         "passed": true,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       }
     },
@@ -353,13 +394,13 @@
             }
           },
           {
-            "name": "application first: the command stayed paused under its held fences until the operator's observer reported the writer blocked, then committed inside its own transaction deadline",
+            "name": "application first: the command stayed paused under its held fences until the operator's observer reported the fences held and the writer blocked, then committed inside its own transaction deadline",
             "observed": {
-              "held_under_fence_ms": 11,
+              "held_under_fence_ms": 37,
               "record_version": 1,
               "result": "committed",
               "transaction_deadline_ms": 3000,
-              "transaction_ms": 51,
+              "transaction_ms": 76,
               "work_version": 1
             }
           },
@@ -381,7 +422,7 @@
         "fault": null,
         "number": 3,
         "passed": true,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       },
       "backend_identities": {
@@ -421,7 +462,7 @@
           ]
         ]
       },
-      "elapsed_ms": 1184,
+      "elapsed_ms": 1222,
       "left_behind": {
         "actor_backends": 0,
         "advisory_locks": 0,
@@ -436,7 +477,7 @@
           {
             "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
             "observed": {
-              "armed_wait_ms": 580,
+              "armed_wait_ms": 589,
               "coordination_role": "genui_migration",
               "operator_connections": 2,
               "premise": {
@@ -446,6 +487,36 @@
                 "work_version": 1
               },
               "tls": true
+            }
+          },
+          {
+            "name": "application first, before the writer's mutation: what the observer's NOWAIT probes met on the three rows the command fences",
+            "observed": {
+              "every_fence_held": true,
+              "probes_ms": 18,
+              "roles_of_the_other_sessions_holding_a_transaction_id": [
+                "genui_data"
+              ],
+              "rows": [
+                {
+                  "another_transaction_holds": "for_share_or_stronger",
+                  "for_no_key_update_nowait": "refused_55P03",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.organizations"
+                },
+                {
+                  "another_transaction_holds": "for_share_or_stronger",
+                  "for_no_key_update_nowait": "refused_55P03",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.memberships"
+                },
+                {
+                  "another_transaction_holds": "for_share_or_stronger",
+                  "for_no_key_update_nowait": "refused_55P03",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.saved_work"
+                }
+              ]
             }
           },
           {
@@ -460,9 +531,15 @@
               ],
               "every_blocker_holds_the_waited_object": true,
               "locktype": "transactionid",
+              "the_blocker_is_the_transaction_that_held_the_fences": true,
+              "the_statement_that_waited": "the writer's FOR UPDATE of the row",
               "wait_event_visible_to_the_observer": true,
               "waiter": "the operator's writer",
+              "waiter_requests": "for_update",
               "waiter_role": "genui_migration",
+              "waiter_tuple_lock_modes": [
+                "AccessExclusiveLock"
+              ],
               "waiter_tuple_locks": [
                 "genui.organizations"
               ]
@@ -496,7 +573,7 @@
         "fault": null,
         "number": 3,
         "passed": true,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       }
     },
@@ -522,7 +599,7 @@
             }
           },
           {
-            "name": "writer first: the command waited on the writer's lock, the writer committed during the wait, and the command was refused on current state",
+            "name": "writer first: the command waited behind the writer's row lock, the writer committed during the wait, and the command's re-read after the wait refused it on current state (the operator's check names the statement that waited)",
             "observed": {
               "result": "denied",
               "transaction_deadline_ms": 3000,
@@ -541,7 +618,7 @@
         "fault": null,
         "number": 4,
         "passed": true,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       },
       "backend_identities": {
@@ -581,7 +658,7 @@
           ]
         ]
       },
-      "elapsed_ms": 1147,
+      "elapsed_ms": 1232,
       "left_behind": {
         "actor_backends": 0,
         "advisory_locks": 0,
@@ -596,7 +673,7 @@
           {
             "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
             "observed": {
-              "armed_wait_ms": 601,
+              "armed_wait_ms": 623,
               "coordination_role": "genui_migration",
               "operator_connections": 2,
               "premise": {
@@ -620,9 +697,14 @@
               ],
               "every_blocker_holds_the_waited_object": true,
               "locktype": "transactionid",
+              "the_statement_that_waited": "the command's member fence: its FOR SHARE of the organization row",
               "wait_event_visible_to_the_observer": false,
               "waiter": "the application's data backend",
+              "waiter_requests": "for_share",
               "waiter_role": "genui_data",
+              "waiter_tuple_lock_modes": [
+                "RowShareLock"
+              ],
               "waiter_tuple_locks": [
                 "genui.organizations"
               ]
@@ -656,7 +738,7 @@
         "fault": null,
         "number": 4,
         "passed": true,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       }
     },
@@ -682,13 +764,13 @@
             }
           },
           {
-            "name": "application first: the command stayed paused under its held fences until the operator's observer reported the writer blocked, then committed inside its own transaction deadline",
+            "name": "application first: the command stayed paused under its held fences until the operator's observer reported the fences held and the writer blocked, then committed inside its own transaction deadline",
             "observed": {
-              "held_under_fence_ms": 12,
+              "held_under_fence_ms": 35,
               "record_version": 1,
               "result": "committed",
               "transaction_deadline_ms": 3000,
-              "transaction_ms": 52,
+              "transaction_ms": 76,
               "work_version": 1
             }
           },
@@ -710,7 +792,7 @@
         "fault": null,
         "number": 5,
         "passed": true,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       },
       "backend_identities": {
@@ -750,7 +832,7 @@
           ]
         ]
       },
-      "elapsed_ms": 1276,
+      "elapsed_ms": 1275,
       "left_behind": {
         "actor_backends": 0,
         "advisory_locks": 0,
@@ -765,7 +847,7 @@
           {
             "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
             "observed": {
-              "armed_wait_ms": 630,
+              "armed_wait_ms": 610,
               "coordination_role": "genui_migration",
               "operator_connections": 2,
               "premise": {
@@ -775,6 +857,36 @@
                 "work_version": 1
               },
               "tls": true
+            }
+          },
+          {
+            "name": "application first, before the writer's mutation: what the observer's NOWAIT probes met on the three rows the command fences",
+            "observed": {
+              "every_fence_held": true,
+              "probes_ms": 17,
+              "roles_of_the_other_sessions_holding_a_transaction_id": [
+                "genui_data"
+              ],
+              "rows": [
+                {
+                  "another_transaction_holds": "for_share_or_stronger",
+                  "for_no_key_update_nowait": "refused_55P03",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.organizations"
+                },
+                {
+                  "another_transaction_holds": "for_share_or_stronger",
+                  "for_no_key_update_nowait": "refused_55P03",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.memberships"
+                },
+                {
+                  "another_transaction_holds": "for_share_or_stronger",
+                  "for_no_key_update_nowait": "refused_55P03",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.saved_work"
+                }
+              ]
             }
           },
           {
@@ -789,9 +901,15 @@
               ],
               "every_blocker_holds_the_waited_object": true,
               "locktype": "transactionid",
+              "the_blocker_is_the_transaction_that_held_the_fences": true,
+              "the_statement_that_waited": "the writer's FOR UPDATE of the row",
               "wait_event_visible_to_the_observer": true,
               "waiter": "the operator's writer",
+              "waiter_requests": "for_update",
               "waiter_role": "genui_migration",
+              "waiter_tuple_lock_modes": [
+                "AccessExclusiveLock"
+              ],
               "waiter_tuple_locks": [
                 "genui.saved_work"
               ]
@@ -825,7 +943,7 @@
         "fault": null,
         "number": 5,
         "passed": true,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       }
     },
@@ -851,11 +969,11 @@
             }
           },
           {
-            "name": "writer first: the command waited on the writer's lock, the writer committed during the wait, and the command was refused on current state",
+            "name": "writer first: the command waited behind the writer's row lock, the writer committed during the wait, and the command's re-read after the wait refused it on current state (the operator's check names the statement that waited)",
             "observed": {
               "result": "stale",
               "transaction_deadline_ms": 3000,
-              "transaction_ms": 30
+              "transaction_ms": 39
             }
           },
           {
@@ -870,7 +988,7 @@
         "fault": null,
         "number": 6,
         "passed": true,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       },
       "backend_identities": {
@@ -910,7 +1028,7 @@
           ]
         ]
       },
-      "elapsed_ms": 1167,
+      "elapsed_ms": 1129,
       "left_behind": {
         "actor_backends": 0,
         "advisory_locks": 0,
@@ -925,7 +1043,7 @@
           {
             "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
             "observed": {
-              "armed_wait_ms": 583,
+              "armed_wait_ms": 535,
               "coordination_role": "genui_migration",
               "operator_connections": 2,
               "premise": {
@@ -949,9 +1067,14 @@
               ],
               "every_blocker_holds_the_waited_object": true,
               "locktype": "transactionid",
+              "the_statement_that_waited": "the command's claim insert: its foreign-key check of the work row, before the fences",
               "wait_event_visible_to_the_observer": false,
               "waiter": "the application's data backend",
+              "waiter_requests": "for_key_share",
               "waiter_role": "genui_data",
+              "waiter_tuple_lock_modes": [
+                "AccessShareLock"
+              ],
               "waiter_tuple_locks": [
                 "genui.saved_work"
               ]
@@ -985,21 +1108,15 @@
         "fault": null,
         "number": 6,
         "passed": true,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       }
     }
   ],
-  "elapsed_ms": 23548,
+  "elapsed_ms": 24919,
   "faults": [
     {
       "case": "revocation_application_first",
-      "database_unchanged": {
-        "member": "active",
-        "membership_epoch": 5,
-        "organization": "active",
-        "work_version": 3
-      },
       "fault": "application_lost",
       "injected": "the parent ended the application actor (SIGKILL) once the operator's Observed beacon was held; the actor was told to stop there (stall_after_entered)",
       "left_behind": {
@@ -1013,6 +1130,12 @@
         0
       ],
       "number": 7,
+      "organization_member_and_work_unchanged": {
+        "member": "active",
+        "membership_epoch": 5,
+        "organization": "active",
+        "work_version": 3
+      },
       "survivor": {
         "aborted": "beacon_lost",
         "actor": "operator",
@@ -1021,7 +1144,7 @@
           {
             "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
             "observed": {
-              "armed_wait_ms": 578,
+              "armed_wait_ms": 580,
               "coordination_role": "genui_migration",
               "operator_connections": 2,
               "premise": {
@@ -1032,24 +1155,49 @@
               },
               "tls": true
             }
+          },
+          {
+            "name": "application first, before the writer's mutation: what the observer's NOWAIT probes met on the three rows the command fences",
+            "observed": {
+              "every_fence_held": true,
+              "probes_ms": 46,
+              "roles_of_the_other_sessions_holding_a_transaction_id": [
+                "genui_data"
+              ],
+              "rows": [
+                {
+                  "another_transaction_holds": "for_share_or_stronger",
+                  "for_no_key_update_nowait": "refused_55P03",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.organizations"
+                },
+                {
+                  "another_transaction_holds": "for_share_or_stronger",
+                  "for_no_key_update_nowait": "refused_55P03",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.memberships"
+                },
+                {
+                  "another_transaction_holds": "for_share_or_stronger",
+                  "for_no_key_update_nowait": "refused_55P03",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.saved_work"
+                }
+              ]
+            }
           }
         ],
         "cleanup": true,
         "fault": null,
         "number": 7,
         "passed": false,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
-      }
+      },
+      "the_applications_record_committed": false
     },
     {
       "case": "revocation_writer_first",
-      "database_unchanged": {
-        "member": "active",
-        "membership_epoch": 5,
-        "organization": "active",
-        "work_version": 3
-      },
       "fault": "operator_lost",
       "injected": "the parent ended the operator actor (SIGKILL) once the operator's Observed beacon was held; the actor was told to stop there (stall_after_observed)",
       "left_behind": {
@@ -1063,6 +1211,12 @@
         1
       ],
       "number": 8,
+      "organization_member_and_work_unchanged": {
+        "member": "active",
+        "membership_epoch": 5,
+        "organization": "active",
+        "work_version": 3
+      },
       "survivor": {
         "aborted": "beacon_lost",
         "actor": "application",
@@ -1088,35 +1242,121 @@
         "fault": null,
         "number": 8,
         "passed": false,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
-      }
+      },
+      "the_applications_record_committed": true
     },
     {
-      "actor": "application",
-      "database_unchanged": true,
-      "fault": "no_peer",
+      "application": {
+        "aborted": "beacon_lost",
+        "actor": "application",
+        "case": "revocation_application_first",
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the timed transaction began",
+            "observed": {
+              "application_transports": 5,
+              "armed_wait_ms": 1,
+              "by_role": [
+                1,
+                1,
+                2,
+                1
+              ],
+              "coordination_role": "genui_workspace",
+              "transport_cap": 8
+            }
+          }
+        ],
+        "cleanup": true,
+        "fault": "pause_before_fences",
+        "number": 9,
+        "passed": false,
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
+        "schema_version": 1
+      },
+      "case": "revocation_application_first",
+      "fault": "fences_not_held",
+      "injected": "the application actor was told to pause after its claim and before its fences, and to raise Entered there (pause_before_fences); the operator actor was told nothing",
       "left_behind": {
         "actor_backends": 0,
         "advisory_locks": 0,
         "lock_waiters": 0
       },
+      "main_record_revisions_outcomes_events": [
+        0,
+        0,
+        0
+      ],
       "number": 9,
-      "result": {
-        "aborted": "timeout",
-        "actor": "application",
+      "operator": {
+        "aborted": "fence_not_held",
+        "actor": "operator",
         "case": "revocation_application_first",
-        "checks": [],
+        "checks": [
+          {
+            "name": "both actors were running, armed and idle before the writer began; the operator holds two migration connections",
+            "observed": {
+              "armed_wait_ms": 610,
+              "coordination_role": "genui_migration",
+              "operator_connections": 2,
+              "premise": {
+                "member": "active",
+                "membership_epoch": 5,
+                "organization": "active",
+                "work_version": 3
+              },
+              "tls": true
+            }
+          },
+          {
+            "name": "application first, before the writer's mutation: what the observer's NOWAIT probes met on the three rows the command fences",
+            "observed": {
+              "every_fence_held": false,
+              "probes_ms": 22,
+              "roles_of_the_other_sessions_holding_a_transaction_id": [
+                "genui_data"
+              ],
+              "rows": [
+                {
+                  "another_transaction_holds": "none",
+                  "for_no_key_update_nowait": "taken",
+                  "for_update_nowait": "taken",
+                  "row": "genui.organizations"
+                },
+                {
+                  "another_transaction_holds": "for_key_share_only",
+                  "for_no_key_update_nowait": "taken",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.memberships"
+                },
+                {
+                  "another_transaction_holds": "for_key_share_only",
+                  "for_no_key_update_nowait": "taken",
+                  "for_update_nowait": "refused_55P03",
+                  "row": "genui.saved_work"
+                }
+              ]
+            }
+          }
+        ],
         "cleanup": true,
         "fault": null,
         "number": 9,
         "passed": false,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
+      },
+      "organization_member_and_work_unchanged": {
+        "member": "active",
+        "membership_epoch": 5,
+        "organization": "active",
+        "work_version": 3
       }
     },
     {
-      "actor": "operator",
+      "actor": "application",
       "database_unchanged": true,
       "fault": "no_peer",
       "left_behind": {
@@ -1127,21 +1367,21 @@
       "number": 10,
       "result": {
         "aborted": "timeout",
-        "actor": "operator",
+        "actor": "application",
         "case": "revocation_application_first",
         "checks": [],
         "cleanup": true,
         "fault": null,
         "number": 10,
         "passed": false,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       }
     },
     {
-      "actor": "application",
+      "actor": "operator",
       "database_unchanged": true,
-      "fault": "own_key_already_owned",
+      "fault": "no_peer",
       "left_behind": {
         "actor_backends": 0,
         "advisory_locks": 0,
@@ -1149,20 +1389,20 @@
       },
       "number": 11,
       "result": {
-        "aborted": "conflicting_owner",
-        "actor": "application",
+        "aborted": "timeout",
+        "actor": "operator",
         "case": "revocation_application_first",
         "checks": [],
         "cleanup": true,
         "fault": null,
         "number": 11,
         "passed": false,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       }
     },
     {
-      "actor": "operator",
+      "actor": "application",
       "database_unchanged": true,
       "fault": "own_key_already_owned",
       "left_behind": {
@@ -1173,14 +1413,37 @@
       "number": 12,
       "result": {
         "aborted": "conflicting_owner",
-        "actor": "operator",
+        "actor": "application",
         "case": "revocation_application_first",
         "checks": [],
         "cleanup": true,
         "fault": null,
         "number": 12,
         "passed": false,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
+        "schema_version": 1
+      }
+    },
+    {
+      "actor": "operator",
+      "database_unchanged": true,
+      "fault": "own_key_already_owned",
+      "left_behind": {
+        "actor_backends": 0,
+        "advisory_locks": 0,
+        "lock_waiters": 0
+      },
+      "number": 13,
+      "result": {
+        "aborted": "conflicting_owner",
+        "actor": "operator",
+        "case": "revocation_application_first",
+        "checks": [],
+        "cleanup": true,
+        "fault": null,
+        "number": 13,
+        "passed": false,
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       }
     },
@@ -1193,7 +1456,7 @@
         "advisory_locks": 0,
         "lock_waiters": 0
       },
-      "number": 13,
+      "number": 14,
       "result": {
         "aborted": "unexpected_owner",
         "actor": "application",
@@ -1201,9 +1464,9 @@
         "checks": [],
         "cleanup": true,
         "fault": null,
-        "number": 13,
+        "number": 14,
         "passed": false,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       }
     },
@@ -1216,7 +1479,7 @@
         "advisory_locks": 0,
         "lock_waiters": 0
       },
-      "number": 14,
+      "number": 15,
       "result": {
         "aborted": "unexpected_owner",
         "actor": "operator",
@@ -1224,9 +1487,9 @@
         "checks": [],
         "cleanup": true,
         "fault": null,
-        "number": 14,
+        "number": 15,
         "passed": false,
-        "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+        "run": "fceb66a6-f146-4343-a10f-261993791131",
         "schema_version": 1
       }
     }
@@ -1241,7 +1504,8 @@
     "Local Docker PostgreSQL with synthetic password authentication: not RDS, not IAM. This qualifies the coordinator and the code; it does not pass the managed race obligation (APP-080 boxes 2 to 5).",
     "Lock and beacon visibility is what genui_migration and genui_workspace see locally. The approved RDS roles' visibility is unproven until the managed window.",
     "Both actors are processes of one test executable on one host; the managed run uses two tasks with separate identities.",
-    "The pause under the held fence is the test executable's record_lock checkpoint. Peer loss is an injected stop plus SIGKILL, named as such.",
+    "The pause under the held fence is the test executable's record_lock checkpoint. Peer loss is an injected stop plus SIGKILL, named as such. The fences-not-held run pauses at the test executable's checkpoint after the claim, named as such.",
+    "Writer first, a member or work change is met by the claim's foreign-key check, which comes before the fences: the observed wait is that check, and the refusal is the fence's re-read after the wait. Only a suspension is met by a fence there.",
     "The application operation is the S05 record command; organization suspension is fixture SQL in the operator channel's order, restored by fixture SQL."
   ],
   "managed_acceptance": false,
@@ -1256,6 +1520,7 @@
       "conflicting_owner",
       "connection_lost",
       "unexpected_result",
+      "fence_not_held",
       "refused"
     ],
     "application_actor": "production Stores; one reserved workspace lease for coordination; the record command on its own data lease",
@@ -1267,6 +1532,7 @@
       "inside_an_application_transaction": 2000,
       "poll": 5
     },
+    "fence_probes": "application first, before the writer's mutation: SELECT ... FOR NO KEY UPDATE NOWAIT and FOR UPDATE NOWAIT on the organization, member and work rows, each in its own rolled-back transaction of the operator channel; 55P03 on FOR NO KEY UPDATE means FOR SHARE or stronger is held (a fence), 55P03 on FOR UPDATE alone means FOR KEY SHARE (a foreign-key check)",
     "observations": [
       "pg_locks",
       "pg_blocking_pids",
@@ -1274,7 +1540,7 @@
     ],
     "operator_actor": "two genui_migration connections over verified TLS: writer and observer"
   },
-  "run": "2652baf7-fd39-4136-b5a9-3338547f9007",
+  "run": "fceb66a6-f146-4343-a10f-261993791131",
   "schema_version": 1,
   "scope": "APP-080 box 1: two-process race coordinator on isolated local PostgreSQL with TLS",
   "server_version": "16.15 (Debian 16.15-1.pgdg13+2)"
