@@ -128,6 +128,10 @@ pub struct CanvasProps {
     pub display_name: String,
     /// The synchronizer token of `POST /me/name` (`csrf::Form::DisplayName`).
     pub csrf_display_name: String,
+    /// APP-171 spike: the canvas's `data-labs` text, "app-icons" only in the
+    /// local dev stand with `GENUI_DEV_APP_ICONS=1` ([`labs`]). Empty in every
+    /// release build, so members never see the experiment.
+    pub labs: String,
 }
 
 /// APP-104: one category of the library pane ("Finance", "My apps").
@@ -354,6 +358,20 @@ pub fn demo_organizations() -> std::collections::BTreeSet<String> {
     crate::composer::demo_organizations(
         &std::env::var(crate::composer::DEMO_ORGANIZATIONS_ENV).unwrap_or_default(),
     )
+}
+/// APP-171 spike: the dev-only canvas experiments. The desktop icon
+/// presentation of an App Card is offered only by the local dev binary
+/// (feature `dev-stand`, which the Dockerfile never enables) and only when its
+/// environment sets `GENUI_DEV_APP_ICONS=1`. A release build returns "".
+pub fn labs() -> &'static str {
+    #[cfg(feature = "dev-stand")]
+    {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *ON.get_or_init(|| std::env::var("GENUI_DEV_APP_ICONS").as_deref() == Ok("1")) {
+            return "app-icons";
+        }
+    }
+    ""
 }
 /// Whether the canvas shows `organization` in demo mode: listed here and by
 /// [`crate::demo::is_demo_org`] (so `GENUI_DEMO_MODE` off turns it off).
@@ -1911,6 +1929,7 @@ async fn canvas_page(State(canvas): State<Arc<Canvas>>, request: Request) -> Res
             .unwrap_or_default(),
         display_name: display_name.flatten().unwrap_or_default(),
         csrf_display_name: auth.csrf.token(csrf::Form::DisplayName, &cookie),
+        labs: labs().to_owned(),
     };
     canvas.pages.canvas(&props)
 }

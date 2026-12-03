@@ -28,6 +28,8 @@ type Frame = {
    * one that shows again when the look ends.
    */
   look: string | null; lookRun?: ReturnType<typeof setTimeout>;
+  /** APP-171 spike: how Card mode draws, in this page only (never stored). */
+  face: 'card' | 'icon';
   openSize: {width: number; height: number}; baseSize: {width: number; height: number}; previous: Map<string, Spot>;
 };
 export type AppView = Pick<Frame, 'app'|'work'|'mode'|'top'|'item'> & {cards: string[]};
@@ -43,6 +45,13 @@ let restored = false;
 let restoration: Promise<void> | null = null;
 const WIDE = 1240, NARROW = 760, PHONE = 400;
 const phone = () => matchMedia('(max-width: 760px)').matches;
+/**
+ * APP-171 spike: the desktop icon presentation of Card mode. The server sets
+ * `data-labs="app-icons"` only in the local dev stand (GENUI_DEV_APP_ICONS=1);
+ * members never get the Icon choice, and nothing about it is stored.
+ */
+export const iconLab = (): boolean => (documentRef?.querySelector<HTMLElement>('#cv-canvas')?.dataset.labs ?? '').split(/\s+/).includes('app-icons');
+let lastPointer = '';
 
 /** Preserve form/table scroll positions when their same nodes change hosts. */
 export function keepScroll(root: HTMLElement): () => void {
@@ -287,10 +296,15 @@ function renderMode(frame: Frame, mode: AppViewMode, run = true): void {
     const host = frame.root.querySelector<HTMLElement>(`[data-app-view-${name}]`)!;
     host.hidden = name !== frame.mode; host.inert = host.hidden;
   }
-  for (const button of frame.root.querySelectorAll<HTMLElement>('[data-app-view-mode]')) button.setAttribute('aria-pressed', String(button.dataset.appViewMode === frame.mode));
+  const icon = frame.mode === 'face' && frame.face === 'icon' && iconLab();
+  if (icon) frame.root.dataset.appFace = 'icon'; else delete frame.root.dataset.appFace;
+  for (const button of frame.root.querySelector<HTMLElement>('.cv-app-view-picker')!.querySelectorAll<HTMLElement>('[data-app-view-mode]')) button.setAttribute('aria-pressed', String(button.dataset.appViewMode === frame.mode && !icon));
+  frame.root.querySelector('[data-app-face-style]')?.setAttribute('aria-pressed', String(icon));
   const resize = frame.root.querySelector<HTMLElement>('[data-unite-resize]')!;
   resize.hidden = frame.mode !== 'open';
-  if (frame.mode === 'face') {
+  if (icon) {
+    renderIcon(frame);
+  } else if (frame.mode === 'face') {
     const host = frame.root.querySelector<HTMLElement>('[data-app-view-face]')!;
     const document_ = frame.root.ownerDocument;
     const components = visibleCards(frame).filter(card => card.dataset.kind !== 'app');
@@ -407,6 +421,45 @@ function scrubHost(frame: Frame): ScrubHost {
     },
   };
 }
+/**
+ * APP-171 spike: the same whole-app placement drawn as a desktop icon. The
+ * icon is a native button (its name is the app's title): double-click, Enter,
+ * Space or a touch tap opens the app in place. Focus, settings, share and the
+ * authorized new-tab page reuse the window's own controls and handlers.
+ */
+function renderIcon(frame: Frame): void {
+  const document_ = frame.root.ownerDocument, group = board.group(frame.work);
+  const host = frame.root.querySelector<HTMLElement>('[data-app-view-face]')!;
+  const count = visibleCards(frame).filter(card => card.dataset.kind !== 'app').length;
+  const state = `app-icon-state-${frame.work}`;
+  const tool = (name: Parameters<typeof appWindowIcon>[1], label: string, attributes: Record<string, string>) =>
+    el(document_, 'button', {type: 'button', class: 'cv-window-tool', title: label, 'aria-label': label, ...attributes}, appWindowIcon(document_, name));
+  host.replaceChildren(el(document_, 'div', {class: 'cv-app-icon', 'data-app-icon': ''},
+    el(document_, 'button', {type: 'button', class: 'cv-app-icon-tile', 'data-app-icon-open': '', 'aria-describedby': state},
+      el(document_, 'span', {class: 'cv-app-icon-glyph', 'aria-hidden': 'true'}, appWindowIcon(document_, 'app')),
+      el(document_, 'span', {class: 'cv-app-icon-label', 'data-app-face-title': ''}, frame.title)),
+    el(document_, 'p', {class: 'cv-app-icon-state', id: state},
+      `On canvas · ${count} ${count === 1 ? 'component' : 'components'}`,
+      el(document_, 'span', {class: 'sr-only'}, '. Double-click or press Enter to open.')),
+    el(document_, 'div', {class: 'cv-app-icon-actions', role: 'group', 'aria-label': `${frame.title} actions`},
+      tool('focus', 'Focus app', {'data-unite-focus': ''}),
+      ...(group?.canEditPresentation ? [tool('settings', 'App settings', {'data-edit-presentation': '', 'data-app': frame.app, 'data-work': frame.work})] : []),
+      ...(group?.canShare ? [tool('share', 'Share app', {'data-unite-share': ''})] : []),
+      el(document_, 'a', {class: 'cv-window-tool', href: `/w/${frame.app}/${frame.work}`, target: '_blank', rel: 'noopener', title: 'Open page in a new tab', 'aria-label': 'Open page in a new tab', 'data-app-icon-page': ''}, appWindowIcon(document_, 'external')),
+      tool('summary', 'Show as Card', {'data-app-view-mode': 'face'}))));
+  // The page floor (PAGE_MIN_*) and the canvas item floor still apply.
+  applySize(frame, 0, 0);
+}
+/** APP-171 spike: switch Card mode between its card and icon drawings, on the same placement. */
+function restyle(frame: Frame, face: Frame['face']): void {
+  const changed = frame.face !== face; frame.face = face;
+  void setAppView(frame.app, frame.work, 'face', {focus: false}).then(() => {
+    if (frames.get(frame.work) !== frame) return;
+    if (changed && frame.mode === 'face') renderMode(frame, 'face');
+    revealFrame(frame);
+    if (face === 'icon') frame.root.querySelector<HTMLElement>('[data-app-icon-open]')?.focus({preventScroll: true});
+  });
+}
 export function shuffleAppView(item: HTMLElement, step: number): boolean {
   const frame = frames.get(item.dataset.unite ?? '');
   if (!frame || frame.mode !== 'stack' || !Number.isSafeInteger(step)) return false;
@@ -473,7 +526,11 @@ async function setAppViewNow(app: string, work: string, mode: AppViewMode, optio
     const item = createCanvasItem({instanceId: `unite-${work}`, displayName: group.title, preferredWidth: PHONE, minHeight: 300, content: root});
     item.classList.add('cv-item', 'cv-item-unite'); item.dataset.unite = work;
     const viewport = viewportWorld();
-    frame = {app, work, title: group.title, cards: ids, item, root, mode, top: options.restore?.top ?? 0, look: null,
+    if (iconLab()) {
+      const picker = root.querySelector('.cv-app-view-picker'), card = picker?.querySelector('[data-app-view-mode="face"]');
+      card?.after(el(documentRef, 'button', {type: 'button', 'data-app-face-style': 'icon', 'aria-pressed': 'false'}, 'Icon'));
+    }
+    frame = {app, work, title: group.title, cards: ids, item, root, mode, face: 'card', top: options.restore?.top ?? 0, look: null,
       previous: new Map(Object.entries(options.restore?.previous ?? {})), baseSize: {width: PHONE, height: 300},
       openSize: {width: options.restore?.width ?? Math.min(WIDE, viewport.width * 0.8), height: options.restore?.height ?? Math.min(680, viewport.height * 0.75)}};
     frames.set(work, frame);
@@ -639,7 +696,17 @@ export function startUnite(document_: Document): void {
     if (frame && assistant) {openFrameAssistant(frame, undefined, {toggle: true}); return;}
     if (frame && target?.closest('[data-app-view-remove]')) { removeWork(frame.work); return; }
     if (frame && target?.closest('[data-unite-share]')) {openSharing(document_, frame.app, frame.work, frame.title); return;}
+    const style = target?.closest<HTMLElement>('[data-app-face-style]');
+    if (frame && style && iconLab()) {restyle(frame, 'icon'); return;}
+    const iconOpen = target?.closest<HTMLElement>('[data-app-icon-open]');
+    if (frame && iconOpen) {
+      // Keyboard activation (detail 0) and a touch tap open; a mouse click selects, a double-click opens.
+      const pointer = (event as PointerEvent).pointerType || lastPointer;
+      if (event.detail === 0 || pointer === 'touch' || pointer === 'pen') void setAppView(frame.app, frame.work, 'open', {focus: false}).then(() => revealFrame(frame));
+      return;
+    }
     const choice = target?.closest<HTMLElement>('[data-app-view-mode]');
+    if (frame && choice && choice.dataset.appViewMode === 'face' && frame.face === 'icon') {restyle(frame, 'card'); return;}
     if (frame && choice) {void setAppView(frame.app, frame.work, choice.dataset.appViewMode as AppViewMode, {focus: false}).then(() => revealFrame(frame)); return;}
     const step = target?.closest<HTMLElement>('[data-app-stack-step]');
     if (frame && step) {shuffleAppView(frame.item, Number(step.dataset.appStackStep)); return;}
@@ -648,8 +715,12 @@ export function startUnite(document_: Document): void {
     const found = card ? board.findCard(card.dataset.card ?? '') : null;
     if (found) void setAppView(found.group.app, found.group.work, 'open');
   });
+  document_.addEventListener('pointerdown', event => { lastPointer = event.pointerType; }, true);
   document_.addEventListener('dblclick', event => {
     const target = event.target as Element | null;
+    const iconOpen = target?.closest<HTMLElement>('[data-app-icon-open]');
+    const iconFrame = iconOpen && frames.get(iconOpen.closest<HTMLElement>('.cv-unite')?.dataset.unite ?? '');
+    if (iconFrame?.mode === 'face') {void setAppView(iconFrame.app, iconFrame.work, 'open', {focus: false}).then(() => revealFrame(iconFrame)); return;}
     if (target?.closest('button,a,input,select,textarea,summary,[data-app-companion]')) return;
     const frame = frames.get(target?.closest<HTMLElement>('.cv-unite')?.dataset.unite ?? '');
     if (frame?.mode === 'face') void setAppView(frame.app, frame.work, 'open', {focus: false}).then(() => revealFrame(frame));

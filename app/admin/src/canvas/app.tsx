@@ -265,6 +265,8 @@ type CanvasProps = {
   nameNotice: string;
   displayName: string;
   csrfDisplayName: string;
+  /** APP-171 spike: "app-icons" only in the local dev stand with GENUI_DEV_APP_ICONS=1; empty for members. */
+  labs: string;
 };
 
 type IntentProps = { placeholder: string };
@@ -430,6 +432,7 @@ function Canvas(props: CanvasProps) {
         data-demo={props.demoMode}
         data-member={props.memberKey}
         data-artifact-kinds={props.artifactKindsLoaded}
+        data-labs={props.labs}
       >
         <section id="cv-empty" class="cv-empty" aria-labelledby="cv-empty-title">
           <div class="cv-welcome">
@@ -1067,6 +1070,7 @@ mount(
       nameNotice: '',
       displayName: '',
       csrfDisplayName: '',
+      labs: '',
     }),
   '#app',
 );

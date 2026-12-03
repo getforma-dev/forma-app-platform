@@ -4175,6 +4175,8 @@ mod tests {
         // GENUI_DEMO_MODE: the small-print synthetic-data label and the
         // island's demo-safe layout flag.
         assert!(content.contains("Synthetic data") && content.contains("data-demo=\"on\""));
+        // APP-171: a member's canvas carries no dev-only experiment.
+        assert!(!content.contains("app-icons"));
         assert!(content.contains(&format!("id=\"g-{northstar}\"")));
         assert!(content.contains(&format!("action=\"/w/{app}/{northstar}\"")));
         assert!(content.contains("value=\"2026-10-22T10:00:00\""));
