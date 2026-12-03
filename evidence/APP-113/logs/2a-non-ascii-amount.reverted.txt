@@ -1,0 +1,25 @@
+$ git apply evidence/APP-113/reverts/2a-non-ascii-amount.patch
+$ cargo_lib_test actions::tests::the_rehearsed_parser_answers_the_four_scenario_utterances_and_nothing_else
+   Compiling forma-app-platform v0.1.0 (<checkout>/app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 22.77s
+     Running unittests src/lib.rs (target/debug/deps/genui-9901243f1a562954)
+
+running 1 test
+test actions::tests::the_rehearsed_parser_answers_the_four_scenario_utterances_and_nothing_else ... FAILED
+
+failures:
+
+---- actions::tests::the_rehearsed_parser_answers_the_four_scenario_utterances_and_nothing_else stdout ----
+
+thread 'actions::tests::the_rehearsed_parser_answers_the_four_scenario_utterances_and_nothing_else' (51092942) panicked at app/src/actions/rehearsed.rs:91:37:
+byte index 13 is not a char boundary; it is inside 'é' (bytes 12..14) of `Lunch at Café`
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actions::tests::the_rehearsed_parser_answers_the_four_scenario_utterances_and_nothing_else
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 575 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p forma-app-platform --lib`
+exit 101

@@ -3761,7 +3761,7 @@
       "Depends on": "APP-099, APP-100, APP-104, APP-107, APP-108",
       "External dependencies": "None",
       "Assignee": "Claude \u2014 GenUI owner (implementation by a subagent on `pivot/focus-unite`)",
-      "Branch / PR": "`fix/review-server`, `fix/review-storage`, `fix/review-canvas`, `fix/review-infra`; on main through PR #51 (`becf1031`, `10abbf69`, `f6ea39a5`, `126bb603`, `98b10c26`; migration `0012_review_fixes.sql`)",
+      "Branch / PR": "`fix/review-server`, `fix/review-storage`, `fix/review-canvas`, `fix/review-infra`; on main through PR #51 (`becf1031`, `10abbf69`, `f6ea39a5`, `126bb603`, `98b10c26`; migration `0012_review_fixes.sql`); box 1 evidence `test/app-113-failing-before-fix` (PR pending)",
       "Team": "GenUI",
       "Blocked by": "None \u2014 normal predecessor waiting stays Backlog",
       "Unblock evidence": "Not applicable; satisfy listed predecessors and record acceptance evidence before selection.",
